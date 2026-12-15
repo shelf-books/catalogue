@@ -3,12 +3,118 @@
 Every build starts from the book sources alone: no build depends on an earlier one.
 
 ```
-one job per source:  dump (streamed)  ->  extract (normalized records, zstd)
-build job:           extracts + machine translations  ->  books.bin
+one job per source:  download  ->  extract (normalized records, .records.gz)
+build job:           Open Library dumps + extracts + Wikidata + Gutenberg
+                       ->  per language: candidates, selection        (sources.rs)
+                       ->  languages linked into one book layer        (books.rs, unify.rs)
+                       ->  authors joined, translations added          (authors.rs, translations.rs)
+                       ->  books.bin in parts of 256 MiB               (write.rs)
+                       ->  app catalogues                              (app.rs)
 ```
 
-Sources with a fetchable origin are streamed from it. Static sources, the ones that cannot
-be fetched again (harvests, crawls, old dumps), are served from `dl.shlf.bid`.
+## Sources
+
+Sources with a fetchable origin are downloaded from it. Static sources, the ones that cannot
+be fetched again (harvests, crawls, old dumps, origins that block automated downloads), are
+served from `dl.shlf.bid`, for now from the release `sources`.
+
+| Source | Extract | Licence | Origin |
+| --- | --- | --- | --- |
+| Open Library | read directly | CC0 | openlibrary.org/data |
+| Wikidata | read directly | CC0 | static (QLever query TSVs) |
+| Project Gutenberg | read directly | public domain | static (mirror of gutenberg.org feeds) |
+| DNB Germany | `dnb` | CC0 | data.dnb.de |
+| ERB Estonia | `erb` | CC0 | data.digar.ee |
+| BnF France | `bnf` | Licence Ouverte | transfert.bnf.fr (`scripts/bnf.py`) |
+| LIBRIS Sweden | `libris` | CC0 | libris.kb.se |
+| BN Poland | `bnp` | CC0 | data.bn.org.pl |
+| NKP Czech Republic | `nkp` | CC0 | aleph.nkp.cz |
+| NLK Korea | `nlk` | KOGL type 1 | lod.nl.go.kr |
+| Fennica Finland | `fennica` | CC0 | static (Cloudflare challenge) |
+| BNB UK | `bnb` | CC0 | static (2018) |
+| BNE Spain | `bne` | CC0 | static |
+| CiNii Books Japan (NACSIS-CAT, NII) | `cinii` | CC BY 4.0 | static (crawl) |
+| NDL Japan | `ndl` | NDL Public Data License 1.0 | static |
+| LNB Latvia | `lnb` | CC0 | static |
+| BNP Portugal | `bn_pt` | CC0 | opendata.bnportugal.gov.pt |
+| Library of Congress | `loc` | public domain | static (2016) |
+| NCL Taiwan | `ncl` | Open Government Data License 1.0 | static (crawl) |
+| KB Netherlands | `nbt` | ODC-By 1.0 | data.bibliotheken.nl |
+| BAnQ Quebec | `banq` | CC BY 4.0 | donneesquebec.ca |
+| Swiss Book | `swiss` | open | static (OAI-PMH harvest) |
+| B3Kat Germany | `b3kat` | CC0 | bib-bvb.de |
+| K10plus Germany | `k10plus` | CC0 | swblod.bsz-bw.de |
+| Harvard Library | `harvard` | CC0 | static (2022) |
+| Columbia University Libraries | `columbia` | CC0 | lito.cul.columbia.edu |
+| Hungarian National Museum library | `hnm` | CC0 | static (OAI-PMH harvest) |
+| Norwegian national bibliography (Nasjonalbiblioteket via Sikt) | `nb` | NLOD 2.0 | static (OAI-PMH harvest) |
+| ÖNB Austria | `onb` | CC0 | static (OAI-PMH harvest) |
+| LIBIS Lithuania (LNB) | `lnb_lt` | CC BY-NC 4.0 | static |
+| Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
+
+### Files on dl.shlf.bid
+
+| Files | Source |
+| --- | --- |
+| `20220215_001.bib.xml.gz` … `_067` | Harvard |
+| `onb.xml.gz` (in the release split into `onb.xml.gz.part00`, `.part01`) | ÖNB |
+| `BNBLODBooks_201805_nt.zip` | BNB |
+| `BooksAll.2016.part01.utf8.gz` … `part43` | Library of Congress |
+| `cinii.jsonl.zst.part00` | CiNii |
+| `bne-monomodernas.mrc.zst.part00`, `bne-persona.mrc.zst.part00`, `bne-recelectronicos.mrc.zst.part00` | BNE |
+| `Fennica-bib-<date>.zip` | Fennica |
+| `norbok.xml.gz`, `swissbook.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `lnb_lt.jsonl.gz`, `ncl.jsonl` | Norway, Swiss Book, Hungary, NDL, Lithuania, Taiwan |
+| `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
+| `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
+| `SHA256SUMS` | checksums of all of them |
+| `translations/*.bin` | machine translations |
+
+### Extracts
+
+`catalogue extract` parses a dump once and writes its records as gzip JSON lines, one
+`Record` (`libraries.rs`) per line: ids, titles, authors, ISBNs, languages, series,
+descriptions, subjects. An extract is a small fraction of its dump, so the build job holds
+every library next to the Open Library dumps. When the build loads an extract it keeps the
+records of the library names it is given.
+
+## Selecting books per language
+
+`sources.rs` builds each catalogue language on its own, `--parallel` of them at once, so
+only those languages' libraries and books are in memory.
+
+1. **Books.** Open Library works with their editions, readers, ratings and covers, extended
+   by library records: records matched by ISBN or title and author join their work, the
+   others become library-only works.
+2. **Candidates** (`catalog.rs`). Per language the works with an edition, title or
+   description in it, scored by readers, ratings, editions and library records.
+3. **Titles.** The title of the language's editions, else a Wikidata label, else the
+   original; the original goes into the alternate title.
+4. **Duplicates.** Works with the same title, author and ISBNs merge; the merged ids become
+   aliases.
+5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
+   volume numbers. Imprints, box sets and generic names are no series.
+6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
+   translation; descriptions of books read too little are left out.
+7. **Extras and people.** Identifiers, editions with publishers, contributors, translators,
+   original titles, and author records with bios and authority ids.
+
+## Linking languages
+
+The languages are joined into one book layer (`unify.rs`), in this order:
+
+1. the same Open Library work id,
+2. the same Wikidata item,
+3. votes of title, author and original title,
+4. library records naming the same original,
+5. aligned series volumes.
+
+A link is refused when it would put two works of one language into one book or when
+Wikidata items disagree. Then series are numbered across languages (`books.rs`): a series
+takes the volumes of other languages whose numbering agrees, and is named as most of its
+volumes are named in the language.
+
+`authors.rs` joins library author numbers into the Open Library author of the same full
+name when their life dates and authority ids agree. Names of one word never join.
 
 ## Ids
 
@@ -24,41 +130,49 @@ match the ids of Shelf's old builder:
 | Library author | its source range + a hash of the name key |
 | Book (one work in many languages) | the smallest Open Library id of its works, else the smallest library id |
 
-## Sources
+Merged and redirected ids stay in `ids` and `author_ids` of books.bin, so old links keep
+working.
 
-| Source | Licence | Origin |
-| --- | --- | --- |
-| Open Library | CC0 | openlibrary.org/data |
-| Wikidata | CC0 | QLever queries, static TSVs |
-| Project Gutenberg | public domain | gutenberg.org feeds |
-| DNB Germany | CC0 | data.dnb.de |
-| ERB Estonia | CC0 | data.digar.ee |
-| BnF France | Licence Ouverte | static |
-| LIBRIS Sweden | CC0 | libris.kb.se |
-| BN Poland | CC0 | data.bn.org.pl |
-| NKP Czech Republic | CC0 | aleph.nkp.cz |
-| NLK Korea | KOGL type 1 | lod.nl.go.kr |
-| Fennica Finland | CC0 | static (Cloudflare challenge) |
-| BNB UK | CC0 | static (2018) |
-| BNE Spain | CC0 | static |
-| CiNii Books Japan (NACSIS-CAT, NII) | CC BY 4.0 | static (crawl) |
-| NDL Japan | NDL Public Data License 1.0 | static |
-| LNB Latvia | CC0 | static |
-| BNP Portugal | CC0 | opendata.bnportugal.gov.pt |
-| Library of Congress | public domain | static (2016) |
-| NCL Taiwan | Open Government Data License 1.0 | static |
-| KB Netherlands | ODC-By 1.0 | data.bibliotheken.nl |
-| BAnQ Quebec | CC BY 4.0 | donneesquebec.ca |
-| Swiss Book | open | static (OAI-PMH harvest) |
-| B3Kat Germany | CC0 | bib-bvb.de |
-| K10plus Germany | CC0 | swblod.bsz-bw.de |
-| Harvard Library | CC0 | static |
-| Columbia University Libraries | CC0 | lito.cul.columbia.edu |
-| Hungarian National Museum library | CC0 | static (OAI-PMH harvest) |
-| Norwegian national bibliography (Nasjonalbiblioteket via Sikt) | NLOD 2.0 | static (OAI-PMH harvest) |
-| ÖNB Austria | CC0 | static (OAI-PMH harvest) |
-| LIBIS Lithuania (LNB) | CC BY-NC 4.0 | static |
+## App catalogues
 
-## Next
+`catalogue app` turns a books.bin into the files phones download (`app.rs`). Per language:
 
-Corrections and crawls exported by shlf.bid, applied when the app catalogues are written.
+1. **Filter.** Companions (study guides, box sets) are left out. Of the rest a language keeps
+   its most popular 62 % of editions, and all of them up to 20,000. About 4.1 of 6.5 million
+   editions remain.
+2. **Core.** The most popular editions, as many as fit an allowance of
+   √(editions ÷ 100,000) MB, between 1 and 3 MB: about 3 MB and 33,000 books for English,
+   1 MB and 8,000 to 13,000 books for small languages. Core records are light: title,
+   authors, cover, year, tags, series and ISBNs for the scanner, but no description. The
+   cores of all languages together are small enough to ship with the app.
+3. **Genre packs.** Every kept edition, the core ones too, in full. The app shows the copy
+   of an installed pack over the light one in the core. A book goes into the pack of its
+   tags (`tags::pack_slug`):
+
+   | Pack | Books |
+   | --- | --- |
+   | `kids`, `young-adult` | by audience |
+   | `fantasy`, `scifi`, `mystery`, `romance` | by genre |
+   | `comics`, `poetry` | graphic novels; poetry and drama |
+   | `history` | history and biography |
+   | `science` | science, technology, mathematics, nature, health |
+   | `society` | society, politics, economics, business, law, education, psychology, philosophy, religion, self-help |
+   | `arts` | art, music, cooking, travel, sports, language, reference, literary criticism, humor |
+   | `nonfiction` | other nonfiction |
+   | `general` | other fiction |
+   | `other` | books without tags |
+
+   A pack under 2 MB joins its parent (`comics`, `poetry`, `other` → `general`; `history`,
+   `science`, `society`, `arts` → `nonfiction`), at last `general`. Where all of a
+   language's books take less than 1 MB, they all go into the core and no pack is written.
+4. **Ranks.** Readers, ratings and popularity of every kept edition, the search terms, and
+   the old ids that lead to its works.
+5. **Manifest.** `manifest.json` (format 2) lists every file with language, pack, release,
+   size, SHA-256 and URL.
+
+There is no limit on file size.
+
+## Not yet done
+
+Corrections and crawls exported by shlf.bid are not applied when the app catalogues are
+written; nothing exports them yet.

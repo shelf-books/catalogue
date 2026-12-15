@@ -1,78 +1,134 @@
 # catalogue
 
-Builds `books.bin`, the book database behind [shlf.bid](https://shlf.bid) and the
-[Shelf](https://github.com/tn3w/Shelf) app, on GitHub Actions.
+Builds the book data behind [shlf.bid](https://shlf.bid) and the
+[Shelf](https://github.com/tn3w/Shelf) app, from open library data, on GitHub Actions.
 
 ```
-sources + machine translations  ->  books.bin
-books.bin + filter + edits and crawls of shlf.bid  ->  app catalogues
+book sources + machine translations  ->  books.bin         (website, servers)
+books.bin                            ->  app catalogues    (phones)
 ```
 
-`books.bin` comes in parts of 256 MiB. A server maps them one behind the other and answers
-a lookup or a search from the mapped pages, without unpacking anything: opening it takes
-about 1 MB of memory. The layout is in [docs/format.md](docs/format.md).
-
-## Status
-
-The builder is being ported from Shelf's `tooling/builder`. `sources` builds books.bin from
-the book sources alone: every language selects its books, then they are linked across
-languages in memory. No build reads an earlier one.
-
-| Step | State |
-| --- | --- |
-| Machine translations: descriptions, titles, author bios | done |
-| Search index, ids, ISBNs, series, tags, authors, details | done |
-| Parts of 256 MiB with `books.json` | done |
-| Open Library dumps: works, readers, ratings, covers | done |
-| Linking languages: same ids, Wikidata, votes, libraries, series | done |
-| National library and union catalogue records, Wikidata, Gutenberg | done |
-| App catalogues: core, genre packs, ranks, manifest | done |
-
-The first database was built on `catalogue-2026-12-13-4` of Shelf, the last one of the old
-builder.
+Every build starts from the sources alone. No build reads an earlier one, and ids stay the
+same from build to build because they come from the source records
+([docs/pipeline.md](docs/pipeline.md#ids)).
 
 ## Use
 
 ```sh
 cargo build --release
-target/release/catalogue sources --open-library <dir> --release <label> --output <dir> \
-    [--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
-    [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
-target/release/catalogue extract <output>.records.gz <name>=<file>[,<file>]...
-target/release/catalogue union <output dir> <union>=<dump>...
-target/release/catalogue app <books dir> <output dir> <url>
-target/release/catalogue check <dir>
 ```
 
-`app` writes the app catalogues from a books.bin: per language its most popular 62 % of
-editions (all up to 20,000), a light core of the most popular books (1 to 3 MB, more for
-larger catalogues, with ISBNs for the scanner but no descriptions), genre packs holding
-every kept book in full (packs under 2 MB join their parent pack), ranks and
-`manifest.json` with the files under `<url>`.
+A build has three steps. Each is a subcommand of `target/release/catalogue`.
 
-`--open-library` is a directory with the `ol_dump_*` files from
-<https://openlibrary.org/data/>.
+### 1. Extract the library sources
 
-`extract` writes the normalized records of one library dump, which `sources` reads with
-`--library <name>=<file>.records.gz`; `scripts/extract.sh <source>` downloads a source and
-extracts it. Each `--translations`
-directory may hold `translations-<language>.bin` (descriptions by work id),
-`titles-<language>.bin` (titles by unified id) and `bios-<language>.bin` (bios by author
-number), all as written by Shelf's `tooling/translate.py`. Later directories win.
+```sh
+scripts/extract.sh <source> <work dir> <output dir>
+```
 
-`check` verifies the checksums and sizes of the parts and prints what the database holds.
+Downloads one source and writes its normalized records to `<output dir>/<source>.records.gz`
+(some sources write a second file, such as `bne-electronic.records.gz`). Static sources come
+from `$SOURCES_URL`, else from this repository's release `sources`; live sources come from
+their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
 
-Writing books.bin from the 6.5 million editions takes about 2 minutes and 13 GB of memory.
+The script runs these commands, which can also be used directly:
+
+```sh
+catalogue extract <output>.records.gz <name>=<file>[,<file>]...
+catalogue union <output dir> <union>=<dump>...
+```
+
+- `extract` parses one dump and writes its records. Give several names for a dump that feeds
+  several libraries, all with the same files: `loc=… loc_ru=… loc_it=…`.
+- `union` splits the union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`) into one
+  file per source and shared language, `<output dir>/<union>-<language>.xml.gz`, which
+  `extract` then reads.
+
+### 2. Build books.bin
+
+```sh
+catalogue sources --open-library <dir> --release <label> --output <dir> \
+    [--library <name>=<file>]... [--wikidata <dir>] [--gutenberg <file>] \
+    [--translations <dir>]... [--languages en,de,...] [--parallel <count>] [--work <dir>]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--open-library` | directory with the `ol_dump_*.txt.gz` files of <https://openlibrary.org/data/>: editions, works, authors, covers_metadata, ratings, reading-log, redirects |
+| `--release` | label of the build, `YYYY-MM-DD` or `YYYY-MM-DD-N` |
+| `--output` | where `books.bin.000`, `books.bin.001`, … and `books.json` go |
+| `--library` | an extract from step 1, once per library name it holds (`loc.records.gz` holds `loc`, `loc_ru`, `loc_it`, `loc_pt`, `loc_hi`, `loc_zh`) |
+| `--wikidata` | directory with the Wikidata TSVs (`label.tsv`, `openlibrary.tsv`, …) |
+| `--gutenberg` | the Project Gutenberg catalogue, `gutenberg.rdf.gz` |
+| `--translations` | directory with machine translations (below); later directories win |
+| `--languages` | build only these catalogue languages; default all 33 |
+| `--parallel` | languages built at once; default 2 |
+| `--work` | scratch directory; default `<output>/work` |
+
+Every language selects its books from the sources, then the languages are linked into one
+book layer, authors are joined, translations are added and the database is written in parts
+of 256 MiB. The steps are described in [docs/pipeline.md](docs/pipeline.md), the file in
+[docs/format.md](docs/format.md).
+
+A translations directory may hold files written by Shelf's `tooling/translate.py`:
+
+| File | Holds |
+| --- | --- |
+| `translations-<language>.bin` | descriptions, by work id |
+| `titles-<language>.bin` | titles, by unified id |
+| `bios-<language>.bin` | author bios, by author number |
+
+### 3. Write the app catalogues
+
+```sh
+catalogue app <books dir> <output dir> <url>
+```
+
+Reads a books.bin and writes, per language, a core, genre packs and ranks, plus
+`manifest.json` listing every file under `<url>`. See
+[App catalogues](docs/pipeline.md#app-catalogues) for how books are chosen and split.
+
+### Check a database
+
+```sh
+catalogue check <dir>
+```
+
+Verifies the size and checksum of every part and of the whole, opens the database and
+prints what it holds.
 
 ## Workflows
 
-| Workflow | Does |
-| --- | --- |
-| `check` | format, lints, tests |
-| `build` | by hand: one job per source downloads and extracts it (`scripts/extract.sh`), then one job builds from the extracts, the Open Library dumps, Wikidata, Gutenberg and the translations, checks and publishes the release `books-<date>` |
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` |
+| `build` | by hand | one job per source runs `scripts/extract.sh`; one job downloads the Open Library dumps, Wikidata, Gutenberg, the translations and all extracts, builds and checks books.bin and publishes it as the release `books-<date>`, then writes the app catalogues and publishes them as `catalogue-<date>` |
 
-The repository variable `SOURCES_URL` names the server with the static sources and translations; without it they come from the releases `sources` and `translations`.
+A source whose extract job fails is left out of that build; the others go on.
+
+The repository variable `SOURCES_URL` names the server with the static sources and the
+translations (`dl.shlf.bid`). Without it they come from the releases `sources` and
+`translations` of this repository.
+
+## Repository
+
+| Path | Holds |
+| --- | --- |
+| `src/main.rs` | the command line |
+| `src/sources.rs` | per language: candidates, selection, descriptions, links, extras, people |
+| `src/books.rs`, `src/unify.rs` | linking the languages into one book layer |
+| `src/authors.rs` | joining library authors into Open Library authors |
+| `src/translations.rs` | adding machine translations |
+| `src/model.rs`, `src/write.rs`, `src/database.rs` | the books.bin model, its writer and reader |
+| `src/app.rs`, `src/segment.rs`, `src/reader.rs` | app catalogues, their writer and a reader that mirrors the app |
+| `src/dumps.rs`, `src/catalog.rs`, `src/release.rs`, `src/tags.rs`, `src/search.rs` | Open Library dumps, book selection, series, tags, search terms |
+| `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs`, `src/union.rs` | library records |
+| `src/enrichment.rs` | Wikidata and Gutenberg |
+| `tags.json` | the tag taxonomy and its labels in every language |
+| `scripts/extract.sh`, `scripts/bnf.py` | downloading and extracting the sources |
+| `docs/` | pipeline and file format |
 
 ## License
 
-MIT
+The code is MIT. The data keeps the licence of its source, listed in
+[docs/pipeline.md](docs/pipeline.md#sources).

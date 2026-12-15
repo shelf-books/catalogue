@@ -1,12 +1,5 @@
-//! Server-only sidecars beside the app packs, never listed in `manifest.segments`.
-//!
-//! `links-<lang>.bin` (`SHLK`) holds the ids that tie a work to other catalogues,
-//! `extras-<lang>.bin` (`SHEX`) what a book page shows beyond the app pack and
-//! `people-<lang>.bin` (`SHPE`) what an author page shows, keyed by author number. All
-//! share one layout: magic, version, section table, `meta` section, one section per language.
-//! A language section is a block index (block count, first work per block, offset table)
-//! over raw deflate blocks; a block holds records sorted by work: varint work delta,
-//! varint length, record bytes. Texts are varint length + UTF-8, lists varint count + items.
+//! Per-book records beyond the app catalogues: links to other catalogues,
+//! editions and extras, and author records. They go into books.bin.
 
 use crate::reader::{Blocks, Data};
 use crate::segment::{

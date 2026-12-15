@@ -1,11 +1,5 @@
-//! `works.bin` (`SHWK`): the book layer across language catalogues.
-//!
-//! Little endian: magic, u32 version, u8 language count + (u8 length, code) each,
-//! u32 work count + per work (ascending unified id) u32 unified id, u8 member count,
-//! members (u8 language index, u32 local id), then u32 alias count + (u32 old, u32 new)
-//! pairs ascending by old id, then (version 2) u32 author alias count + (u32 alias, u32
-//! author) pairs ascending by alias. Works found in one catalogue only are left out: their
-//! unified id is their local id.
+//! The book layer across language catalogues: unified works with their members
+//! and the aliases of merged ids.
 
 use crate::reader::u32_at;
 use std::collections::HashMap;

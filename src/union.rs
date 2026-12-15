@@ -1,7 +1,6 @@
-//! `builder union`: one pass over the union catalogue dumps (B3Kat, K10plus, Harvard,
-//! Columbia). Every dump file gets a part holding its monographs with an ISBN in a shared
-//! language, then the parts are split into one extract per source and language, see
-//! CONTRIBUTING.
+//! One pass over the union catalogue dumps (B3Kat, K10plus, Harvard, Columbia).
+//! Every dump file keeps its monographs with an ISBN in a shared language, split into one
+//! file per source and language for `catalogue extract`.
 
 use crate::LANGUAGES;
 use crate::catalog;
