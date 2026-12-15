@@ -1,0 +1,681 @@
+use crate::catalog::{self, DESCRIPTION_MIN_SCORE, Entry};
+use crate::dumps::{
+    self, Authors, Book, Context, Isbns, Shapes, Signal, Titles, WorkFacts,
+};
+use crate::enrichment::{self, Enrichment, GutenbergBook};
+use crate::libraries::{self, Details, Library, Source, is_open_library};
+use crate::reader::{WEB, WEB_RANKS};
+use crate::release::{self, Selection};
+use crate::segment::{self, Meta, Popularity, Work};
+use crate::sidecar::{self, EDITION_CAP, Edition, Extras, Links, Person};
+use crate::translations::{self, Texts};
+use crate::{
+    Built, LANGUAGE_COUNT, LANGUAGES, language_index, parallel, people, tags, timed,
+};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+/// Languages built from one pass over the works dump: a group's library records and
+/// books have to fit in memory next to the editions of every language.
+const GROUPS: [&[&str]; 4] = [
+    &["en"],
+    &["fr", "es", "pt", "nl"],
+    &["de", "pl", "sv", "fi", "cs", "et", "lv", "lt", "ru"],
+    &[
+        "ja", "zh", "ko", "hi", "te", "it", "da", "no", "hu", "ro", "tr", "hr", "ca",
+        "el", "uk", "bg", "sr", "ar", "he",
+    ],
+];
+const REPLAY: &str = "works.jsonl";
+
+/// One build from the dumps in `source` into the website files of every language in
+/// `built`, written to `output`.
+pub struct Options {
+    pub source: String,
+    pub output: PathBuf,
+    pub month: String,
+    pub libraries: Vec<(Source, String)>,
+    pub cache: PathBuf,
+    pub built: Built,
+    pub wikidata: Option<PathBuf>,
+    pub gutenberg: Option<String>,
+    pub translations: Vec<PathBuf>,
+    pub parallel: usize,
+}
+
+struct Base {
+    signals: HashMap<u32, Signal>,
+    facts: WorkFacts,
+    shapes: Shapes,
+    authors: Authors,
+    gutenberg: Vec<GutenbergBook>,
+    enrichment: Enrichment,
+}
+
+/// One language group: the titles and ISBNs of its editions, and its books from a pass
+/// over the works dump.
+struct Group {
+    titles: Titles,
+    isbns: Isbns,
+    books: Vec<Book>,
+    details: HashMap<u32, Details>,
+    renamed: Vec<Vec<(u32, u32)>>,
+    people: HashMap<u32, Person>,
+}
+
+#[derive(Clone, Copy)]
+struct Job<'a> {
+    language: usize,
+    month: &'a str,
+    books: &'a [Book],
+    authors: &'a Authors,
+    isbns: &'a Isbns,
+    output: &'a Path,
+    translations: &'a Texts,
+    aliases: &'a [(u32, u32)],
+    titles: &'a Titles,
+    enrichment: &'a Enrichment,
+    details: &'a HashMap<u32, Details>,
+    people: &'a HashMap<u32, Person>,
+}
+
+#[derive(Clone, Copy)]
+struct Placed<'a> {
+    work: Work<'a>,
+    book: &'a Book,
+}
+
+fn native_description<'a>(job: &Job<'a>, book: &'a Book) -> Option<&'a str> {
+    if !book.description.is_empty() && book.description_language == Some(job.language) {
+        return Some(&book.description);
+    }
+    let mut editions = job.titles.descriptions(book.work).iter();
+    let edition = editions.find(|(language, _)| *language == job.language);
+    if let Some((_, text)) = edition {
+        return Some(text);
+    }
+    let library = job.details.get(&book.work).and_then(|details| {
+        let mut found = details.descriptions.iter();
+        found.find(|(language, _)| *language == job.language)
+    });
+    if let Some((_, text)) = library {
+        return Some(text);
+    }
+    let gutenberg = job.enrichment.gutenberg.get(&book.work)?.first()?;
+    let english = job.language == language_index("en") && !gutenberg.summary.is_empty();
+    english.then_some(gutenberg.summary.as_str())
+}
+
+fn description<'a>(job: &Job<'a>, book: &'a Book) -> (&'a str, bool) {
+    if book.scores[job.language] < DESCRIPTION_MIN_SCORE {
+        return ("", false);
+    }
+    if let Some(text) = native_description(job, book) {
+        return (text, false);
+    }
+    let translated = job.translations.get(&book.work).map(String::as_str);
+    let native = |text: &&str| {
+        catalog::detect_language(text).is_none_or(|language| language == job.language)
+    };
+    match translated.filter(native) {
+        Some(text) => (text, true),
+        None => ("", false),
+    }
+}
+
+fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> {
+    let mut placed: Vec<Placed> = selection
+        .chosen
+        .iter()
+        .map(|chosen| {
+            let (entry, book) = (chosen.entry, chosen.book);
+            let retitled = entry.title != book.title;
+            let (description, translated) = description(job, book);
+            let work = Work {
+                id: book.work,
+                title: &entry.title,
+                subtitle: if retitled { "" } else { &book.subtitle },
+                alternate: &entry.alternate,
+                authors: &book.authors,
+                year: book.year,
+                cover: entry.cover,
+                tags: &book.tags,
+                themes: &book.themes,
+                series: chosen
+                    .series
+                    .map(|(slot, order)| (&selection.series[slot], order)),
+                description,
+                translated,
+                isbns: job.isbns.of(book.work, job.language),
+                library_cover: book
+                    .library_cover
+                    .filter(|cover| entry.cover == 0 && cover.language == job.language)
+                    .map(|cover| (cover.source, cover.key)),
+            };
+            Placed { work, book }
+        })
+        .collect();
+    placed.sort_by_key(|placed| placed.work.id);
+    placed
+}
+
+fn ranks(job: &Job, placed: &[Placed]) -> Vec<u8> {
+    let rows: Vec<Popularity> = placed
+        .iter()
+        .map(|&Placed { work, book }| Popularity {
+            id: work.id,
+            score: book.scores[job.language],
+            readers: book.signal.readers(),
+            ratings: book.signal.ratings,
+            mean_rating: book.signal.mean_rating(),
+            editions: book.editions,
+        })
+        .collect();
+    let works: Vec<Work> = placed.iter().map(|placed| placed.work).collect();
+    segment::ranks(job.language, job.month, &works, &rows, job.authors, job.aliases)
+}
+
+fn localize(job: &Job, entries: &mut [Entry]) {
+    let code = LANGUAGES[job.language];
+    for entry in entries {
+        let book = &job.books[entry.book];
+        let Some(linked) = job.enrichment.wikidata.works.get(&book.work) else {
+            continue;
+        };
+        let series = linked.series.iter().find(|series| series.language == code);
+        if let Some(series) = series.filter(|_| entry.series.is_empty()) {
+            entry.series = series.name.clone();
+            entry.series_position = series.position;
+        }
+        let label = linked.labels.iter().find(|(language, _)| language == code);
+        let Some((_, label)) = label else {
+            continue;
+        };
+        if let Some(title) = catalog::localized_title(&entry.title, label, job.language) {
+            entry.alternate = std::mem::replace(&mut entry.title, title);
+        }
+    }
+}
+
+/// The website files of one language: every chosen work in one segment, its ranks and
+/// its sidecars.
+fn build_language(job: &Job) {
+    let code = LANGUAGES[job.language];
+    let mut entries = timed(&format!("{code} candidates"), || {
+        catalog::candidates(job.books, job.titles, job.authors, job.language)
+    });
+    localize(job, &mut entries);
+    let merged =
+        catalog::merge_duplicates(&mut entries, job.books, job.isbns, job.language);
+    eprintln!("{code}: {} candidates, {} duplicates merged", entries.len(), merged.len());
+    catalog::number_volumes(&mut entries, job.books);
+    let aliases = libraries::with_merges(job.aliases, &merged);
+    let job = &Job { aliases: &aliases, ..*job };
+    let selection = release::select(&entries, job.books);
+    let placed = placed_works(job, &selection);
+    write_sidecars(job, &placed);
+    let works: Vec<Work> = placed.iter().map(|placed| placed.work).collect();
+    let meta =
+        Meta { language: job.language, pack: WEB, month: job.month, base: job.month };
+    let files = [
+        (WEB, segment::segment(&meta, &works, &[], job.authors)),
+        (WEB_RANKS, ranks(job, &placed)),
+    ];
+    for (pack, bytes) in files {
+        let file = format!("{code}-{pack}-{}.bin", job.month);
+        eprintln!("{file}: {} bytes", bytes.len());
+        std::fs::write(job.output.join(&file), bytes)
+            .unwrap_or_else(|error| panic!("write {file}: {error}"));
+    }
+}
+
+fn language_code(code: &str) -> String {
+    let known = catalog::TARGET_CODES.iter().position(|&target| target == code);
+    known.map_or_else(|| code.to_string(), |index| LANGUAGES[index].to_string())
+}
+
+fn open_library_ids(job: &Job, work: u32) -> Vec<u32> {
+    let aliased = job.aliases.iter().filter(|&&(_, to)| to == work);
+    let ids = std::iter::once(work).chain(aliased.map(|&(from, _)| from));
+    ids.filter(|&id| is_open_library(id)).collect()
+}
+
+fn original_title(job: &Job, work: u32, details: Option<&Details>) -> String {
+    let local = details.map(|details| details.original.clone()).unwrap_or_default();
+    if !local.is_empty() {
+        return local;
+    }
+    let Some(linked) = job.enrichment.wikidata.works.get(&work) else {
+        return String::new();
+    };
+    let labelled =
+        linked.labels.iter().find(|(language, _)| *language == linked.language);
+    labelled.map_or_else(String::new, |(_, label)| label.clone())
+}
+
+fn gutenberg_ids(job: &Job, work: u32) -> Vec<u32> {
+    let linked = job.enrichment.wikidata.works.get(&work);
+    let mut ids = linked.map_or_else(Vec::new, |linked| linked.gutenberg.clone());
+    let matched = job.enrichment.gutenberg.get(&work).into_iter().flatten();
+    ids.extend(matched.map(|book| book.id));
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+fn majority_language(job: &Job, book: &Book) -> Option<usize> {
+    let local = job.titles.of(book.work).iter().map(|record| record.language as usize);
+    book.main_language.or_else(|| libraries::most_common(local))
+}
+
+fn links_of(job: &Job, placed: &Placed) -> Links {
+    let (work, book) = (&placed.work, placed.book);
+    let details = job.details.get(&work.id);
+    let linked = job.enrichment.wikidata.works.get(&work.id);
+    let first = work.authors.first().copied();
+    let name = first.and_then(|id| job.authors.get(id)).map(|author| author.name);
+    let mut authorities =
+        details.map_or_else(Vec::new, |details| details.authorities.clone());
+    if let Some(author) = first.filter(|&id| is_open_library(id)) {
+        authorities.push(format!("ol:OL{author}A"));
+        authorities.extend(job.enrichment.author_ids(author).iter().cloned());
+    }
+    authorities.sort();
+    authorities.dedup();
+    let (series, position) = match work.series {
+        Some((series, order)) => (series.name.as_str(), order),
+        None => {
+            details.map_or(("", 0), |details| (details.series.as_str(), details.volume))
+        }
+    };
+    let original_language = details
+        .map(|details| language_code(&details.original_language))
+        .filter(|language| !language.is_empty())
+        .or_else(|| linked.map(|linked| linked.language.clone()))
+        .unwrap_or_default();
+    Links {
+        work: work.id,
+        wikidata: linked.map_or(0, |linked| linked.item),
+        open_library: open_library_ids(job, work.id),
+        gutenberg: gutenberg_ids(job, work.id),
+        original_title: libraries::match_key(&original_title(job, work.id, details)),
+        original_language,
+        authorities,
+        author: name.map(libraries::name_key).unwrap_or_default(),
+        series: catalog::series_key(series),
+        position,
+        records: details.map_or(0, |details| details.records) + u32::from(book.editions),
+        language: majority_language(job, book)
+            .and_then(|language| LANGUAGES.get(language))
+            .map_or_else(String::new, |code| code.to_string()),
+        originals: details.map_or_else(Vec::new, |details| details.originals.clone()),
+        compilation: details.is_some_and(|details| details.compilation)
+            || libraries::is_compilation_title(work.title),
+    }
+}
+
+fn descriptions(
+    job: &Job,
+    placed: &Placed,
+    details: Option<&Details>,
+) -> Vec<(String, String)> {
+    let book = placed.book;
+    let native =
+        book.description_language.map(|language| (language, book.description.clone()));
+    let translated =
+        placed.work.translated.then_some((job.language, placed.work.description));
+    let library =
+        details.into_iter().flat_map(|details| details.descriptions.iter().cloned());
+    let gutenberg = job.enrichment.gutenberg.get(&book.work).into_iter().flatten();
+    let english = language_index("en");
+    let gutenberg = gutenberg.map(|book| (english, book.summary.clone()));
+    let candidates = native
+        .into_iter()
+        .chain(job.titles.descriptions(book.work).iter().cloned())
+        .chain(library)
+        .chain(gutenberg)
+        .chain(translated.map(|(language, text)| (language, text.to_string())));
+    let mut chosen: Vec<(String, String)> = Vec::new();
+    for (language, text) in candidates.filter(|(_, text)| !text.is_empty()) {
+        let code = catalog::SOURCE_LANGUAGES[language].to_string();
+        if !chosen.iter().any(|(known, _)| *known == code) {
+            chosen.push((code, text));
+        }
+    }
+    chosen
+}
+
+fn imprinted(isbns: &Isbns, edition: &mut Edition) {
+    let found = catalog::isbn_key(&edition.isbn).and_then(|key| isbns.imprint(key));
+    let Some(printing) = found else {
+        return;
+    };
+    if edition.publisher.is_empty() {
+        edition.publisher = printing.publisher.to_string();
+    }
+    if edition.year == 0 {
+        edition.year = printing.year;
+    }
+    if edition.format == 0 {
+        edition.format = printing.format;
+    }
+    if edition.cover == 0 {
+        edition.cover = printing.cover;
+    }
+    if edition.language.is_empty() {
+        edition.language =
+            printing.language.map(libraries::language_code).unwrap_or_default();
+    }
+    if edition.identifier.is_empty() && printing.edition > 0 {
+        edition.identifier = format!("ol:OL{}M", printing.edition);
+    }
+}
+
+fn extras_of(job: &Job, placed: &Placed) -> Extras {
+    let work = &placed.work;
+    let details = job.details.get(&work.id);
+    let linked = job.enrichment.wikidata.works.get(&work.id);
+    let mut identifiers: Vec<String> =
+        open_library_ids(job, work.id).iter().map(|id| format!("ol:OL{id}W")).collect();
+    identifiers.extend(linked.map(|linked| format!("wikidata:Q{}", linked.item)));
+    identifiers.extend(gutenberg_ids(job, work.id).iter().map(|id| format!("pg:{id}")));
+    let own = |(language, edition): &(usize, Edition)| {
+        (*language == job.language).then(|| edition.clone())
+    };
+    let mut editions: Vec<Edition> = details
+        .into_iter()
+        .flat_map(|details| details.editions.iter().filter_map(own))
+        .collect();
+    for &isbn in work.isbns {
+        let isbn = catalog::isbn13(isbn);
+        if !editions.iter().any(|edition| edition.isbn == isbn) {
+            editions.push(Edition { isbn, ..Edition::default() });
+        }
+    }
+    editions.iter_mut().for_each(|edition| imprinted(job.isbns, edition));
+    sidecar::without_reprints(&mut editions);
+    editions.truncate(EDITION_CAP);
+    let contributors = contributors(job, work.id, details);
+    Extras {
+        work: work.id,
+        descriptions: descriptions(job, placed, details),
+        identifiers,
+        titles: linked.map_or_else(Vec::new, |linked| linked.labels.clone()),
+        translators: translators(job, details, &contributors),
+        original_title: original_title(job, work.id, details),
+        editions,
+        contributors,
+    }
+}
+
+fn translators(
+    job: &Job,
+    details: Option<&Details>,
+    contributors: &[(String, String)],
+) -> Vec<String> {
+    let library = details.into_iter().flat_map(|details| &details.translators);
+    let library = library.filter(|(language, _)| *language == job.language);
+    let credited = contributors.iter().filter(|(role, _)| role == "translator");
+    let names = library.map(|(_, name)| name).chain(credited.map(|(_, name)| name));
+    let mut found: Vec<String> = Vec::new();
+    for name in names {
+        if !found.iter().any(|known| people::same_name(known, name)) {
+            found.push(name.clone());
+        }
+    }
+    found
+}
+
+fn contributors(
+    job: &Job,
+    work: u32,
+    details: Option<&Details>,
+) -> Vec<(String, String)> {
+    let library = details.into_iter().flat_map(|details| details.contributors.iter());
+    let open_library = job.titles.contributors.get(&work).into_iter().flatten();
+    let own =
+        library.chain(open_library).filter(|(language, _)| *language == job.language);
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (_, (role, name)) in own {
+        let known = found.iter().any(|(_, seen)| people::same_name(seen, name));
+        if !known && found.len() < people::MAX_CONTRIBUTORS {
+            found.push((role.to_string(), name.clone()));
+        }
+    }
+    found
+}
+
+/// Author page data of every credited author: Open Library record, Wikidata ids and the
+/// authority ids libraries give the first author.
+fn people_of(job: &Job, placed: &[Placed]) -> Vec<Person> {
+    let mut found: BTreeMap<u32, Person> = BTreeMap::new();
+    for placed in placed {
+        let authorities = job.details.get(&placed.work.id).map(|d| &d.authorities);
+        for (index, &number) in placed.work.authors.iter().enumerate() {
+            let person = found.entry(number).or_insert_with(|| {
+                let mut person = job.people.get(&number).cloned().unwrap_or_default();
+                person.number = number;
+                person
+                    .identifiers
+                    .extend(job.enrichment.author_ids(number).iter().cloned());
+                person
+            });
+            if index == 0 {
+                person.identifiers.extend(authorities.into_iter().flatten().cloned());
+            }
+        }
+    }
+    let mut people: Vec<Person> = found.into_values().collect();
+    for person in &mut people {
+        person.identifiers.sort();
+        person.identifiers.dedup();
+    }
+    people.retain(|person| {
+        person.died > 0
+            || !person.bio.is_empty()
+            || !person.names.is_empty()
+            || !person.identifiers.is_empty()
+    });
+    people
+}
+
+fn write_sidecar(job: &Job, kind: &str, magic: &[u8; 4], records: Vec<(u32, Vec<u8>)>) {
+    let language = LANGUAGES[job.language];
+    let (file, count) = (format!("{kind}-{language}.bin"), records.len());
+    let bytes = sidecar::file(magic, job.month, language, records);
+    std::fs::write(job.output.join(&file), &bytes)
+        .unwrap_or_else(|error| panic!("write {file}: {error}"));
+    eprintln!("{file}: {count} records, {} bytes", bytes.len());
+}
+
+/// Records are encoded as soon as they are made: all of a large catalogue do not fit in
+/// memory otherwise.
+fn write_sidecars(job: &Job, placed: &[Placed]) {
+    let links = |placed: &Placed| (placed.work.id, links_of(job, placed).encode());
+    write_sidecar(job, "links", sidecar::LINKS, parallel::map(placed, links));
+    let extras = |placed: &Placed| (placed.work.id, extras_of(job, placed).encode());
+    write_sidecar(job, "extras", sidecar::EXTRAS, parallel::map(placed, extras));
+    let people = people_of(job, placed);
+    let people = people.iter().map(|person| (person.number, person.encode()));
+    write_sidecar(job, "people", sidecar::PEOPLE, people.collect());
+}
+
+fn translations_of(options: &Options, language: usize) -> Texts {
+    let file = format!("translations-{}.bin", LANGUAGES[language]);
+    let mut texts = Texts::default();
+    for directory in &options.translations {
+        let bytes = std::fs::read(directory.join(&file)).unwrap_or_default();
+        texts.extend(translations::parse(&bytes).unwrap_or_default());
+    }
+    texts
+}
+
+fn build_catalogue(options: &Options, base: &Base, group: &Group, language: usize) {
+    let code = LANGUAGES[language];
+    let aliases = libraries::aliases(&[], &group.renamed[language], &group.books);
+    let local = base.enrichment.wikidata.author_names(code, &base.authors);
+    let job = Job {
+        language,
+        month: &options.month,
+        books: &group.books,
+        authors: &base.authors.localized(local),
+        isbns: &group.isbns,
+        output: &options.output,
+        translations: &translations_of(options, language),
+        aliases: &aliases,
+        titles: &group.titles,
+        enrichment: &base.enrichment,
+        details: &group.details,
+        people: &group.people,
+    };
+    build_language(&job);
+}
+
+/// One pass over the works dump for `languages`, their books joined with `library`.
+fn scan_group(
+    options: &Options,
+    base: &mut Base,
+    languages: &[usize],
+    mut library: Library,
+    (mut titles, mut isbns): (Titles, Isbns),
+) -> Group {
+    let mut built = [false; LANGUAGE_COUNT];
+    languages.iter().for_each(|&language| built[language] = true);
+
+    library.link_authors(base.enrichment.wikidata.authors.clone());
+    library.name_authors(base.enrichment.wikidata.author_labels.clone());
+    timed("match library editions", || library.match_editions(&isbns));
+    let context = Context {
+        signals: &base.signals,
+        facts: &base.facts,
+        authors: &base.authors,
+        shapes: &base.shapes,
+        titles: &titles,
+        library: &library,
+        built: &built,
+    };
+    let replay = options.output.join(REPLAY);
+    let works = timed("scan works", || dumps::works(&options.source, &replay, &context));
+    let (mut books, claimants): (Vec<Book>, Vec<Book>) =
+        works.books.into_iter().partition(|book| book.eligible.contains(&true));
+    eprintln!("dumps of {}, {} books", works.month, books.len());
+    base.enrichment.wikidata.correct_years(&mut books);
+    base.enrichment.wikidata.add_subject_themes(&mut books);
+    tags::fill_author_tags(&mut books);
+    tags::rank_themes(&mut books);
+    let credited = books.iter().flat_map(|book| book.authors.iter().copied());
+    let credited: HashSet<u32> = credited.collect();
+    let (people, gutenberg) = timed("scan people, match gutenberg", || {
+        thread::scope(|scope| {
+            let people = scope.spawn(|| dumps::people(&options.source, &credited));
+            let wikidata = &base.enrichment.wikidata;
+            let gutenberg = enrichment::match_gutenberg(
+                &base.gutenberg,
+                &books,
+                &base.authors,
+                wikidata,
+            );
+            (people.join().expect("people"), gutenberg)
+        })
+    });
+    base.enrichment.gutenberg = gutenberg;
+    let mut details = HashMap::new();
+    let mut renamed = vec![Vec::new(); LANGUAGES.len()];
+    if !library.is_empty() {
+        let authors = &mut base.authors;
+        let outcome = timed("extend with libraries", || {
+            library.extend(
+                &mut books,
+                claimants,
+                &mut titles,
+                &mut isbns,
+                authors,
+                &HashSet::new(),
+            )
+        });
+        (details, renamed) = (outcome.details, outcome.aliases);
+        tags::fill_author_tags(&mut books);
+        tags::rank_themes(&mut books);
+    }
+    let wikidata = &base.enrichment.wikidata;
+    wikidata.find_original_years(&mut books, &titles, &base.authors);
+    Group { titles, isbns, books, details, renamed, people }
+}
+
+fn scan_base(options: &Options, groups: &[Built]) -> (Base, Vec<(Titles, Isbns)>) {
+    let source = options.source.as_str();
+    let (wikidata, gutenberg) =
+        (options.wikidata.as_deref(), options.gutenberg.as_deref());
+    let redirects = dumps::redirects(source);
+    let redirects = &redirects;
+    let signals = dumps::signals(source, redirects);
+    let (base, editions) = thread::scope(|scope| {
+        let authors = scope.spawn(|| dumps::authors(source, redirects));
+        let editions =
+            scope.spawn(|| dumps::editions(source, groups, &signals, redirects));
+        let (wikidata, gutenberg) = Enrichment::load(wikidata, gutenberg);
+        let (facts, shapes, editions) = editions.join().expect("editions");
+        let base = Base {
+            signals: HashMap::new(),
+            facts,
+            shapes,
+            authors: authors.join().expect("authors"),
+            gutenberg,
+            enrichment: Enrichment { wikidata, ..Enrichment::default() },
+        };
+        (base, editions)
+    });
+    (Base { signals, ..base }, editions)
+}
+
+/// Writes the website files of every language in `options`. The editions dump is scanned
+/// once for all languages, the works dump once per group of `GROUPS`, each with only its
+/// own titles, libraries and books in memory.
+pub fn build(options: &Options) {
+    std::fs::create_dir_all(&options.output).expect("create output directory");
+    let groups: Vec<Vec<usize>> = GROUPS
+        .iter()
+        .map(|codes| {
+            let languages = codes.iter().map(|code| language_index(code));
+            languages.filter(|&language| options.built[language]).collect()
+        })
+        .filter(|group: &Vec<usize>| !group.is_empty())
+        .collect();
+    if groups.is_empty() {
+        return;
+    }
+    let built: Vec<Built> = groups
+        .iter()
+        .map(|group| std::array::from_fn(|language| group.contains(&language)))
+        .collect();
+    let load = |index: usize| {
+        let languages = groups.get(index).map_or(&[][..], Vec::as_slice);
+        let wanted = options.libraries.iter().filter(|(source, _)| {
+            languages.iter().any(|&language| source.feeds(language))
+        });
+        let wanted: Vec<(Source, String)> = wanted.cloned().collect();
+        Library::load(&wanted, &options.cache)
+    };
+    let (scanned, mut library) = timed("scan dumps", || {
+        thread::scope(|scope| {
+            let first = scope.spawn(|| load(0));
+            (scan_base(options, &built), first.join().expect("libraries"))
+        })
+    });
+    let (mut base, editions) = scanned;
+    for ((index, languages), editions) in groups.iter().enumerate().zip(editions) {
+        let label = languages.iter().map(|&language| LANGUAGES[language]);
+        let label = label.collect::<Vec<_>>().join(", ");
+        let group = timed(&format!("scan {label}"), || {
+            scan_group(options, &mut base, languages, library, editions)
+        });
+        parallel::run(languages, options.parallel, |&language| {
+            let label = format!("catalogue {}", LANGUAGES[language]);
+            timed(&label, || build_catalogue(options, &base, &group, language))
+        });
+        drop(group);
+        library = timed("load libraries", || load(index + 1));
+    }
+    let _ = std::fs::remove_file(options.output.join(REPLAY));
+}

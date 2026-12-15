@@ -17,6 +17,7 @@ pub mod release;
 pub mod search;
 pub mod segment;
 pub mod sidecar;
+pub mod sources;
 pub mod tags;
 pub mod text;
 pub mod translations;
@@ -37,4 +38,20 @@ pub fn language_index(code: &str) -> usize {
         .iter()
         .position(|&known| known == code)
         .unwrap_or_else(|| panic!("unknown language {code}"))
+}
+
+fn peak_memory() -> String {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+    let kilobytes: u64 = line
+        .and_then(|line| line.split_whitespace().next()?.parse().ok())
+        .unwrap_or_default();
+    format!("{:.1} GB", kilobytes as f64 / 1e6)
+}
+
+pub fn timed<T>(label: &str, task: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let result = task();
+    eprintln!("{label}: {:.1} s, peak {}", start.elapsed().as_secs_f64(), peak_memory());
+    result
 }

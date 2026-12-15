@@ -4,10 +4,10 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use catalogue::authors;
 use catalogue::database::{self, Database, PART_BYTES, Writer};
 use catalogue::model::Catalogue;
+use catalogue::timed;
 use catalogue::{translations, write};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 const USAGE: &str = "usage:
   catalogue build --previous <dir> --release <label> --output <dir> \
@@ -17,22 +17,6 @@ const USAGE: &str = "usage:
 fn usage() -> ! {
     eprintln!("{USAGE}");
     std::process::exit(2)
-}
-
-fn peak_memory() -> String {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
-    let kilobytes: u64 = line
-        .and_then(|line| line.split_whitespace().next()?.parse().ok())
-        .unwrap_or_default();
-    format!("{:.1} GB", kilobytes as f64 / 1e6)
-}
-
-fn timed<T>(label: &str, task: impl FnOnce() -> T) -> T {
-    let start = Instant::now();
-    let result = task();
-    eprintln!("{label}: {:.1} s, peak {}", start.elapsed().as_secs_f64(), peak_memory());
-    result
 }
 
 #[derive(Default)]
