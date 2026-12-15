@@ -91,8 +91,8 @@ impl<'a> Language<'a> {
         Language { code, editions, details, series, places, credits, authors }
     }
 
-    /// The work of an edition; a light one leaves out the description and ISBNs, which
-    /// its genre pack carries.
+    /// The work of an edition; a light one leaves out the description, which its genre
+    /// pack carries. ISBNs stay for the scanner.
     fn work(&self, number: usize, light: bool) -> Work<'_> {
         let (edition, details) = (self.editions[number], &self.details[number]);
         let is_open_library = edition.cover_source == OPEN_LIBRARY_COVER;
@@ -109,7 +109,7 @@ impl<'a> Language<'a> {
             series: self.places[number].map(|(slot, at)| (&self.series[slot], at)),
             description: if light { "" } else { &details.description },
             translated: details.translated && !light,
-            isbns: if light { &[] } else { &details.isbns },
+            isbns: &details.isbns,
             library_cover: (!is_open_library && edition.cover != 0)
                 .then_some((edition.cover_source, edition.cover)),
         }
@@ -330,8 +330,11 @@ mod tests {
     use crate::model::{Credit, Series as Listed};
 
     fn edition(work: u32, title: &str, popularity: f32) -> Edition {
-        let details =
-            Details { description: format!("{title} by the sea"), ..Default::default() };
+        let details = Details {
+            description: format!("{title} by the sea"),
+            isbns: vec![work * 1000],
+            ..Default::default()
+        };
         Edition {
             work,
             unified: work,
@@ -373,6 +376,9 @@ mod tests {
         );
         assert_eq!(read.series(6).expect("series").members, [5, 6]);
         assert_eq!(read.book(3).map(|book| book.work), Some(5));
+        let core = read.segments.iter().find(|segment| segment.pack == "core");
+        let scanned = core.expect("core").isbn_owners();
+        assert!(scanned.iter().any(|&(isbn, _)| isbn == 6000), "{scanned:?}");
         let manifest =
             std::fs::read_to_string(output.join("manifest.json")).expect("manifest");
         assert!(manifest.contains("en-core-2000-01-02") && manifest.contains("en-ranks"));

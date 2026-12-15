@@ -46,8 +46,9 @@ target/release/catalogue check <dir>
 
 `app` writes the app catalogues from a books.bin: per language its most popular 62 % of
 editions (all up to 20,000), a light core of the most popular books (1 to 3 MB, more for
-larger catalogues, no descriptions), genre packs holding every kept book in full (packs under
-2 MB join their parent pack), ranks and `manifest.json` with the files under `<url>`.
+larger catalogues, with ISBNs for the scanner but no descriptions), genre packs holding
+every kept book in full (packs under 2 MB join their parent pack), ranks and
+`manifest.json` with the files under `<url>`.
 
 `--open-library` is a directory with the `ol_dump_*` files from
 <https://openlibrary.org/data/>.
