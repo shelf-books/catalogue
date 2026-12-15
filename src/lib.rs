@@ -1,3 +1,4 @@
+pub mod app;
 pub mod authors;
 pub mod books;
 pub mod catalog;

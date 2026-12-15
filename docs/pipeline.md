@@ -61,4 +61,4 @@ match the ids of Shelf's old builder:
 
 ## Next
 
-App catalogues from `books.bin`, the filter and the exports of shlf.bid.
+Corrections and crawls exported by shlf.bid, applied when the app catalogues are written.

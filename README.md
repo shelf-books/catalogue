@@ -26,7 +26,7 @@ languages in memory. No build reads an earlier one.
 | Open Library dumps: works, readers, ratings, covers | done |
 | Linking languages: same ids, Wikidata, votes, libraries, series | done |
 | National library and union catalogue records, Wikidata, Gutenberg | done |
-| App catalogues | to port |
+| App catalogues: core, genre packs, ranks, manifest | done |
 
 The first database was built on `catalogue-2026-12-13-4` of Shelf, the last one of the old
 builder.
@@ -40,8 +40,14 @@ target/release/catalogue sources --open-library <dir> --release <label> --output
     [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
 target/release/catalogue extract <output>.records.gz <name>=<file>[,<file>]...
 target/release/catalogue union <output dir> <union>=<dump>...
+target/release/catalogue app <books dir> <output dir> <url>
 target/release/catalogue check <dir>
 ```
+
+`app` writes the app catalogues from a books.bin: per language its most popular 62 % of
+editions (all up to 20,000), a light core of the most popular books (1 to 3 MB, more for
+larger catalogues, no descriptions), genre packs holding every kept book in full (packs under
+2 MB join their parent pack), ranks and `manifest.json` with the files under `<url>`.
 
 `--open-library` is a directory with the `ol_dump_*` files from
 <https://openlibrary.org/data/>.

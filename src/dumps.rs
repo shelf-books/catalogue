@@ -720,8 +720,12 @@ impl Authors {
     }
 
     pub fn add(&mut self, id: u32, name: &str) {
+        self.add_born(id, name, 0);
+    }
+
+    pub fn add_born(&mut self, id: u32, name: &str, birth: u16) {
         let names = Arc::get_mut(&mut self.names).expect("no localized views");
-        let entry = names.entry(name, 0);
+        let entry = names.entry(name, birth);
         names.library.insert(id, entry);
     }
 }

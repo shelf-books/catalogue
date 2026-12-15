@@ -3,6 +3,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use catalogue::database::{self, Database, PART_BYTES, Writer};
 use catalogue::libraries::{self, Source};
+use catalogue::model;
 use catalogue::sources::{self, Options};
 use catalogue::timed;
 use catalogue::union;
@@ -17,6 +18,7 @@ const USAGE: &str = "usage:
 [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue extract <output>.records.gz <name>=<file>[,<file>]...
   catalogue union <output dir> <union>=<dump>...
+  catalogue app <books dir> <output dir> <url>
   catalogue check <dir>";
 
 fn usage() -> ! {
@@ -183,11 +185,27 @@ fn union(arguments: &[String]) {
     union::extract(Path::new(output), &inputs);
 }
 
+fn app(books: &Path, output: &Path, url: &str) {
+    let work = output.join("work");
+    std::fs::create_dir_all(&work).expect("create work directory");
+    let database = timed("map books", || Database::open(books, &work))
+        .unwrap_or_else(|error| panic!("{}: {error}", books.display()));
+    let catalogue = timed("read books", || model::Catalogue::read(&database));
+    drop(database);
+    std::fs::remove_dir_all(&work).expect("remove work directory");
+    let total =
+        timed("app catalogues", || catalogue::app::build(&catalogue, output, url));
+    eprintln!("{} of {} editions on phones", total, catalogue.editions.len());
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("sources") => build(&arguments[1..]),
         Some("extract") => extract(&arguments[1..]),
+        Some("app") if arguments.len() == 4 => {
+            app(Path::new(&arguments[1]), Path::new(&arguments[2]), &arguments[3])
+        }
         Some("union") => union(&arguments[1..]),
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),
         _ => usage(),

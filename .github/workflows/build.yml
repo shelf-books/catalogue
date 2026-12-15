@@ -134,3 +134,11 @@ jobs:
             --notes "books.bin in parts of 256 MiB, listed by books.json." \
             output/books.bin.*
           gh release upload "books-$RELEASE" output/books.json
+
+      - name: App catalogues
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/catalogue-$RELEASE"
+          target/release/catalogue app output app "$url"
+          gh release create "catalogue-$RELEASE" --title "Catalogue $RELEASE" \
+            --notes "App catalogues: per language a core, genre packs and ranks." \
+            app/*.bin app/manifest.json

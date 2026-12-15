@@ -355,6 +355,26 @@ fn form_pack(slug: &str) -> Option<&'static str> {
     }
 }
 
+pub fn parent_pack(pack: &str) -> Option<&'static str> {
+    match pack {
+        "comics" | "poetry" | "other" => Some("general"),
+        "history" | "science" | "society" | "arts" => Some("nonfiction"),
+        _ => None,
+    }
+}
+
+fn topic_pack(slug: &str) -> Option<&'static str> {
+    match slug {
+        "science" | "technology" | "mathematics" | "nature" | "health" => Some("science"),
+        "society" | "politics" | "economics" | "business" | "law" | "education"
+        | "psychology" | "philosophy" | "religion" | "spirituality" | "self-help"
+        | "parenting" => Some("society"),
+        "art" | "music" | "cooking" | "travel" | "sports" | "language" | "reference"
+        | "literary-criticism" | "humor" => Some("arts"),
+        _ => None,
+    }
+}
+
 pub fn pack_slug(tags: &[u8]) -> &'static str {
     let slugs: Vec<&str> = tags.iter().map(|&tag| slug(tag)).collect();
     let adult = slugs.iter().any(|slug| ADULT_ONLY_TAGS.contains(slug));
@@ -371,10 +391,12 @@ pub fn pack_slug(tags: &[u8]) -> &'static str {
         .or_else(|| slugs.iter().find_map(|slug| form_pack(slug)))
         .unwrap_or("general");
     let historical = slugs.iter().any(|slug| HISTORY_TAGS.contains(slug));
-    if pack == "nonfiction" && historical {
-        return "history";
+    match pack {
+        "nonfiction" if historical => "history",
+        "nonfiction" => slugs.iter().find_map(|slug| topic_pack(slug)).unwrap_or(pack),
+        "general" if slugs.is_empty() => "other",
+        _ => pack,
     }
-    pack
 }
 
 pub fn fill_author_tags(books: &mut [Book]) {
@@ -1121,7 +1143,11 @@ mod tests {
         assert_eq!(pack(&["drama"]), "poetry");
         assert_eq!(pack(&["fantasy", "graphic-novel"]), "fantasy");
         assert_eq!(pack(&["nonfiction", "biography"]), "history");
-        assert_eq!(pack(&["nonfiction", "science"]), "nonfiction");
+        assert_eq!(pack(&["nonfiction", "science"]), "science");
+        assert_eq!(pack(&["nonfiction", "cooking"]), "arts");
+        assert_eq!(pack(&["nonfiction", "politics"]), "society");
+        assert_eq!(pack(&["nonfiction"]), "nonfiction");
+        assert_eq!(pack(&[]), "other");
         assert_eq!(pack(&["fiction", "history"]), "general");
     }
 }
