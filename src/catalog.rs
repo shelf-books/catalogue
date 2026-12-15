@@ -957,6 +957,18 @@ fn without_urls(text: &str) -> String {
     words.collect::<Vec<&str>>().join(" ")
 }
 
+fn without_label(text: &str) -> &str {
+    let label = text.strip_prefix('[').and_then(|rest| rest.split_once(']'));
+    match label {
+        Some((inside, rest))
+            if inside.len() <= 30 && inside.chars().all(char::is_alphabetic) =>
+        {
+            rest.trim_start()
+        }
+        _ => text,
+    }
+}
+
 fn tidy(text: &str) -> String {
     let lines = text.lines().filter(|line| !is_link_definition(line)).map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -1110,7 +1122,7 @@ pub fn clean_description(text: &str) -> String {
     let garbage = |c: char| c == '\u{fffd}' || ('\u{80}'..='\u{9f}').contains(&c);
     let text: String = text.chars().filter(|&c| !garbage(c)).collect();
     let cut = text.find("----------").unwrap_or(text.len());
-    let mut text = text[..cut].trim().replace('\r', "");
+    let mut text = without_label(text[..cut].trim()).replace('\r', "");
     for (entity, character) in ENTITIES {
         text = text.replace(entity, character);
     }
@@ -2570,6 +2582,9 @@ mod tests {
         let cited = "The Commitments (1987) is a novel by Roddy Doyle.[2] It is \
                      about a band of unemployed young people in Dublin, Ireland.";
         assert!(!clean_description(cited).contains("[2]"));
+        let labelled =
+            "[contracapa] Uma jardineira encontra no inverno uma chave antiga.";
+        assert!(clean_description(labelled).starts_with("Uma jardineira"));
         let emphasis = "**Leaves of Grass** is a poetry collection by the American \
                         poet Walt Whitman, first published in 1855 at his own expense.";
         assert!(!clean_description(emphasis).contains('*'));

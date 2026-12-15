@@ -238,7 +238,7 @@ static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
 /// Bio text without Markdown links and source references, cut after a sentence.
 pub fn clean_bio(text: &str) -> String {
     let linked = MARKDOWN_LINK.replace_all(text, "$1");
-    let plain = REFERENCE.replace_all(&linked, "$1");
+    let plain = REFERENCE.replace_all(&linked, "$1").replace("**", "").replace("__", "");
     let words: Vec<&str> = plain.split_whitespace().collect();
     let joined = words.join(" ");
     if joined.chars().count() <= MAX_BIO_CHARS {
@@ -390,6 +390,7 @@ mod tests {
         let text = "Born in [Yate](https://en.wikipedia.org/wiki/Yate), she wrote.\r\n\r\n\
                     ([Source][1])\r\n\r\n[1]: https://en.wikipedia.org/wiki/JKR";
         assert_eq!(clean_bio(text), "Born in Yate, she wrote.");
+        assert_eq!(clean_bio("**Mara Vell** wrote."), "Mara Vell wrote.");
         let long = "A sentence. ".repeat(200);
         assert!(clean_bio(&long).ends_with("sentence."));
         assert!(clean_bio(&long).chars().count() <= MAX_BIO_CHARS);

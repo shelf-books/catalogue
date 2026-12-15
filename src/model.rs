@@ -74,7 +74,7 @@ pub struct Edition {
     pub editions: u8,
     pub popularity: f32,
     pub is_companion: bool,
-    pub details: Details,
+    pub details: Box<[u8]>,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -139,6 +139,10 @@ impl Details {
             false => record.extend(&self.extras),
         }
         record
+    }
+
+    pub fn unpacked(record: &[u8]) -> Details {
+        Details::decode(record).0
     }
 
     pub fn decode(record: &[u8]) -> (Details, Vec<(String, String)>) {
@@ -310,8 +314,11 @@ impl Catalogue {
         let rows: &[EditionRow] = database.column("editions");
         let cards = database.bytes("cards");
         let mut machine_titles = FxHashMap::default();
-        let decoded = Records::new(database, "details").read_all(Details::decode);
-        let details: Vec<Details> = decoded
+        let decoded = Records::new(database, "details").read_all(|record| {
+            let (details, titles) = Details::decode(record);
+            (details.encode(&[]).into_boxed_slice(), titles)
+        });
+        let details: Vec<Box<[u8]>> = decoded
             .into_iter()
             .zip(rows)
             .map(|((details, titles), row)| {

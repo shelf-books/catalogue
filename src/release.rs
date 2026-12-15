@@ -138,7 +138,8 @@ fn without_open_bracket(mut name: &str) -> &str {
 }
 
 fn clean_series_name(raw: &str) -> Option<String> {
-    let name = tidy(without_dashes(tidy(raw)));
+    let unbracketed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    let name = tidy(without_dashes(tidy(unbracketed)));
     let name = tidy(strip_marked_number(strip_volume_suffix(without_open_bracket(name))));
     let name = name.strip_suffix("-sarja").unwrap_or(name);
     let name = name.trim_end_matches('-').trim_end();
@@ -321,4 +322,20 @@ fn omnibus(chosen: &[Chosen], candidates: &[usize], name: &str) -> Option<usize>
         let item = &chosen[index];
         item.series.is_none() && title_key(&item.entry.title, &[]) == key
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn series_names_lose_catalogue_brackets() {
+        assert_eq!(parse_series(&["[Vell-serien]"]), Some(("Vell-serien".into(), 0)));
+        let open = parse_series(&["[The Harbour readers. Second book"]);
+        assert_eq!(open, Some(("The Harbour readers. Second book".into(), 0)));
+        assert_eq!(
+            parse_series(&["Grey Harbour Bk. 2"]),
+            Some(("Grey Harbour".into(), 2))
+        );
+    }
 }

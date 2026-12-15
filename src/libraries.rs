@@ -913,6 +913,8 @@ pub fn sanitized(text: &str) -> String {
     let unescaped =
         unescaped.replace("\\'", "'").replace("\\\"", "\"").replace('\\', " / ");
     let garbageless = without_garbage(&unescaped).replace("<br>", " ");
+    let garbageless =
+        INLINE_TAGS.iter().fold(garbageless, |text, tag| text.replace(tag, ""));
     let words: Vec<&str> = garbageless.split_whitespace().collect();
     with_tight_elisions(&words.join(" ")).nfc().collect()
 }
@@ -1043,7 +1045,9 @@ const CJK_ROLE_SUFFIXES: [&str; 12] =
     ["主編", "編著", "编著", "編", "编", "著", "譯", "译", "繪", "绘", "圖", "图"];
 /// `and others` after a name.
 const CJK_OTHERS: [&str; 6] = ["[ほか]", " ほか", "ほか", " 他", " 等", " 외"];
-const AUTHOR_ROLES: [&str; 9] = [
+const AUTHOR_ROLES: [&str; 11] = [
+    "hrsg",
+    "hrsg.",
     "undifferentiated",
     "narrator",
     "illustrator",
@@ -1054,6 +1058,25 @@ const AUTHOR_ROLES: [&str; 9] = [
     "eds.",
     "trans.",
 ];
+const INLINE_TAGS: [&str; 8] =
+    ["<i>", "</i>", "<b>", "</b>", "<em>", "</em>", "<I>", "</I>"];
+const LEADING_ROLES: [&str; 13] = [
+    "edited",
+    "compiled",
+    "translated",
+    "illustrated",
+    "introduction",
+    "foreword",
+    "selected",
+    "editor",
+    "editors",
+    "ed.",
+    "hrsg.",
+    "hrsg",
+    "herausgegeben",
+];
+const ROLE_LINKS: [&str; 4] = ["by", "with", "von", "and"];
+const NOT_NAME_WORDS: [&str; 3] = ["various", "collectif", "anonymous"];
 const SURNAME_TYPOS: usize = 1;
 const LONG_SURNAME: usize = 7;
 const LEGAL_SUFFIXES: [&str; 6] = ["ltd", "ltd.", "inc", "inc.", "s.a.", "gmbh"];
@@ -1155,6 +1178,19 @@ fn without_brackets(text: &str) -> String {
 
 fn is_word(word: &str, wanted: &str) -> bool {
     word.trim_end_matches('.').eq_ignore_ascii_case(wanted)
+}
+
+fn without_leading_roles(words: Vec<&str>) -> Vec<&str> {
+    let lowered = |word: &&str| word.trim_end_matches(',').to_lowercase();
+    if !words.first().is_some_and(|word| LEADING_ROLES.contains(&lowered(word).as_str()))
+    {
+        return words;
+    }
+    let is_role = |word: &&str| {
+        let word = lowered(word);
+        LEADING_ROLES.contains(&word.as_str()) || ROLE_LINKS.contains(&word.as_str())
+    };
+    words.into_iter().skip_while(is_role).collect()
 }
 
 fn without_et_al(words: Vec<&str>) -> Vec<&str> {
@@ -1263,7 +1299,7 @@ pub fn normalized_name(raw: &str) -> String {
         .split_whitespace()
         .filter(|word| !word.chars().any(|character| character.is_ascii_digit()))
         .collect();
-    let mut words = without_et_al(words);
+    let mut words = without_leading_roles(without_et_al(words));
     while let Some(last) = words.last() {
         let lowered = last.trim_end_matches(',').to_lowercase();
         if !AUTHOR_ROLES.contains(&lowered.as_str())
@@ -1289,6 +1325,7 @@ pub fn normalized_name(raw: &str) -> String {
     let minimum = if name.is_ascii() { 3 } else { 2 };
     let rejected = total < minimum
         || NOT_NAMES.contains(&lowered)
+        || lowered.split_whitespace().any(|word| NOT_NAME_WORDS.contains(&word))
         || ADDRESS_MARKS.iter().any(|mark| lowered.contains(mark))
         || lowered.split_whitespace().any(|word| NOT_PEOPLE.contains(&word))
         || name.len() > MAX_NAME_BYTES;
@@ -4130,6 +4167,8 @@ mod tests {
     fn backslash_escapes_undone() {
         assert_eq!(sanitized("A Doll\\'s House"), "A Doll's House");
         assert_eq!(sanitized("Hats \\Head to Toe"), "Hats / Head to Toe");
+        assert_eq!(sanitized("Notes on <i>Grey Harbour</i>"), "Notes on Grey Harbour");
+        assert_eq!(sanitized("Department <<X>>"), "Department <<X>>");
     }
 
     #[test]
@@ -4255,6 +4294,21 @@ mod tests {
         better("Eugène Sue", "Eugène. Sue");
         better("Andrea Kane", "Andrea KANe");
         assert_eq!(normalized_name("© Mattel"), "Mattel");
+    }
+
+    #[test]
+    fn roles_and_placeholders_are_no_names() {
+        assert_eq!(normalized_name("Edited By Mara Vell"), "Mara Vell");
+        assert_eq!(
+            normalized_name("Compiled with Introduction by Ilo Brand"),
+            "Ilo Brand"
+        );
+        assert_eq!(normalized_name("Editor Vell Mara"), "Vell Mara");
+        assert_eq!(normalized_name("Mara Vell Hrsg"), "Mara Vell");
+        assert_eq!(normalized_name("Hrsg"), "");
+        assert_eq!(normalized_name("Authors Various"), "");
+        assert_eq!(normalized_name("Ilo Brand Collectif"), "");
+        assert_eq!(normalized_name("Edith Vell"), "Edith Vell");
     }
 
     #[test]

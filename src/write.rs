@@ -1,5 +1,5 @@
 use crate::database::{Sections, Writer, section};
-use crate::model::{AuthorRow, Catalogue, Edition, EditionRow, Person};
+use crate::model::{AuthorRow, Catalogue, Credit, Details, Edition, EditionRow, Person};
 use crate::text::{
     hash, main_title, put_numbers, put_text, put_varint, title_words, tokenize,
 };
@@ -319,6 +319,11 @@ impl Vocabulary {
     }
 }
 
+fn distinct(credits: &mut Vec<Credit>) {
+    let mut seen = FxHashSet::default();
+    credits.retain(|credit| seen.insert(credit.author));
+}
+
 fn is_word(term: &str) -> bool {
     term.chars().count() >= 3 && !term.contains(|character: char| character.is_numeric())
 }
@@ -414,8 +419,10 @@ fn foreign_titles(catalogue: &Catalogue, groups: &Groups) -> Vec<Vec<String>> {
         .map(|group| {
             let members =
                 groups.members[group].iter().map(|&member| &editions[member as usize]);
-            let mut titles: Vec<String> =
-                members.clone().flat_map(|edition| edition.details.titles()).collect();
+            let titles = members
+                .clone()
+                .flat_map(|edition| Details::unpacked(&edition.details).titles());
+            let mut titles: Vec<String> = titles.collect();
             let machine = catalogue.machine_titles.get(&groups.ids[group]).into_iter();
             titles.extend(machine.flatten().map(|(_, title)| title.clone()));
             let own = members.flat_map(|edition| [&edition.title, &edition.alternate]);
@@ -465,10 +472,11 @@ fn series_sections(
         catalogue.series.iter().map(|series| series.name.as_str()).collect();
     let (series_starts, rows) = named(&names, texts, first);
     let volumes = catalogue.series.iter().map(|series| {
+        let mut seen = FxHashSet::default();
         let listed = series.volumes.iter();
         let listed =
             listed.filter_map(|&(at, id)| Some([at, index_of(&groups.ids, id)?]));
-        listed.collect::<Vec<_>>()
+        listed.filter(|&[_, group]| seen.insert(group)).collect::<Vec<_>>()
     });
     let (volume_starts, volumes) = joined(volumes);
     vec![
@@ -548,6 +556,7 @@ fn post(postings: &mut [Vec<u32>], tokens: &[u32], number: u32) {
 
 pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
     catalogue.editions.par_sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
+    catalogue.editions.par_iter_mut().for_each(|edition| distinct(&mut edition.credits));
     let groups = Groups::new(&catalogue.editions);
     let foreign = foreign_titles(catalogue, &groups);
     writer.extend(details(catalogue, &groups));
@@ -708,10 +717,29 @@ fn details(catalogue: &mut Catalogue, groups: &Groups) -> Sections {
         let is_first = groups.members[group][0] == number as u32;
         let titles = catalogue.machine_titles.get(&groups.ids[group]);
         let titles = titles.filter(|_| is_first).map_or(&[][..], Vec::as_slice);
-        editions[number].details.encode(titles)
+        match titles.is_empty() {
+            true => editions[number].details.to_vec(),
+            false => Details::unpacked(&editions[number].details).encode(titles),
+        }
     });
     catalogue.editions.par_iter_mut().for_each(|edition| {
         edition.details = Default::default();
     });
     sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_author_is_credited_once_per_edition() {
+        let credit = |author: u32, name: &str| Credit { author, name: name.into() };
+        let mut credits =
+            vec![credit(7, "Mara Vell"), credit(9, "Ilo Brand"), credit(7, "M. Vell")];
+        distinct(&mut credits);
+        let names: Vec<&str> =
+            credits.iter().map(|credit| credit.name.as_str()).collect();
+        assert_eq!(names, ["Mara Vell", "Ilo Brand"]);
+    }
 }

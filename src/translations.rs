@@ -1,4 +1,5 @@
-use crate::model::Catalogue;
+use crate::catalog;
+use crate::model::{Catalogue, Details};
 use crate::text::{Cursor, put_text, put_varint};
 use flate2::read::DeflateDecoder;
 use rayon::prelude::*;
@@ -8,6 +9,8 @@ use std::path::Path;
 
 const MAGIC: &[u8; 4] = b"SHLT";
 const VERSION: u32 = 1;
+
+const MIN_DESCRIPTION: usize = 60;
 
 pub type Texts = FxHashMap<u32, String>;
 
@@ -91,19 +94,25 @@ fn add_descriptions(catalogue: &mut Catalogue, language: u8, texts: &Texts) -> u
     }
     let editions = catalogue.editions.par_iter_mut();
     let own = editions.filter(|edition| edition.language == language);
-    let missing = own.filter(|edition| {
-        edition.details.description.is_empty() || edition.details.translated
-    });
-    missing
-        .filter_map(|edition| {
-            let text = texts.get(&edition.work).filter(|text| !text.is_empty())?;
-            let details = &mut edition.details;
-            let is_new = details.description != *text;
-            details.description = text.clone();
-            details.translated = true;
-            is_new.then_some(())
-        })
-        .count()
+    own.filter_map(|edition| {
+        let text = texts.get(&edition.work).and_then(|text| readable(text))?;
+        let mut details = Details::unpacked(&edition.details);
+        if !details.description.is_empty() && !details.translated {
+            return None;
+        }
+        let is_new = details.description != text;
+        details.description = text;
+        details.translated = true;
+        edition.details = details.encode(&[]).into_boxed_slice();
+        is_new.then_some(())
+    })
+    .count()
+}
+
+fn readable(text: &str) -> Option<String> {
+    let text = catalog::clean_description(text);
+    let starts_cut = text.starts_with(char::is_lowercase);
+    (text.chars().count() >= MIN_DESCRIPTION && !starts_cut).then_some(text)
 }
 
 fn add_titles(
@@ -170,5 +179,14 @@ mod tests {
             .collect();
         assert_eq!(parse(&encode(&texts)), Some(texts));
         assert_eq!(parse(b"SHLX\x01\0\0\0"), None);
+    }
+
+    #[test]
+    fn labels_and_cut_texts_are_no_descriptions() {
+        let story =
+            "Eine Gärtnerin findet im Winter einen Schlüssel, der jede Tür öffnet.";
+        assert_eq!(readable(story).as_deref(), Some(story));
+        assert_eq!(readable("Ein Buch von Mara Vell"), None);
+        assert_eq!(readable(&story.to_lowercase()), None);
     }
 }
