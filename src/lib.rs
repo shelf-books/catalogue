@@ -12,13 +12,16 @@ pub mod marc;
 pub mod model;
 pub mod parallel;
 pub mod people;
+pub mod reader;
 pub mod release;
 pub mod search;
+pub mod segment;
 pub mod sidecar;
 pub mod tags;
 pub mod text;
 pub mod translations;
 pub mod union;
+pub mod works;
 pub mod write;
 
 pub const LANGUAGES: [&str; 33] = [
