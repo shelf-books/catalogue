@@ -1,19 +1,22 @@
+use crate::books::{self, Language};
 use crate::catalog::{self, DESCRIPTION_MIN_SCORE, Entry};
 use crate::dumps::{
     self, Authors, Book, Context, Isbns, Shapes, Signal, Titles, WorkFacts,
 };
 use crate::enrichment::{self, Enrichment, GutenbergBook};
 use crate::libraries::{self, Details, Library, Source, is_open_library};
-use crate::reader::{WEB, WEB_RANKS};
+use crate::model::{self, Catalogue};
 use crate::release::{self, Selection};
-use crate::segment::{self, Meta, Popularity, Work};
+use crate::search;
+use crate::segment::Work;
 use crate::sidecar::{self, EDITION_CAP, Edition, Extras, Links, Person};
 use crate::translations::{self, Texts};
+use crate::unify::{self, Node};
 use crate::{
     Built, LANGUAGE_COUNT, LANGUAGES, language_index, parallel, people, tags, timed,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread;
 
 /// Languages built from one pass over the works dump: a group's library records and
@@ -29,12 +32,12 @@ const GROUPS: [&[&str]; 4] = [
 ];
 const REPLAY: &str = "works.jsonl";
 
-/// One build from the dumps in `source` into the website files of every language in
-/// `built`, written to `output`.
+/// One build from the dumps in `source` of every language in `built`, with scratch files
+/// in `work`.
 pub struct Options {
     pub source: String,
-    pub output: PathBuf,
-    pub month: String,
+    pub work: PathBuf,
+    pub release: String,
     pub libraries: Vec<(Source, String)>,
     pub cache: PathBuf,
     pub built: Built,
@@ -67,11 +70,9 @@ struct Group {
 #[derive(Clone, Copy)]
 struct Job<'a> {
     language: usize,
-    month: &'a str,
     books: &'a [Book],
     authors: &'a Authors,
     isbns: &'a Isbns,
-    output: &'a Path,
     translations: &'a Texts,
     aliases: &'a [(u32, u32)],
     titles: &'a Titles,
@@ -160,20 +161,124 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
     placed
 }
 
-fn ranks(job: &Job, placed: &[Placed]) -> Vec<u8> {
-    let rows: Vec<Popularity> = placed
+const OPEN_LIBRARY_COVER: u8 = 5;
+const OWN_ISBNS: usize = 3;
+
+fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
+    let (work, book) = (&placed.work, placed.book);
+    let (cover_source, cover) = match work.library_cover {
+        _ if work.cover != 0 => (OPEN_LIBRARY_COVER, work.cover),
+        Some(found) => found,
+        None => (0, 0),
+    };
+    let credits = work.authors.iter().map(|&author| model::Credit {
+        author,
+        name: job.authors.get(author).map_or_else(String::new, |found| found.name.into()),
+    });
+    let details = model::Details {
+        translated: work.translated,
+        description: work.description.to_string(),
+        isbns: work.isbns.iter().take(OWN_ISBNS).copied().collect(),
+        extras: extras_of(job, placed).encode(),
+    };
+    let full_title = format!("{} {}", work.title, work.subtitle);
+    model::Edition {
+        work: work.id,
+        unified: work.id,
+        language: job.language as u8,
+        title: work.title.to_string(),
+        subtitle: work.subtitle.to_string(),
+        alternate: work.alternate.to_string(),
+        credits: credits.collect(),
+        tags: work.tags.to_vec(),
+        series: None,
+        year: work.year,
+        cover_source,
+        cover,
+        readers: book.signal.readers(),
+        ratings: u32::from(book.signal.ratings),
+        rating: (book.signal.mean_rating() * 20.0).round() as u8,
+        editions: book.editions.min(u16::from(u8::MAX)) as u8,
+        popularity,
+        is_companion: search::is_companion(&full_title) || search::is_omnibus(work.title),
+        details: details.encode(&[]).into_boxed_slice(),
+    }
+}
+
+fn node(job: &Job, placed: &Placed) -> Node {
+    let work = &placed.work;
+    let author_key = |&author: &u32| {
+        let name = job.authors.get(author).map_or("", |found| found.name);
+        (author, libraries::name_key(name))
+    };
+    let (series, position) = work.series.map_or((String::new(), 0), |(series, order)| {
+        (libraries::match_key(&series.name), order)
+    });
+    Node {
+        language: job.language,
+        work: work.id,
+        titles: unify::title_keys(work.title, work.alternate),
+        links: links_of(job, placed),
+        authors: work.authors.iter().map(author_key).collect(),
+        series,
+        position,
+    }
+}
+
+fn listed(selection: &Selection) -> Vec<(String, Vec<(u32, u32)>)> {
+    let orders: HashMap<u32, u16> = selection
+        .chosen
         .iter()
-        .map(|&Placed { work, book }| Popularity {
-            id: work.id,
-            score: book.scores[job.language],
-            readers: book.signal.readers(),
-            ratings: book.signal.ratings,
-            mean_rating: book.signal.mean_rating(),
-            editions: book.editions,
-        })
+        .filter_map(|chosen| Some((chosen.book.work, chosen.series?.1)))
         .collect();
-    let works: Vec<Work> = placed.iter().map(|placed| placed.work).collect();
-    segment::ranks(job.language, job.month, &works, &rows, job.authors, job.aliases)
+    let volumes = |members: &[u32]| {
+        let numbered = members.iter().enumerate().map(|(index, &work)| {
+            let at = u32::from(orders.get(&work).copied().unwrap_or(0));
+            (if at > 0 { at } else { index as u32 + 1 }, work)
+        });
+        numbered.collect()
+    };
+    let series = selection.series.iter();
+    series.map(|series| (series.name.clone(), volumes(&series.members))).collect()
+}
+
+fn language_books(job: &Job, selection: &Selection, placed: &[Placed]) -> Language {
+    let best = placed.iter().map(|placed| placed.book.scores[job.language]);
+    let best = f64::from(best.fold(0.0, f32::max));
+    let scale = (1.0 + if best > 0.0 { best } else { 1.0 }).ln();
+    let popularity = |placed: &Placed| {
+        ((1.0 + f64::from(placed.book.scores[job.language])).ln() / scale) as f32
+    };
+    let editions =
+        parallel::map(placed, |placed| edition(job, placed, popularity(placed)));
+    let slots: HashMap<u32, (usize, u16)> = selection
+        .chosen
+        .iter()
+        .filter_map(|chosen| Some((chosen.book.work, chosen.series?)))
+        .collect();
+    let series = placed.iter().map(|placed| {
+        let found = slots.get(&placed.work.id);
+        found.map(|&(slot, order)| (slot, u32::from(order)))
+    });
+    let credited: HashSet<u32> =
+        placed.iter().flat_map(|placed| placed.work.authors.iter().copied()).collect();
+    let births = credited.into_iter().map(|author| {
+        (author, job.authors.get(author).map_or(0, |found| u32::from(found.birth)))
+    });
+    let isbns = placed
+        .iter()
+        .flat_map(|placed| placed.work.isbns.iter().map(|&isbn| (isbn, placed.work.id)));
+    Language {
+        language: job.language,
+        editions,
+        series: series.collect(),
+        listed: listed(selection),
+        nodes: parallel::map(placed, |placed| node(job, placed)),
+        people: people_of(job, placed),
+        aliases: job.aliases.to_vec(),
+        births: births.collect(),
+        isbns: isbns.collect(),
+    }
 }
 
 fn localize(job: &Job, entries: &mut [Entry]) {
@@ -198,9 +303,8 @@ fn localize(job: &Job, entries: &mut [Entry]) {
     }
 }
 
-/// The website files of one language: every chosen work in one segment, its ranks and
-/// its sidecars.
-fn build_language(job: &Job) {
+/// The books one language selects from the sources.
+fn build_language(job: &Job) -> Language {
     let code = LANGUAGES[job.language];
     let mut entries = timed(&format!("{code} candidates"), || {
         catalog::candidates(job.books, job.titles, job.authors, job.language)
@@ -214,20 +318,7 @@ fn build_language(job: &Job) {
     let job = &Job { aliases: &aliases, ..*job };
     let selection = release::select(&entries, job.books);
     let placed = placed_works(job, &selection);
-    write_sidecars(job, &placed);
-    let works: Vec<Work> = placed.iter().map(|placed| placed.work).collect();
-    let meta =
-        Meta { language: job.language, pack: WEB, month: job.month, base: job.month };
-    let files = [
-        (WEB, segment::segment(&meta, &works, &[], job.authors)),
-        (WEB_RANKS, ranks(job, &placed)),
-    ];
-    for (pack, bytes) in files {
-        let file = format!("{code}-{pack}-{}.bin", job.month);
-        eprintln!("{file}: {} bytes", bytes.len());
-        std::fs::write(job.output.join(&file), bytes)
-            .unwrap_or_else(|error| panic!("write {file}: {error}"));
-    }
+    language_books(job, &selection, &placed)
 }
 
 fn language_code(code: &str) -> String {
@@ -480,27 +571,6 @@ fn people_of(job: &Job, placed: &[Placed]) -> Vec<Person> {
     people
 }
 
-fn write_sidecar(job: &Job, kind: &str, magic: &[u8; 4], records: Vec<(u32, Vec<u8>)>) {
-    let language = LANGUAGES[job.language];
-    let (file, count) = (format!("{kind}-{language}.bin"), records.len());
-    let bytes = sidecar::file(magic, job.month, language, records);
-    std::fs::write(job.output.join(&file), &bytes)
-        .unwrap_or_else(|error| panic!("write {file}: {error}"));
-    eprintln!("{file}: {count} records, {} bytes", bytes.len());
-}
-
-/// Records are encoded as soon as they are made: all of a large catalogue do not fit in
-/// memory otherwise.
-fn write_sidecars(job: &Job, placed: &[Placed]) {
-    let links = |placed: &Placed| (placed.work.id, links_of(job, placed).encode());
-    write_sidecar(job, "links", sidecar::LINKS, parallel::map(placed, links));
-    let extras = |placed: &Placed| (placed.work.id, extras_of(job, placed).encode());
-    write_sidecar(job, "extras", sidecar::EXTRAS, parallel::map(placed, extras));
-    let people = people_of(job, placed);
-    let people = people.iter().map(|person| (person.number, person.encode()));
-    write_sidecar(job, "people", sidecar::PEOPLE, people.collect());
-}
-
 fn translations_of(options: &Options, language: usize) -> Texts {
     let file = format!("translations-{}.bin", LANGUAGES[language]);
     let mut texts = Texts::default();
@@ -511,17 +581,20 @@ fn translations_of(options: &Options, language: usize) -> Texts {
     texts
 }
 
-fn build_catalogue(options: &Options, base: &Base, group: &Group, language: usize) {
+fn build_catalogue(
+    options: &Options,
+    base: &Base,
+    group: &Group,
+    language: usize,
+) -> Language {
     let code = LANGUAGES[language];
     let aliases = libraries::aliases(&[], &group.renamed[language], &group.books);
     let local = base.enrichment.wikidata.author_names(code, &base.authors);
     let job = Job {
         language,
-        month: &options.month,
         books: &group.books,
         authors: &base.authors.localized(local),
         isbns: &group.isbns,
-        output: &options.output,
         translations: &translations_of(options, language),
         aliases: &aliases,
         titles: &group.titles,
@@ -529,7 +602,7 @@ fn build_catalogue(options: &Options, base: &Base, group: &Group, language: usiz
         details: &group.details,
         people: &group.people,
     };
-    build_language(&job);
+    build_language(&job)
 }
 
 /// One pass over the works dump for `languages`, their books joined with `library`.
@@ -555,7 +628,7 @@ fn scan_group(
         library: &library,
         built: &built,
     };
-    let replay = options.output.join(REPLAY);
+    let replay = options.work.join(REPLAY);
     let works = timed("scan works", || dumps::works(&options.source, &replay, &context));
     let (mut books, claimants): (Vec<Book>, Vec<Book>) =
         works.books.into_iter().partition(|book| book.eligible.contains(&true));
@@ -629,11 +702,11 @@ fn scan_base(options: &Options, groups: &[Built]) -> (Base, Vec<(Titles, Isbns)>
     (Base { signals, ..base }, editions)
 }
 
-/// Writes the website files of every language in `options`. The editions dump is scanned
-/// once for all languages, the works dump once per group of `GROUPS`, each with only its
-/// own titles, libraries and books in memory.
-pub fn build(options: &Options) {
-    std::fs::create_dir_all(&options.output).expect("create output directory");
+/// The books of every language in `options`, linked across languages. The editions dump
+/// is scanned once for all languages, the works dump once per group of `GROUPS`, each
+/// with only its own titles, libraries and books in memory.
+pub fn build(options: &Options) -> Catalogue {
+    std::fs::create_dir_all(&options.work).expect("create work directory");
     let groups: Vec<Vec<usize>> = GROUPS
         .iter()
         .map(|codes| {
@@ -642,9 +715,6 @@ pub fn build(options: &Options) {
         })
         .filter(|group: &Vec<usize>| !group.is_empty())
         .collect();
-    if groups.is_empty() {
-        return;
-    }
     let built: Vec<Built> = groups
         .iter()
         .map(|group| std::array::from_fn(|language| group.contains(&language)))
@@ -664,18 +734,21 @@ pub fn build(options: &Options) {
         })
     });
     let (mut base, editions) = scanned;
+    let mut found = Vec::new();
     for ((index, languages), editions) in groups.iter().enumerate().zip(editions) {
         let label = languages.iter().map(|&language| LANGUAGES[language]);
         let label = label.collect::<Vec<_>>().join(", ");
         let group = timed(&format!("scan {label}"), || {
             scan_group(options, &mut base, languages, library, editions)
         });
-        parallel::run(languages, options.parallel, |&language| {
+        found.extend(parallel::run(languages, options.parallel, |&language| {
             let label = format!("catalogue {}", LANGUAGES[language]);
             timed(&label, || build_catalogue(options, &base, &group, language))
-        });
+        }));
         drop(group);
         library = timed("load libraries", || load(index + 1));
     }
-    let _ = std::fs::remove_file(options.output.join(REPLAY));
+    let _ = std::fs::remove_file(options.work.join(REPLAY));
+    found.sort_by_key(|language| language.language);
+    timed("link languages", || books::combine(found, &options.release))
 }

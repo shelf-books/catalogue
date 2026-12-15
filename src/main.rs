@@ -1,10 +1,12 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use catalogue::authors;
 use catalogue::database::{self, Database, PART_BYTES, Writer};
+use catalogue::libraries::Source;
 use catalogue::model::Catalogue;
+use catalogue::sources::{self, Options};
 use catalogue::timed;
+use catalogue::{LANGUAGES, authors, language_index};
 use catalogue::{translations, write};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -12,6 +14,9 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "usage:
   catalogue build --previous <dir> --release <label> --output <dir> \
 [--translations <dir>]... [--work <dir>]
+  catalogue sources --open-library <dir> --release <label> --output <dir> \
+[--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
+[--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue check <dir>";
 
 fn usage() -> ! {
@@ -22,10 +27,21 @@ fn usage() -> ! {
 #[derive(Default)]
 struct Build {
     previous: Option<PathBuf>,
+    open_library: Option<String>,
     release: Option<String>,
     output: Option<PathBuf>,
     work: Option<PathBuf>,
     translations: Vec<PathBuf>,
+    libraries: Vec<(Source, String)>,
+    wikidata: Option<PathBuf>,
+    gutenberg: Option<String>,
+    languages: Option<String>,
+    parallel: Option<usize>,
+}
+
+fn library(value: &str) -> (Source, String) {
+    let (name, location) = value.split_once('=').unwrap_or_else(|| usage());
+    (Source::named(name).unwrap_or_else(|| usage()), location.to_string())
 }
 
 fn parse_build(arguments: &[String]) -> Build {
@@ -35,33 +51,70 @@ fn parse_build(arguments: &[String]) -> Build {
         let value = arguments.next().unwrap_or_else(|| usage());
         match flag.as_str() {
             "--previous" => build.previous = Some(value.into()),
+            "--open-library" => build.open_library = Some(value.clone()),
             "--release" => build.release = Some(value.clone()),
             "--output" => build.output = Some(value.into()),
             "--work" => build.work = Some(value.into()),
             "--translations" => build.translations.push(value.into()),
+            "--library" => build.libraries.push(library(value)),
+            "--wikidata" => build.wikidata = Some(value.into()),
+            "--gutenberg" => build.gutenberg = Some(value.clone()),
+            "--languages" => build.languages = Some(value.clone()),
+            "--parallel" => build.parallel = value.parse().ok(),
             _ => usage(),
         }
     }
     build
 }
 
-fn build(arguments: &[String]) {
+fn built(languages: Option<&str>) -> catalogue::Built {
+    let Some(codes) = languages else {
+        return [true; LANGUAGES.len()];
+    };
+    let mut built = [false; LANGUAGES.len()];
+    for code in codes.split(',') {
+        let known = LANGUAGES.contains(&code);
+        built[if known { language_index(code) } else { usage() }] = true;
+    }
+    built
+}
+
+fn read_previous(previous: &Path, work: &Path) -> Catalogue {
+    let database = timed("map previous", || Database::open(previous, work))
+        .unwrap_or_else(|error| panic!("{}: {error}", previous.display()));
+    let catalogue = timed("read previous", || Catalogue::read(&database));
+    drop(database);
+    let _ = std::fs::remove_file(work.join("previous.bin"));
+    catalogue
+}
+
+fn build(arguments: &[String], from_sources: bool) {
     let options = parse_build(arguments);
-    let (Some(previous), Some(release), Some(output)) =
-        (options.previous, options.release, options.output)
+    let (Some(release), Some(output)) = (options.release.clone(), options.output.clone())
     else {
         usage()
     };
-    let work = options.work.unwrap_or_else(|| output.join("work"));
+    let work = options.work.clone().unwrap_or_else(|| output.join("work"));
     std::fs::create_dir_all(&work).expect("create work directory");
 
-    let database = timed("map previous", || Database::open(&previous, &work))
-        .unwrap_or_else(|error| panic!("{}: {error}", previous.display()));
-    let mut catalogue = timed("read previous", || Catalogue::read(&database));
-    drop(database);
-    let _ = std::fs::remove_file(work.join("previous.bin"));
+    let mut catalogue = match (from_sources, &options.previous, &options.open_library) {
+        (false, Some(previous), _) => read_previous(previous, &work),
+        (true, _, Some(open_library)) => sources::build(&Options {
+            source: open_library.clone(),
+            work: work.clone(),
+            release: release.clone(),
+            libraries: options.libraries.clone(),
+            cache: work.join("cache"),
+            built: built(options.languages.as_deref()),
+            wikidata: options.wikidata.clone(),
+            gutenberg: options.gutenberg.clone(),
+            translations: options.translations.clone(),
+            parallel: options.parallel.unwrap_or(2),
+        }),
+        _ => usage(),
+    };
     eprintln!(
-        "previous {}: {} editions, {} authors",
+        "{}: {} editions, {} authors",
         catalogue.release,
         catalogue.editions.len(),
         catalogue.authors.len()
@@ -122,7 +175,8 @@ fn check(directory: &Path) {
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
-        Some("build") => build(&arguments[1..]),
+        Some("build") => build(&arguments[1..], false),
+        Some("sources") => build(&arguments[1..], true),
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),
         _ => usage(),
     }

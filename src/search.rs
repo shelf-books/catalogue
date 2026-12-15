@@ -656,43 +656,6 @@ pub struct Hit {
     pub books: Vec<Book>,
 }
 
-/// Searches every catalogue in parallel and merges books by unified id: best score,
-/// best scoring book first.
-pub fn search_all(
-    catalogues: &[Catalogue],
-    unified: impl Fn(u32) -> u32,
-    query: &str,
-    limit: usize,
-) -> Vec<Hit> {
-    let ranked: Vec<Vec<(Book, f64)>> = std::thread::scope(|scope| {
-        let searches: Vec<_> = catalogues
-            .iter()
-            .map(|catalogue| {
-                scope.spawn(move || {
-                    let searcher = Searcher::new(catalogue);
-                    searcher.ranked(&searcher.lookup(query), limit)
-                })
-            })
-            .collect();
-        let finished = searches.into_iter();
-        finished.map(|search| search.join().expect("search")).collect()
-    });
-    let mut merged: HashMap<u32, Hit> = HashMap::new();
-    for (book, score) in ranked.into_iter().flatten() {
-        let work = unified(book.work);
-        let hit = merged.entry(work).or_insert(Hit { work, score, books: Vec::new() });
-        if score > hit.score {
-            hit.score = score;
-            hit.books.insert(0, book);
-        } else {
-            hit.books.push(book);
-        }
-    }
-    let mut ranked: Vec<Hit> = merged.into_values().collect();
-    ranked.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.work.cmp(&b.work)));
-    ranked
-}
-
 fn title_value(
     title: &str,
     subtitle: &str,

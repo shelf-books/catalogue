@@ -337,20 +337,6 @@ pub fn people_file(month: &str, language: &str, people: &[Person]) -> Vec<u8> {
     file(PEOPLE, month, language, records)
 }
 
-/// One file of texts by number (translated author bios), a section per language.
-pub fn texts_file(month: &str, languages: Vec<(String, Vec<(u32, String)>)>) -> Vec<u8> {
-    let encoded = |texts: Vec<(u32, String)>| {
-        let records = texts.into_iter().map(|(number, text)| (number, text.into_bytes()));
-        section(records.collect())
-    };
-    let sections = languages.into_iter().map(|(code, texts)| (code, encoded(texts)));
-    index_file(BIOS, VERSION, month, sections.collect())
-}
-
-fn text(_: u32, reader: &mut Cursor) -> Option<String> {
-    String::from_utf8(reader.take(reader.bytes.len() - reader.at)?.to_vec()).ok()
-}
-
 pub(crate) fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
     let slice = bytes.get(offset..offset + 4)?;
     Some(u32::from_le_bytes(slice.try_into().ok()?))
@@ -426,10 +412,6 @@ impl Sidecar {
 
     pub fn extras_of(&self, language: &str, work: u32) -> Option<Extras> {
         self.decoded(language, Some(work), Extras::decode)?.pop()
-    }
-
-    pub fn text_of(&self, language: &str, number: u32) -> Option<String> {
-        self.decoded(language, Some(number), text)?.pop()
     }
 
     pub fn people(&self, language: &str) -> Option<Vec<Person>> {

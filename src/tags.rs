@@ -299,11 +299,6 @@ static THEME_TERMS: LazyLock<HashMap<String, Vec<Term>>> = LazyLock::new(|| {
     index
 });
 
-/// Changes whenever tag ids or matching change, so delta segments rebase.
-pub fn fingerprint() -> u64 {
-    crate::libraries::hash(&[TAXONOMY_TEXT.as_bytes()])
-}
-
 pub fn rules() -> &'static [Rule] {
     &TAXONOMY.rules
 }
@@ -356,14 +351,6 @@ fn form_pack(slug: &str) -> Option<&'static str> {
     match slug {
         "graphic-novel" => Some("comics"),
         "poetry" | "drama" => Some("poetry"),
-        _ => None,
-    }
-}
-
-pub fn parent_pack(pack: &str) -> Option<&'static str> {
-    match pack {
-        "comics" | "poetry" => Some("general"),
-        "history" => Some("nonfiction"),
         _ => None,
     }
 }

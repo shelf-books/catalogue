@@ -1,4 +1,5 @@
 pub mod authors;
+pub mod books;
 pub mod catalog;
 pub mod cyrillic;
 pub mod database;
@@ -21,6 +22,7 @@ pub mod sources;
 pub mod tags;
 pub mod text;
 pub mod translations;
+pub mod unify;
 pub mod union;
 pub mod works;
 pub mod write;

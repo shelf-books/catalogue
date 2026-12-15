@@ -906,15 +906,6 @@ fn current_chain(chain: Vec<Segment>) -> Vec<Segment> {
     chain.into_iter().filter(current).collect()
 }
 
-/// The works phones have no room for and the ranks of all works. Only the website reads
-/// them: no manifest lists them.
-pub const WEB: &str = "web";
-pub const WEB_RANKS: &str = "web-ranks";
-
-pub fn is_web(name: &str) -> bool {
-    parse_name(name).is_some_and(|(_, pack, _)| [WEB, WEB_RANKS].contains(&pack))
-}
-
 pub fn current_segments(segments: Vec<Segment>) -> Vec<Segment> {
     let mut chains: Vec<(String, Vec<Segment>)> = Vec::new();
     for segment in segments {
@@ -927,11 +918,8 @@ pub fn current_segments(segments: Vec<Segment>) -> Vec<Segment> {
         chains.into_iter().flat_map(|(_, chain)| current_chain(chain)).collect();
     let pack_order =
         |segment: &Segment| PACKS.iter().position(|&pack| pack == segment.pack);
-    let is_website = |segment: &Segment| segment.pack == WEB;
     current.sort_by(|a, b| {
-        is_website(a)
-            .cmp(&is_website(b))
-            .then(release_order(&a.month, &b.month))
+        release_order(&a.month, &b.month)
             .then(a.is_base().cmp(&b.is_base()).reverse())
             .then(pack_order(a).cmp(&pack_order(b)))
     });
@@ -1056,11 +1044,10 @@ impl Catalogue {
         }
     }
 
-    /// The current chain of every pack plus the newest ranks in `directory`, like the app,
-    /// and the works only the website has if they are there.
+    /// The current chain of every pack plus the newest ranks in `directory`, like the app.
     pub fn open(directory: &Path, language: &str) -> std::io::Result<Catalogue> {
         let mut segments = Vec::new();
-        let mut ranks: Vec<(bool, String, std::path::PathBuf)> = Vec::new();
+        let mut ranks: Vec<(String, std::path::PathBuf)> = Vec::new();
         for entry in std::fs::read_dir(directory)? {
             let path = entry?.path();
             let name =
@@ -1071,15 +1058,13 @@ impl Catalogue {
             if code != language {
                 continue;
             }
-            if pack == "ranks" || pack == WEB_RANKS {
-                ranks.push((pack == WEB_RANKS, release.to_string(), path.clone()));
+            if pack == "ranks" {
+                ranks.push((release.to_string(), path.clone()));
                 continue;
             }
             segments.extend(Segment::open(&path));
         }
-        let newest = ranks
-            .into_iter()
-            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| release_order(&a.1, &b.1)));
+        let newest = ranks.into_iter().max_by(|a, b| release_order(&a.0, &b.0));
         let ranks = newest.and_then(|(.., path)| Ranks::open(&path));
         Ok(Catalogue::new(language, current_segments(segments), ranks))
     }
@@ -1098,10 +1083,6 @@ impl Catalogue {
 
     pub fn visible(&self) -> &[Vec<bool>] {
         &self.visible
-    }
-
-    pub fn is_visible(&self, segment: usize, local: usize) -> bool {
-        self.visible[segment][local]
     }
 
     fn find(&self, work: u32) -> Option<(usize, usize)> {
@@ -1160,13 +1141,6 @@ impl Catalogue {
     pub fn book(&self, work: u32) -> Option<Book> {
         let (segment, local) = self.locate(work)?;
         Some(self.book_at(segment, local))
-    }
-
-    pub fn book_of_isbn(&self, key: u32) -> Option<Book> {
-        self.segments.iter().rev().find_map(|segment| {
-            let local = segment.local_of_isbn(key)?;
-            self.book(segment.work(local))
-        })
     }
 
     pub fn facts(&self, work: u32) -> Option<Facts> {

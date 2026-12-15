@@ -202,7 +202,6 @@ const COMPILATION_JOINS: [&str; 9] =
     [" and ", " & ", " und ", " y ", " et ", " i ", " ja ", " un ", " ir "];
 const SUBTITLE_SEPARATORS: [&str; 3] = [": ", " - ", " – "];
 const MAX_TRANSLATORS: usize = 12;
-const SURVEY_SAMPLES: usize = 30;
 
 const DNB_FORMS: [(&str, &str); 16] = [
     ("roman", "fiction"),
@@ -2000,68 +1999,6 @@ fn load_source(sources: &[Source], location: &str) -> Vec<Record> {
     let elapsed = started.elapsed();
     eprintln!("{location}: {} records in {elapsed:.0?}", records.len());
     records
-}
-
-fn survey_line(record: &Record) -> String {
-    let Record { title, name, series, volume, year, identifier, .. } = record;
-    format!("  {title} | {name} | {series} {volume} | {year} | {identifier}")
-}
-
-fn shared_counts(records: &[Record]) -> BTreeMap<(usize, String), usize> {
-    let mut owners: HashMap<(usize, u32), Vec<&'static str>> = HashMap::new();
-    for record in records {
-        for &isbn in &record.isbns {
-            owners.entry((record.language, isbn)).or_default().push(record.source.name());
-        }
-    }
-    let mut counts = BTreeMap::new();
-    for ((language, _), mut names) in owners {
-        names.sort_unstable();
-        names.dedup();
-        *counts.entry((language, names.join("+"))).or_default() += 1;
-    }
-    counts
-}
-
-/// Prints what each source holds per language, how their ISBNs overlap and sample lines.
-pub fn survey(sources: &[(Source, String)]) {
-    let loaded = sources.iter();
-    let records: Vec<Record> =
-        loaded.flat_map(|(source, location)| load_source(&[*source], location)).collect();
-    let mut shelves: BTreeMap<(usize, Source), Vec<&Record>> = BTreeMap::new();
-    for record in &records {
-        let shelf = shelves.entry((record.language, record.source)).or_default();
-        shelf.push(record);
-    }
-    for ((language, source), mut shelf) in shelves {
-        let isbns: HashSet<u32> =
-            shelf.iter().flat_map(|record| &record.isbns).copied().collect();
-        let (code, name, count) = (LANGUAGES[language], source.name(), shelf.len());
-        shelf.retain(|record| !record.joins_only);
-        let literary = shelf.len();
-        println!(
-            "{code} {name}: {count} records, {literary} literary, {} ISBNs",
-            isbns.len()
-        );
-        shelf.sort_by_key(|record| hash(&[record.identifier.as_bytes()]));
-        let samples = shelf.iter().take(SURVEY_SAMPLES);
-        samples.for_each(|record| println!("{}", survey_line(record)));
-    }
-    for ((language, names), count) in shared_counts(&records) {
-        println!("{} ISBNs only in {names}: {count}", LANGUAGES[language]);
-    }
-    let library = Library::from_records(records);
-    let mut works = [(0, 0); LANGUAGE_COUNT];
-    for (group, &language) in library.languages.iter().enumerate() {
-        works[language].0 += 1;
-        works[language].1 +=
-            usize::from(library.members(group).any(|record| !record.joins_only));
-    }
-    for (language, (all, literary)) in
-        works.into_iter().enumerate().filter(|row| row.1.0 > 0)
-    {
-        println!("{} works: {all}, literary {literary}", LANGUAGES[language]);
-    }
 }
 
 fn interned(text: String) -> &'static str {

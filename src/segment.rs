@@ -1050,20 +1050,20 @@ mod tests {
     }
 
     #[test]
-    fn works_updates_take_off_phones_stay_on_the_website() {
+    fn tombstoned_works_leave_the_chain() {
         let pack = |pack, month, base, works: &[Work], tombstones: &[u32]| {
             let meta = Meta { language: 0, pack, month, base };
             let bytes = segment(&meta, works, tombstones, &Authors::default());
             crate::reader::Segment::parse(bytes).expect("segment")
         };
         let segments = vec![
-            pack(crate::reader::WEB, "2000-02", "2000-02", &[work(4, None)], &[]),
             pack("core", "2000-01", "2000-01", &[work(4, None)], &[]),
             pack("core", "2000-02", "2000-01", &[work(5, None)], &[4]),
         ];
         let current = crate::reader::current_segments(segments);
         let catalogue = crate::reader::Catalogue::new("en", current, None);
-        assert!(catalogue.book(4).is_some());
+        assert!(catalogue.book(4).is_none());
+        assert!(catalogue.book(5).is_some());
     }
 
     #[test]

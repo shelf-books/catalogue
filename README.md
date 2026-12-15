@@ -14,8 +14,10 @@ about 1 MB of memory. The layout is in [docs/format.md](docs/format.md).
 
 ## Status
 
-The builder is being ported from Shelf's `tooling/builder`. Each build starts from the
-previous database and keeps every id: works, books (unified ids), authors and their aliases.
+The builder is being ported from Shelf's `tooling/builder`. `sources` builds books.bin from
+the book sources alone: every language selects its books, then they are linked across
+languages in memory. Until the static sources are hosted for Actions, the workflow still
+runs `build` on the previous database, which keeps every id.
 
 | Step | State |
 | --- | --- |
@@ -23,9 +25,9 @@ previous database and keeps every id: works, books (unified ids), authors and th
 | Machine translations: descriptions, titles, author bios | done |
 | Search index, ids, ISBNs, series, tags, authors, details | done |
 | Parts of 256 MiB with `books.json` | done |
-| Open Library dumps: new works, readers, ratings, covers | to port |
-| National library and union catalogue records | to port |
-| Wikidata, Gutenberg, Inventaire | to port |
+| Open Library dumps: works, readers, ratings, covers | done |
+| Linking languages: same ids, Wikidata, votes, libraries, series | done |
+| National library and union catalogue records, Wikidata, Gutenberg | ported, not on Actions |
 | App catalogues | to port |
 
 The first database was built on `catalogue-2026-12-13-4` of Shelf, the last one of the old
@@ -35,10 +37,16 @@ builder.
 
 ```sh
 cargo build --release
+target/release/catalogue sources --open-library <dir> --release <label> --output <dir> \
+    [--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
+    [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
 target/release/catalogue build --previous <dir> --release <label> --output <dir> \
     [--translations <dir>]... [--work <dir>]
 target/release/catalogue check <dir>
 ```
+
+`--open-library` is a directory with the `ol_dump_*` files from
+<https://openlibrary.org/data/>.
 
 `--previous` is a directory with `books.json` and its parts. Each `--translations`
 directory may hold `translations-<language>.bin` (descriptions by work id),

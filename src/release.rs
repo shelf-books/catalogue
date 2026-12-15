@@ -169,7 +169,8 @@ fn clean_series_name(raw: &str) -> Option<String> {
 pub fn parse_series(parts: &[&str]) -> Option<(String, u16)> {
     let first = tidy(parts.first()?);
     let name = clean_series_name(first)?;
-    let tail = first[name.len()..].trim_start_matches([',', '#', ' ']);
+    let end = first.find(&name).map_or(first.len(), |at| at + name.len());
+    let tail = first[end..].trim_start_matches([',', ']', '#', ' ']);
     let later = parts[1..].iter().find_map(|part| position_of(part));
     Some((name, later.or_else(|| position_of(tail)).unwrap_or(0)))
 }
@@ -337,5 +338,11 @@ mod tests {
             parse_series(&["Grey Harbour Bk. 2"]),
             Some(("Grey Harbour".into(), 2))
         );
+    }
+
+    #[test]
+    fn bracketed_series_keep_their_number() {
+        let parsed = parse_series(&["[Mondgärtenŭ]", "3"]);
+        assert_eq!(parsed, Some(("Mondgärtenŭ".to_string(), 3)));
     }
 }
