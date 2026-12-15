@@ -6,8 +6,6 @@ on:
       previous:
         description: Database to build on as owner/repository@tag, else the newest here
         required: false
-  schedule:
-    - cron: "0 6 * * 1"
 
 permissions:
   contents: write

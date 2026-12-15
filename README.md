@@ -54,7 +54,7 @@ A build of the 6.5 million editions takes about 2 minutes and 13 GB of memory.
 | Workflow | Does |
 | --- | --- |
 | `check` | format, lints, tests |
-| `build` | weekly and by hand: builds on the newest release (or the one given), adds the translations from `$SOURCES_URL/translations/`, checks and publishes the release `books-<date>` |
+| `build` | by hand: builds on the newest release (or the one given), adds the translations from `$SOURCES_URL/translations/`, checks and publishes the release `books-<date>` |
 
 The repository variable `SOURCES_URL` names the server with the static sources.
 
