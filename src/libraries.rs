@@ -1076,7 +1076,7 @@ const LEADING_ROLES: [&str; 14] = [
     "herausgegeben",
 ];
 const ROLE_LINKS: [&str; 6] = ["by", "with", "von", "and", "-", ":"];
-const NOT_NAME_WORDS: [&str; 3] = ["various", "collectif", "anonymous"];
+const NOT_NAME_WORDS: [&str; 4] = ["various", "collectif", "anonymous", "distributed"];
 const SURNAME_TYPOS: usize = 1;
 const LONG_SURNAME: usize = 7;
 const LEGAL_SUFFIXES: [&str; 6] = ["ltd", "ltd.", "inc", "inc.", "s.a.", "gmbh"];
@@ -4272,6 +4272,11 @@ mod tests {
         assert_eq!(normalized_name("Authors Various"), "");
         assert_eq!(normalized_name("Ilo Brand Collectif"), "");
         assert_eq!(normalized_name("Edith Vell"), "Edith Vell");
+    }
+
+    #[test]
+    fn distributors_are_no_names() {
+        assert_eq!(normalized_name("Distributed By Mondhafen Press"), "");
     }
 
     #[test]

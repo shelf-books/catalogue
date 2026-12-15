@@ -1,7 +1,6 @@
 # books.bin
 
-Format 3. Readers: [bookinfo](https://github.com/tn3w/bookinfo/tree/main/packages/rust#offline)
-(`offline::books`) and `src/database.rs` here. A reader refuses other formats.
+Format 3. Reader: `src/database.rs`. A reader refuses other formats.
 
 ## Files
 

@@ -5,7 +5,7 @@ Builds `books.bin`, the book database behind [shlf.bid](https://shlf.bid) and th
 
 ```
 sources + machine translations  ->  books.bin
-books.bin + filter + edits and crawls of shlf.bid  ->  app catalogues   (planned)
+books.bin + filter + edits and crawls of shlf.bid  ->  app catalogues
 ```
 
 `books.bin` comes in parts of 256 MiB. A server maps them one behind the other and answers

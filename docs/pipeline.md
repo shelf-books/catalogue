@@ -59,33 +59,6 @@ match the ids of Shelf's old builder:
 | ÖNB Austria | CC0 | static (OAI-PMH harvest) |
 | LIBIS Lithuania (LNB) | CC BY-NC 4.0 | static |
 
-## Port
+## Next
 
-From Shelf's `tooling/builder`, in this order:
-
-1. Open Library: redirects, ratings and reading log, authors, editions, works, covers
-2. Book selection, titles, descriptions, tags, series, popularity (`catalog.rs`, `tags.rs`)
-3. Wikidata and Gutenberg (`enrichment.rs`)
-4. Library records: MARC, linked data, CSV and JSON parsers (`marc.rs`, `linked.rs`,
-   `libraries.rs`, `inventaire.rs`), union catalogues (`union.rs`)
-5. Joining works across languages (`unify.rs`)
-6. App catalogues from `books.bin`, the filter and the exports of shlf.bid
-
-## Known data issues
-
-Found by screening the database of 2026-12-13. The writer already fixes repeated
-credits, repeated series volumes, impossible life dates and label-like translations;
-`authors.rs` joins library authors into the Open Library author of the same full
-name (67,008 numbers). These are left for the source port:
-
-| Issue | Size | Where to fix |
-| --- | --- | --- |
-| Two Open Library records of one writer (Linda Chapman 39319 and 246851) | unknown | author matching, needs shared authority ids |
-| Pseudonyms merged into one person (Carolyn Keene carries Leslie McFarlane's bio) | rare, popular | author matching |
-| Romanized titles in non-Latin languages (Telugu 85 %, Hindi 34 %, Hebrew 26 %, Japanese, Russian, Chinese) | 50,000 editions | prefer original-script titles; whether romanized-only books stay in those catalogues is a product decision |
-| Romanized series names and alternate titles (Silsilat Hārī Butir, 48 zakonov vlasti) | hundreds | series and alternate selection |
-| Imprints and box sets as series (ハリー・ポッター文庫), positions from title numbers (Hexe Lilli (Band 2) 21) | thousands | `release.rs` |
-| Publishers and distributors as authors (Norton, Distributed By Kregel Carta) | hundreds | `normalized_name` |
-| Bio language labels wrong (French Simenon bio marked English) | unknown | detect the bio language |
-| Lost diacritics in source titles (Institucio n de la religio n, pequena) | about 100 | source repair or report upstream |
-| Wrong titles for a language (Korean 해리 포터 시리즈 for book 1, Chinese 哈利波特 1) | popular books | title choice per language |
+App catalogues from `books.bin`, the filter and the exports of shlf.bid.

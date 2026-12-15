@@ -46,6 +46,8 @@ const GENERIC_SERIES: &[&str] = &[
     "audiobook",
 ];
 
+const IMPRINT_ENDINGS: [&str; 3] = ["文庫", "新書", "box set"];
+
 const IMPRINT_WORDS: &[&str] = &[
     "biblioteca",
     "biblioteka",
@@ -162,12 +164,22 @@ fn clean_series_name(raw: &str) -> Option<String> {
         && !name.contains(" / ")
         && !lowered.contains("bestseller")
         && !GENERIC_SERIES.contains(&lowered.as_str())
+        && !IMPRINT_ENDINGS.iter().any(|ending| lowered.ends_with(ending))
         && !lowered.split(' ').next().is_some_and(|word| IMPRINT_WORDS.contains(&word));
     plain.then(|| name.to_string())
 }
 
+/// A name ending in a bracketed volume, like `Moon (Band 2)`, and that volume.
+fn bracketed_volume(name: &str) -> Option<(&str, u16)> {
+    let (head, volume) = name.strip_suffix(')')?.rsplit_once('(')?;
+    Some((head.trim_end(), position_of(volume)?))
+}
+
 pub fn parse_series(parts: &[&str]) -> Option<(String, u16)> {
     let first = tidy(parts.first()?);
+    if let Some((head, position)) = bracketed_volume(first) {
+        return Some((clean_series_name(head)?, position));
+    }
     let name = clean_series_name(first)?;
     let end = first.find(&name).map_or(first.len(), |at| at + name.len());
     let tail = first[end..].trim_start_matches([',', ']', '#', ' ']);
@@ -344,5 +356,17 @@ mod tests {
     fn bracketed_series_keep_their_number() {
         let parsed = parse_series(&["[Mondgärtenŭ]", "3"]);
         assert_eq!(parsed, Some(("Mondgärtenŭ".to_string(), 3)));
+    }
+
+    #[test]
+    fn bracketed_volumes_are_positions() {
+        let parsed = parse_series(&["Mondhexe (Band 2)", "21"]);
+        assert_eq!(parsed, Some(("Mondhexe".to_string(), 2)));
+    }
+
+    #[test]
+    fn imprints_are_no_series() {
+        assert_eq!(parse_series(&["ムーン文庫"]), None);
+        assert_eq!(parse_series(&["Moon Garden Box Set"]), None);
     }
 }
