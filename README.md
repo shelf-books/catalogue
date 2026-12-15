@@ -1,0 +1,63 @@
+# catalogue
+
+Builds `books.bin`, the book database behind [shlf.bid](https://shlf.bid) and the
+[Shelf](https://github.com/tn3w/Shelf) app, on GitHub Actions.
+
+```
+sources + machine translations  ->  books.bin
+books.bin + filter + edits and crawls of shlf.bid  ->  app catalogues   (planned)
+```
+
+`books.bin` comes in parts of 256 MiB. A server maps them one behind the other and answers
+a lookup or a search from the mapped pages, without unpacking anything: opening it takes
+about 1 MB of memory. The layout is in [docs/format.md](docs/format.md).
+
+## Status
+
+The builder is being ported from Shelf's `tooling/builder`. Each build starts from the
+previous database and keeps every id: works, books (unified ids), authors and their aliases.
+
+| Step | State |
+| --- | --- |
+| Read a previous database into the model | done |
+| Machine translations: descriptions, titles, author bios | done |
+| Search index, ids, ISBNs, series, tags, authors, details | done |
+| Parts of 256 MiB with `books.json` | done |
+| Open Library dumps: new works, readers, ratings, covers | to port |
+| National library and union catalogue records | to port |
+| Wikidata, Gutenberg, Inventaire | to port |
+| App catalogues | to port |
+
+The first database was built on `catalogue-2026-12-13-4` of Shelf, the last one of the old
+builder.
+
+## Use
+
+```sh
+cargo build --release
+target/release/catalogue build --previous <dir> --release <label> --output <dir> \
+    [--translations <dir>]... [--work <dir>]
+target/release/catalogue check <dir>
+```
+
+`--previous` is a directory with `books.json` and its parts. Each `--translations`
+directory may hold `translations-<language>.bin` (descriptions by work id),
+`titles-<language>.bin` (titles by unified id) and `bios-<language>.bin` (bios by author
+number), all as written by Shelf's `tooling/translate.py`. Later directories win.
+
+`check` verifies the checksums and sizes of the parts and prints what the database holds.
+
+A build of the 6.5 million editions takes about 2 minutes and 13 GB of memory.
+
+## Workflows
+
+| Workflow | Does |
+| --- | --- |
+| `check` | format, lints, tests |
+| `build` | weekly and by hand: builds on the newest release (or the one given), adds the translations from `$SOURCES_URL/translations/`, checks and publishes the release `books-<date>` |
+
+The repository variable `SOURCES_URL` names the server with the static sources.
+
+## License
+
+MIT

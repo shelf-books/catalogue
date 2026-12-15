@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Database to build on as owner/repository@tag, else the newest here
+        required: false
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: write
+
+concurrency: build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCES_URL: ${{ vars.SOURCES_URL }}
+      BOOTSTRAP: tn3w/Shelf@catalogue-2026-12-13-4
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL
+
+      - run: cargo build --release
+
+      - name: Previous database
+        run: |
+          previous="${{ inputs.previous }}"
+          if [ -z "$previous" ]; then
+            tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')
+            previous=${tag:+$GITHUB_REPOSITORY@$tag}
+          fi
+          previous=${previous:-$BOOTSTRAP}
+          echo "building on $previous"
+          gh release download "${previous#*@}" --repo "${previous%@*}" \
+            --dir work/previous --pattern 'books.*' --pattern 'translations-*.bin'
+
+      - name: Translations
+        if: env.SOURCES_URL != ''
+        run: |
+          wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
+            --directory-prefix work/translations "$SOURCES_URL/translations/"
+
+      - name: Build
+        run: |
+          release=$(date -u +%F)
+          if gh release view "books-$release" > /dev/null 2>&1; then
+            release=$release-$GITHUB_RUN_NUMBER
+          fi
+          translations=(--translations work/previous)
+          [ -d work/translations ] && translations+=(--translations work/translations)
+          target/release/catalogue build --previous work/previous --release "$release" \
+            --output output --work work "${translations[@]}"
+          target/release/catalogue check output
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+
+      - name: Publish
+        run: |
+          gh release create "books-$RELEASE" --title "Books $RELEASE" \
+            --notes "books.bin in parts of 256 MiB, listed by books.json." \
+            output/books.bin.*
+          gh release upload "books-$RELEASE" output/books.json
