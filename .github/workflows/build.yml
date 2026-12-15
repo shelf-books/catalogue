@@ -34,7 +34,8 @@ jobs:
         run: |
           previous="${{ inputs.previous }}"
           if [ -z "$previous" ]; then
-            tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')
+            newest='[.[] | select(.tagName | startswith("books-"))][0].tagName // ""'
+            tag=$(gh release list --json tagName --jq "$newest")
             previous=${tag:+$GITHUB_REPOSITORY@$tag}
           fi
           previous=${previous:-$BOOTSTRAP}
@@ -43,8 +44,11 @@ jobs:
             --dir work/previous --pattern 'books.*' --pattern 'translations-*.bin'
 
       - name: Translations
-        if: env.SOURCES_URL != ''
         run: |
+          if [ -z "$SOURCES_URL" ]; then
+            gh release download translations --dir work/translations --pattern '*.bin'
+            exit
+          fi
           wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
             --directory-prefix work/translations "$SOURCES_URL/translations/"
 
