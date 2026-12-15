@@ -61,17 +61,26 @@ pub struct Added {
     pub bios: usize,
 }
 
+type Languages = FxHashMap<u32, u64>;
+
 pub fn merge(catalogue: &mut Catalogue, directory: &Path) -> Added {
     let codes = catalogue.languages.clone();
     let mut added = Added::default();
+    let (mut held, mut credited) = (FxHashMap::default(), FxHashMap::default());
+    for edition in &catalogue.editions {
+        *held.entry(edition.unified).or_default() |= 1 << edition.language;
+        for credit in &edition.credits {
+            *credited.entry(credit.author).or_default() |= 1 << edition.language;
+        }
+    }
     for (language, code) in codes.iter().enumerate() {
         let language = language as u8;
         let descriptions = load(directory, "translations", code);
         added.descriptions += add_descriptions(catalogue, language, &descriptions);
         let titles = load(directory, "titles", code);
-        added.titles += add_titles(catalogue, language, code, &titles);
+        added.titles += add_titles(catalogue, &held, language, code, &titles);
         let bios = load(directory, "bios", code);
-        added.bios += add_bios(catalogue, language, code, &bios);
+        added.bios += add_bios(catalogue, &credited, language, code, &bios);
     }
     added
 }
@@ -99,17 +108,11 @@ fn add_descriptions(catalogue: &mut Catalogue, language: u8, texts: &Texts) -> u
 
 fn add_titles(
     catalogue: &mut Catalogue,
+    held: &Languages,
     language: u8,
     code: &str,
     texts: &Texts,
 ) -> usize {
-    if texts.is_empty() {
-        return 0;
-    }
-    let mut held: FxHashMap<u32, u64> = FxHashMap::default();
-    for edition in &catalogue.editions {
-        *held.entry(edition.unified).or_default() |= 1 << edition.language;
-    }
     let mut added = 0;
     for (&unified, title) in texts {
         let Some(&languages) = held.get(&unified) else {
@@ -127,19 +130,17 @@ fn add_titles(
     added
 }
 
-fn add_bios(catalogue: &mut Catalogue, language: u8, code: &str, texts: &Texts) -> usize {
-    if texts.is_empty() {
-        return 0;
-    }
-    let mut credited: FxHashMap<u32, bool> = FxHashMap::default();
-    for edition in &catalogue.editions {
-        for credit in &edition.credits {
-            *credited.entry(credit.author).or_default() |= edition.language == language;
-        }
-    }
+fn add_bios(
+    catalogue: &mut Catalogue,
+    credited: &Languages,
+    language: u8,
+    code: &str,
+    texts: &Texts,
+) -> usize {
     let mut added = 0;
     for (number, text) in texts {
-        if !credited.get(number).copied().unwrap_or(false) || text.is_empty() {
+        let languages = credited.get(number).copied().unwrap_or(0);
+        if languages & 1 << language == 0 || text.is_empty() {
             continue;
         }
         let author = catalogue.authors.get_mut(number);

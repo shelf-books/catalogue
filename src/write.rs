@@ -1,5 +1,5 @@
 use crate::database::{Sections, Writer, section};
-use crate::model::{AuthorRow, Catalogue, Edition, EditionRow};
+use crate::model::{AuthorRow, Catalogue, Edition, EditionRow, Person};
 use crate::text::{
     hash, main_title, put_numbers, put_text, put_varint, title_words, tokenize,
 };
@@ -19,11 +19,33 @@ const DICTIONARY_BYTES: usize = 112 << 10;
 const DICTIONARY_SAMPLES: usize = 20_000;
 const COMPRESSION: i32 = 12;
 const CHUNK: usize = 1 << 14;
+const COMPRESSED_BLOCK: usize = 1 << 16;
 
-#[derive(Clone, Default)]
-struct Tokens {
-    all: Vec<u32>,
+#[derive(Clone, Copy)]
+struct Tokens<'a> {
+    all: &'a [u32],
     main: usize,
+}
+
+#[derive(Default)]
+struct Texts {
+    starts: Vec<u64>,
+    tokens: Vec<u32>,
+    mains: Vec<u32>,
+}
+
+impl Texts {
+    fn push(&mut self, tokens: impl Iterator<Item = u32>, main: usize) {
+        self.tokens.extend(tokens);
+        self.starts.push(self.tokens.len() as u64);
+        self.mains.push(main as u32);
+    }
+
+    fn get(&self, index: usize) -> Tokens<'_> {
+        let start = index.checked_sub(1).map_or(0, |before| self.starts[before]);
+        let all = &self.tokens[start as usize..self.starts[index] as usize];
+        Tokens { all, main: self.mains[index] as usize }
+    }
 }
 
 fn index_of(sorted: &[u32], value: u32) -> Option<u32> {
@@ -115,7 +137,6 @@ impl<'a> Authors<'a> {
         let editions = &catalogue.editions;
         let mut listed: Vec<u32> = Vec::new();
         let mut rows = Vec::with_capacity(self.works.len() + 1);
-        let mut records = Vec::with_capacity(self.works.len());
         for (index, works) in self.works.iter().enumerate() {
             let number = self.numbers[index];
             let edition = |work: &u32| &editions[*work as usize];
@@ -138,18 +159,17 @@ impl<'a> Authors<'a> {
                     listed.push(group);
                 }
             }
-            let author = catalogue.authors.get(&number).cloned().unwrap_or_default();
+            let author = catalogue.authors.get(&number);
             let languages = works.iter().map(|work| edition(work).language);
             rows.push(AuthorRow {
                 number,
                 credit: credit.expect("credit of an author"),
-                born: author.born,
-                died: author.died,
+                born: author.map_or(0, |author| author.born),
+                died: author.map_or(0, |author| author.died),
                 works: start,
                 unused: 0,
                 languages: languages.fold(0, |bits, language| bits | 1 << language),
             });
-            records.push(author.person.map(|person| person.encode()).unwrap_or_default());
         }
         rows.push(AuthorRow { works: listed.len() as u32, ..AuthorRow::default() });
         let mut sections = vec![
@@ -157,7 +177,11 @@ impl<'a> Authors<'a> {
             section("author_works", &listed),
             section("author_ids", &self.ids(catalogue)),
         ];
-        sections.extend(compressed("people", &records));
+        sections.extend(compressed("people", self.numbers.len(), |index| {
+            let author = catalogue.authors.get(&self.numbers[index]);
+            let person = author.and_then(|author| author.person.as_ref());
+            person.map(Person::encode).unwrap_or_default()
+        }));
         sections
     }
 }
@@ -170,44 +194,51 @@ impl Default for AuthorRow {
 
 struct Vocabulary {
     terms: Vec<String>,
-    texts: Vec<Tokens>,
+    texts: Texts,
 }
 
 impl Vocabulary {
     fn new(texts: &[&str]) -> Vocabulary {
-        let chunks: Vec<(FxHashMap<String, u32>, Vec<Tokens>)> = texts
+        let chunks: Vec<(FxHashMap<String, u32>, Texts)> = texts
             .par_chunks(CHUNK)
             .map(|chunk| {
                 let mut numbers: FxHashMap<String, u32> = FxHashMap::default();
-                let tokens = chunk.iter().map(|text| {
+                let mut texts = Texts::default();
+                for text in chunk {
                     let main = tokenize(main_title(text)).len();
                     let all = tokenize(text).into_iter().map(|token| {
                         let next = numbers.len() as u32;
                         *numbers.entry(token).or_insert(next)
                     });
-                    Tokens { all: all.collect(), main }
-                });
-                let tokens = tokens.collect();
-                (numbers, tokens)
+                    texts.push(all, main);
+                }
+                (numbers, texts)
             })
             .collect();
         let distinct: FxHashSet<&String> =
             chunks.iter().flat_map(|(numbers, _)| numbers.keys()).collect();
         let mut terms: Vec<String> = distinct.into_iter().cloned().collect();
         terms.par_sort_unstable();
-        let texts = chunks
+        let renumbered: Vec<Texts> = chunks
             .into_par_iter()
-            .flat_map_iter(|(numbers, mut tokens)| {
+            .map(|(numbers, mut texts)| {
                 let mut places = vec![0; numbers.len()];
                 for (term, number) in numbers {
                     places[number as usize] =
                         terms.binary_search(&term).expect("term") as u32;
                 }
-                let all = tokens.iter_mut().flat_map(|tokens| &mut tokens.all);
-                all.for_each(|token| *token = places[*token as usize]);
-                tokens
+                let tokens = texts.tokens.iter_mut();
+                tokens.for_each(|token| *token = places[*token as usize]);
+                texts
             })
             .collect();
+        let mut texts = Texts::default();
+        for chunk in renumbered {
+            for index in 0..chunk.mains.len() {
+                let tokens = chunk.get(index);
+                texts.push(tokens.all.iter().copied(), tokens.main);
+            }
+        }
         Vocabulary { terms, texts }
     }
 
@@ -334,31 +365,41 @@ fn credit_hashes(names: &[&str]) -> Vec<[u32; 2]> {
     hashes
 }
 
-fn compressed(name: &str, records: &[Vec<u8>]) -> Sections {
-    let step = records.len().div_ceil(DICTIONARY_SAMPLES).max(1);
-    let samples: Vec<&Vec<u8>> =
-        records.iter().step_by(step).filter(|record| record.len() > 8).collect();
+fn compressed(
+    name: &str,
+    count: usize,
+    record: impl Fn(usize) -> Vec<u8> + Sync,
+) -> Sections {
+    let step = count.div_ceil(DICTIONARY_SAMPLES).max(1);
+    let samples: Vec<Vec<u8>> =
+        (0..count).step_by(step).map(&record).filter(|record| record.len() > 8).collect();
     let dictionary =
         zstd::dict::from_samples(&samples, DICTIONARY_BYTES).unwrap_or_default();
     let prepared = zstd::dict::EncoderDictionary::copy(&dictionary, COMPRESSION);
-    let packed: Vec<Vec<u8>> = records
-        .par_iter()
-        .map_init(
-            || {
-                let mut compressor =
-                    zstd::bulk::Compressor::with_prepared_dictionary(&prepared)
-                        .expect("zstd");
-                compressor.include_contentsize(true).expect("zstd sizes");
-                compressor.include_checksum(false).expect("zstd checksums");
-                compressor
-            },
-            |compressor, record| match record.is_empty() {
-                true => Vec::new(),
-                false => compressor.compress(record).expect("compress record"),
-            },
-        )
-        .collect();
-    let (starts, bytes) = joined(packed.into_iter());
+    let compress = |compressor: &mut zstd::bulk::Compressor, number| {
+        let record = record(number);
+        match record.is_empty() {
+            true => Vec::new(),
+            false => compressor.compress(&record).expect("compress record"),
+        }
+    };
+    let new_compressor = || {
+        let mut compressor =
+            zstd::bulk::Compressor::with_prepared_dictionary(&prepared).expect("zstd");
+        compressor.include_contentsize(true).expect("zstd sizes");
+        compressor.include_checksum(false).expect("zstd checksums");
+        compressor
+    };
+    let (mut starts, mut bytes) = (vec![0], Vec::new());
+    for first in (0..count).step_by(COMPRESSED_BLOCK) {
+        let block = first..count.min(first + COMPRESSED_BLOCK);
+        let packed: Vec<Vec<u8>> =
+            block.into_par_iter().map_init(new_compressor, compress).collect();
+        for record in packed {
+            bytes.extend(record);
+            starts.push(u32::try_from(bytes.len()).expect("section fits 32 bit offsets"));
+        }
+    }
     vec![
         section(&format!("{name}_starts"), &starts),
         (name.to_string(), bytes),
@@ -389,16 +430,15 @@ fn foreign_titles(catalogue: &Catalogue, groups: &Groups) -> Vec<Vec<String>> {
 }
 
 fn ids(catalogue: &Catalogue, groups: &Groups) -> Vec<[u32; 2]> {
-    let mut ids: BTreeMap<u32, u32> = BTreeMap::new();
-    for (&id, &unified) in &catalogue.ids {
-        if let Some(group) = index_of(&groups.ids, unified) {
-            ids.insert(id, group);
-        }
-    }
-    for (group, &id) in groups.ids.iter().enumerate() {
-        ids.insert(id, group as u32);
-    }
-    ids.into_iter().map(|(id, group)| [id, group]).collect()
+    let aliases = catalogue
+        .ids
+        .iter()
+        .filter_map(|(&id, &unified)| Some([id, index_of(&groups.ids, unified)?]));
+    let own = groups.ids.iter().enumerate().map(|(group, &id)| [id, group as u32]);
+    let mut ids: Vec<[u32; 2]> = own.chain(aliases).collect();
+    ids.par_sort_by_key(|&[id, _]| id);
+    ids.dedup_by_key(|&mut [id, _]| id);
+    ids
 }
 
 fn isbns(catalogue: &Catalogue) -> Vec<[u32; 2]> {
@@ -406,23 +446,24 @@ fn isbns(catalogue: &Catalogue) -> Vec<[u32; 2]> {
     let numbers: FxHashMap<(u8, u32), u32> = editions
         .map(|(number, edition)| ((edition.language, edition.work), number as u32))
         .collect();
-    let mut owners: BTreeMap<u32, u32> = BTreeMap::new();
-    for (isbn, language, work) in &catalogue.isbns {
-        if let Some(&edition) = numbers.get(&(*language, *work)) {
-            owners.entry(*isbn).or_insert(edition);
-        }
-    }
-    owners.into_iter().map(|(isbn, edition)| [isbn, edition]).collect()
+    let owners = catalogue.isbns.iter().filter_map(|&(isbn, language, work)| {
+        Some([isbn, *numbers.get(&(language, work))?])
+    });
+    let mut owners: Vec<[u32; 2]> = owners.collect();
+    owners.par_sort_by_key(|&[isbn, _]| isbn);
+    owners.dedup_by_key(|&mut [isbn, _]| isbn);
+    owners
 }
 
 fn series_sections(
     catalogue: &Catalogue,
     groups: &Groups,
-    tokens: &[Tokens],
+    texts: &Texts,
+    first: usize,
 ) -> Sections {
     let names: Vec<&str> =
         catalogue.series.iter().map(|series| series.name.as_str()).collect();
-    let (series_starts, rows) = named(&names, tokens);
+    let (series_starts, rows) = named(&names, texts, first);
     let volumes = catalogue.series.iter().map(|series| {
         let listed = series.volumes.iter();
         let listed =
@@ -438,10 +479,10 @@ fn series_sections(
     ]
 }
 
-fn named(names: &[&str], tokens: &[Tokens]) -> (Vec<u32>, Vec<u8>) {
-    let rows = names.iter().zip(tokens).map(|(name, tokens)| {
+fn named(names: &[&str], texts: &Texts, first: usize) -> (Vec<u32>, Vec<u8>) {
+    let rows = names.iter().enumerate().map(|(index, name)| {
         let mut row = Vec::new();
-        put_numbers(&mut row, &tokens.all);
+        put_numbers(&mut row, texts.get(first + index).all);
         put_text(&mut row, name);
         row
     });
@@ -491,8 +532,8 @@ fn languages(catalogue: &Catalogue) -> Sections {
     ]
 }
 
-fn put_title(buffer: &mut Vec<u8>, title: &Tokens) {
-    put_numbers(buffer, &title.all);
+fn put_title(buffer: &mut Vec<u8>, title: Tokens) {
+    put_numbers(buffer, title.all);
     put_varint(buffer, title.main as u32);
 }
 
@@ -507,11 +548,13 @@ fn post(postings: &mut [Vec<u32>], tokens: &[u32], number: u32) {
 
 pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
     catalogue.editions.par_sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
+    let groups = Groups::new(&catalogue.editions);
+    let foreign = foreign_titles(catalogue, &groups);
+    writer.extend(details(catalogue, &groups));
+    catalogue.machine_titles = FxHashMap::default();
     let catalogue = &*catalogue;
     let editions = &catalogue.editions;
-    let groups = Groups::new(editions);
     let authors = Authors::new(catalogue);
-    let foreign = foreign_titles(catalogue, &groups);
 
     let credited: Vec<&str> = authors.credits.iter().map(|(_, name)| *name).collect();
     let other_names: Vec<String> = authors
@@ -536,17 +579,21 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
         .collect();
     let vocabulary = Vocabulary::new(&texts);
     drop(texts);
-    let (titles, names) = vocabulary.texts.split_at(3 * editions.len());
-    let (credit_tokens, names) = names.split_at(credited.len());
-    let (other_tokens, names) = names.split_at(credited.len());
-    let (series_tokens, mut foreign_tokens) = names.split_at(series.len());
+    let texts = &vocabulary.texts;
+    let credit_first = 3 * editions.len();
+    let other_first = credit_first + credited.len();
+    let series_first = other_first + credited.len();
+    let mut foreign_first = series_first + series.len();
+    let credit_tokens = |credit: u32| texts.get(credit_first + credit as usize).all;
+    let other_tokens = |credit: u32| texts.get(other_first + credit as usize).all;
     let foreign_terms: Vec<Vec<u32>> = foreign
         .iter()
         .map(|titles| {
-            let (own, rest) = foreign_tokens.split_at(titles.len());
-            foreign_tokens = rest;
-            let ended =
-                own.iter().flat_map(|title| title.all.iter().copied().chain([TITLE_END]));
+            let own = foreign_first..foreign_first + titles.len();
+            foreign_first = own.end;
+            let ended = own.flat_map(|index| {
+                texts.get(index).all.iter().copied().chain([TITLE_END])
+            });
             ended.collect()
         })
         .collect();
@@ -555,23 +602,22 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
     let mut cards = Vec::new();
     let mut rows = Vec::with_capacity(editions.len());
     for (number, edition) in editions.iter().enumerate() {
-        let [title, subtitle, alternate] = &titles[3 * number..][..3] else {
-            unreachable!("three texts per edition")
-        };
+        let [title, subtitle, alternate] = [0, 1, 2].map(|at| texts.get(3 * number + at));
         let credits: Vec<u32> = edition
             .credits
             .iter()
             .map(|credit| authors.credit(credit.author, &credit.name))
             .collect();
         let number = number as u32;
-        post(&mut postings, &title.all, number);
-        post(&mut postings, &alternate.all, number);
+        post(&mut postings, title.all, number);
+        post(&mut postings, alternate.all, number);
         for &credit in &credits {
-            post(&mut postings, &credit_tokens[credit as usize].all, number);
-            post(&mut postings, &other_tokens[credit as usize].all, number);
+            post(&mut postings, credit_tokens(credit), number);
+            post(&mut postings, other_tokens(credit), number);
         }
         if let Some((series, _)) = edition.series {
-            post(&mut postings, &series_tokens[series as usize].all, number);
+            let series = texts.get(series_first + series as usize);
+            post(&mut postings, series.all, number);
         }
         let group = groups.of[number as usize] as usize;
         if groups.first(group) == number {
@@ -580,7 +626,7 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
         let card = u32::try_from(cards.len()).expect("cards fit 32 bit offsets");
         put_title(&mut cards, title);
         put_title(&mut cards, alternate);
-        put_numbers(&mut cards, &subtitle.all);
+        put_numbers(&mut cards, subtitle.all);
         put_numbers(&mut cards, &credits);
         put_varint(&mut cards, edition.tags.len() as u32);
         cards.extend(&edition.tags);
@@ -629,7 +675,8 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
         authors.credits.iter().map(|(author, _)| *author).collect();
     writer.add(section("credit_authors", &credit_authors));
     writer.add(section("credit_hashes", &credit_hashes(&credited)));
-    let (name_starts, names) = joined(other_tokens.iter().map(|name| name.all.clone()));
+    let others = (0..credited.len() as u32).map(|credit| other_tokens(credit).to_vec());
+    let (name_starts, names) = joined(others);
     writer.add(section("credit_name_starts", &name_starts));
     writer.add(section("credit_names", &names));
     let (foreign_starts, foreign_terms) = joined(foreign_terms.into_iter());
@@ -644,24 +691,27 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
         })
         .collect();
     writer.add(section("title_hashes", &title_hashes(editions, &foreign_hashed)));
-    let (credit_starts, credit_rows) = named(&credited, credit_tokens);
+    let (credit_starts, credit_rows) = named(&credited, texts, credit_first);
     writer.add(section("credit_starts", &credit_starts));
     writer.add(("credits".to_string(), credit_rows));
-    writer.extend(series_sections(catalogue, &groups, series_tokens));
+    writer.extend(series_sections(catalogue, &groups, texts, series_first));
     writer.extend(languages(catalogue));
     writer.extend(vocabulary.sections(&postings));
     drop(postings);
     writer.extend(authors.sections(catalogue, &groups));
-    let details: Vec<Vec<u8>> = editions
-        .par_iter()
-        .enumerate()
-        .map(|(number, edition)| {
-            let group = groups.of[number] as usize;
-            let is_first = groups.members[group][0] == number as u32;
-            let titles = catalogue.machine_titles.get(&groups.ids[group]);
-            let titles = titles.filter(|_| is_first).map_or(&[][..], Vec::as_slice);
-            edition.details.encode(titles)
-        })
-        .collect();
-    writer.extend(compressed("details", &details));
+}
+
+fn details(catalogue: &mut Catalogue, groups: &Groups) -> Sections {
+    let editions = &catalogue.editions;
+    let sections = compressed("details", editions.len(), |number| {
+        let group = groups.of[number] as usize;
+        let is_first = groups.members[group][0] == number as u32;
+        let titles = catalogue.machine_titles.get(&groups.ids[group]);
+        let titles = titles.filter(|_| is_first).map_or(&[][..], Vec::as_slice);
+        editions[number].details.encode(titles)
+    });
+    catalogue.editions.par_iter_mut().for_each(|edition| {
+        edition.details = Default::default();
+    });
+    sections
 }
