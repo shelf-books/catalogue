@@ -1,3 +1,4 @@
+pub mod authors;
 pub mod catalog;
 pub mod cyrillic;
 pub mod database;

@@ -1,6 +1,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+use catalogue::authors;
 use catalogue::database::{self, Database, PART_BYTES, Writer};
 use catalogue::model::Catalogue;
 use catalogue::{translations, write};
@@ -81,6 +82,8 @@ fn build(arguments: &[String]) {
         catalogue.editions.len(),
         catalogue.authors.len()
     );
+    let joined = timed("authors", || authors::merge(&mut catalogue));
+    eprintln!("authors joined: {joined}");
     for directory in &options.translations {
         let added =
             timed("translations", || translations::merge(&mut catalogue, directory));

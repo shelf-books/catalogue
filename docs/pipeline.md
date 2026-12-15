@@ -75,11 +75,12 @@ From Shelf's `tooling/builder`, in this order:
 
 Found by screening the database of 2026-12-13. The writer already fixes repeated
 credits, repeated series volumes, impossible life dates and label-like translations;
-these are left for the source port:
+`authors.rs` joins library authors into the Open Library author of the same full
+name (67,008 numbers). These are left for the source port:
 
 | Issue | Size | Where to fix |
 | --- | --- | --- |
-| One writer under several ids: an Open Library author and a library author with the same name (Agatha Christie, Shakespeare, Geronimo Stilton, Peter Tomasi / Peter J. Tomasi) | hundreds of popular authors | author matching in `unify.rs` |
+| Two Open Library records of one writer (Linda Chapman 39319 and 246851) | unknown | author matching, needs shared authority ids |
 | Pseudonyms merged into one person (Carolyn Keene carries Leslie McFarlane's bio) | rare, popular | author matching |
 | Romanized titles in non-Latin languages (Telugu 85 %, Hindi 34 %, Hebrew 26 %, Japanese, Russian, Chinese) | 50,000 editions | prefer original-script titles; whether romanized-only books stay in those catalogues is a product decision |
 | Romanized series names and alternate titles (Silsilat Hārī Butir, 48 zakonov vlasti) | hundreds | series and alternate selection |
