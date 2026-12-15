@@ -2,55 +2,104 @@ name: Build
 
 on:
   workflow_dispatch:
-    inputs:
-      previous:
-        description: Database to build on as owner/repository@tag, else the newest here
-        required: false
 
 permissions:
   contents: write
 
 concurrency: build
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  SOURCES_URL: ${{ vars.SOURCES_URL }}
+
 jobs:
-  build:
+  binary:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SOURCES_URL: ${{ vars.SOURCES_URL }}
-      BOOTSTRAP: tn3w/Shelf@catalogue-2026-12-13-4
     steps:
       - uses: actions/checkout@v5
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalogue
+          path: target/release/catalogue
 
+  extract:
+    needs: binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [bnb, loc, bne, cinii, lnb, fennica, ncl, ndl, hnm, nb, onb, swiss,
+          lnb_lt, harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
+          banq, bnf, b3kat, k10plus, columbia]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalogue
+          path: target/release
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          chmod +x target/release/catalogue
+      - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extract-${{ matrix.source }}
+          path: extracts/*.records.gz
+          compression-level: 0
 
-      - run: cargo build --release
-
-      - name: Previous database
+  build:
+    needs: extract
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalogue
+          path: target/release
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: extract-*
+          path: work/extracts
+          merge-multiple: true
+      - name: Free disk space
         run: |
-          previous="${{ inputs.previous }}"
-          if [ -z "$previous" ]; then
-            newest='[.[] | select(.tagName | startswith("books-"))][0].tagName // ""'
-            tag=$(gh release list --json tagName --jq "$newest")
-            previous=${tag:+$GITHUB_REPOSITORY@$tag}
-          fi
-          previous=${previous:-$BOOTSTRAP}
-          echo "building on $previous"
-          gh release download "${previous#*@}" --repo "${previous%@*}" \
-            --dir work/previous --pattern 'books.*' --pattern 'translations-*.bin'
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL
+          chmod +x target/release/catalogue
 
-      - name: Translations
+      - name: Open Library
         run: |
-          if [ -z "$SOURCES_URL" ]; then
+          mkdir -p work/openlibrary
+          for name in editions works authors covers_metadata ratings reading-log \
+            redirects; do
+            curl --fail --location --retry 5 --silent --show-error \
+              --output "work/openlibrary/ol_dump_${name}_latest.txt.gz" \
+              "https://openlibrary.org/data/ol_dump_${name}_latest.txt.gz"
+          done
+
+      - name: Wikidata, Gutenberg and translations
+        run: |
+          mkdir -p work/static work/translations work/wikidata
+          if [ -n "$SOURCES_URL" ]; then
+            for name in wikidata.tar.gz gutenberg.rdf.gz; do
+              curl --fail --location --retry 5 --silent --show-error \
+                --output "work/static/$name" "$SOURCES_URL/$name"
+            done
+            wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
+              --directory-prefix work/translations "$SOURCES_URL/translations/"
+          else
+            gh release download sources --dir work/static \
+              --pattern wikidata.tar.gz --pattern gutenberg.rdf.gz
             gh release download translations --dir work/translations --pattern '*.bin'
-            exit
           fi
-          wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
-            --directory-prefix work/translations "$SOURCES_URL/translations/"
+          tar --extract --gzip --file work/static/wikidata.tar.gz --directory work/wikidata
 
       - name: Build
         run: |
@@ -58,10 +107,24 @@ jobs:
           if gh release view "books-$release" > /dev/null 2>&1; then
             release=$release-$GITHUB_RUN_NUMBER
           fi
-          translations=(--translations work/previous)
-          [ -d work/translations ] && translations+=(--translations work/translations)
-          target/release/catalogue build --previous work/previous --release "$release" \
-            --output output --work work "${translations[@]}"
+          libraries=()
+          for file in work/extracts/*.records.gz; do
+            name=$(basename "$file" .records.gz)
+            case $name in
+              loc) names="loc loc_ru loc_it loc_pt loc_hi loc_zh" ;;
+              swiss) names="swiss_de swiss_fr swiss_it" ;;
+              lnb) names="lnb_lv lnb_ru" ;;
+              lnb_lt) names="lnb_lt lnb_lt_ru" ;;
+              *-electronic) names=${name%-electronic} ;;
+              *) names=$name ;;
+            esac
+            for library in $names; do libraries+=(--library "$library=$PWD/$file"); done
+          done
+          wikidata=$(find work/wikidata -name label.tsv -printf '%h')
+          target/release/catalogue sources --open-library work/openlibrary \
+            --wikidata "$wikidata" --gutenberg work/static/gutenberg.rdf.gz \
+            --translations work/translations "${libraries[@]}" \
+            --release "$release" --output output --work work/build
           target/release/catalogue check output
           echo "RELEASE=$release" >> "$GITHUB_ENV"
 

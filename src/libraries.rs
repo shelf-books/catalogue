@@ -2045,8 +2045,11 @@ fn cache_file(sources: &[Source], location: &str, cache: &Path) -> PathBuf {
 
 fn write_cache(file: &Path, records: &[Record]) {
     let partial = file.with_extension("partial");
-    let mut writer =
-        BufWriter::new(File::create(&partial).expect("create library cache"));
+    let created = BufWriter::new(File::create(&partial).expect("create library cache"));
+    let mut writer: Box<dyn Write> = match file.to_string_lossy().ends_with(EXTRACT) {
+        true => Box::new(flate2::write::GzEncoder::new(created, Default::default())),
+        false => Box::new(created),
+    };
     for chunk in records.chunks(CACHE_CHUNK) {
         let lines = parallel::map(chunk, |record| {
             serde_json::to_string(record).expect("record json") + "\n"
@@ -2073,8 +2076,34 @@ fn remove_stale_caches(sources: &[Source], kept: &Path, cache: &Path) {
     stale.for_each(|path| std::fs::remove_file(path).expect("remove stale cache"));
 }
 
+/// Ends the name of an extract: the records of one dump, written by `extract`.
+pub const EXTRACT: &str = ".records.gz";
+
+/// Writes the records of the dump at `location` to `output`, which ends in `EXTRACT`.
+pub fn extract(sources: &[Source], location: &str, output: &Path) -> usize {
+    let records = load_source(sources, location);
+    write_cache(output, &records);
+    records.len()
+}
+
+fn read_records(file: &str, sources: &[Source]) -> Vec<Record> {
+    let mut records = Vec::new();
+    let reader = dumps::open_location(file, b"\n");
+    let parse = |line: &[u8]| serde_json::from_slice::<Record>(line).ok();
+    dumps::scan_records(reader, b"\n", parse, |record| {
+        if sources.contains(&record.source) {
+            records.push(record);
+        }
+    });
+    eprintln!("{file}: {} records", records.len());
+    records
+}
+
 /// The records of `location`, parsed once for dumps that change rarely or never.
 fn cached_source(sources: &[Source], location: &str, cache: &Path) -> Vec<Record> {
+    if location.ends_with(EXTRACT) {
+        return read_records(location, sources);
+    }
     if !sources[0].is_cached() {
         return load_source(sources, location);
     }
@@ -2086,12 +2115,7 @@ fn cached_source(sources: &[Source], location: &str, cache: &Path) -> Vec<Record
         remove_stale_caches(sources, &file, cache);
         return records;
     }
-    let mut records = Vec::new();
-    let reader = dumps::open_location(&file.to_string_lossy(), b"\n");
-    let parse = |line: &[u8]| serde_json::from_slice::<Record>(line).ok();
-    dumps::scan_records(reader, b"\n", parse, |record| records.push(record));
-    eprintln!("{}: {} cached records", file.display(), records.len());
-    records
+    read_records(&file.to_string_lossy(), sources)
 }
 
 #[derive(Default)]
