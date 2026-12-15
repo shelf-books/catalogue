@@ -1060,7 +1060,8 @@ const AUTHOR_ROLES: [&str; 11] = [
 ];
 const INLINE_TAGS: [&str; 8] =
     ["<i>", "</i>", "<b>", "</b>", "<em>", "</em>", "<I>", "</I>"];
-const LEADING_ROLES: [&str; 13] = [
+const LEADING_ROLES: [&str; 14] = [
+    "text",
     "edited",
     "compiled",
     "translated",
@@ -1075,7 +1076,7 @@ const LEADING_ROLES: [&str; 13] = [
     "hrsg",
     "herausgegeben",
 ];
-const ROLE_LINKS: [&str; 4] = ["by", "with", "von", "and"];
+const ROLE_LINKS: [&str; 6] = ["by", "with", "von", "and", "-", ":"];
 const NOT_NAME_WORDS: [&str; 3] = ["various", "collectif", "anonymous"];
 const SURNAME_TYPOS: usize = 1;
 const LONG_SURNAME: usize = 7;
@@ -4306,6 +4307,7 @@ mod tests {
         assert_eq!(normalized_name("Editor Vell Mara"), "Vell Mara");
         assert_eq!(normalized_name("Mara Vell Hrsg"), "Mara Vell");
         assert_eq!(normalized_name("Hrsg"), "");
+        assert_eq!(normalized_name("Text - Ilo"), "Ilo");
         assert_eq!(normalized_name("Authors Various"), "");
         assert_eq!(normalized_name("Ilo Brand Collectif"), "");
         assert_eq!(normalized_name("Edith Vell"), "Edith Vell");

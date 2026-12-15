@@ -160,12 +160,14 @@ impl<'a> Authors<'a> {
                 }
             }
             let author = catalogue.authors.get(&number);
+            let (born, died) =
+                author.map_or((0, 0), |author| life(author.born, author.died));
             let languages = works.iter().map(|work| edition(work).language);
             rows.push(AuthorRow {
                 number,
                 credit: credit.expect("credit of an author"),
-                born: author.map_or(0, |author| author.born),
-                died: author.map_or(0, |author| author.died),
+                born,
+                died,
                 works: start,
                 unused: 0,
                 languages: languages.fold(0, |bits, language| bits | 1 << language),
@@ -316,6 +318,13 @@ impl Vocabulary {
         typos.par_sort_unstable();
         typos.dedup();
         typos
+    }
+}
+
+fn life(born: u32, died: u32) -> (u32, u32) {
+    match born > 0 && died > 0 && died < born {
+        true => (0, 0),
+        false => (born, died),
     }
 }
 
@@ -741,5 +750,13 @@ mod tests {
         let names: Vec<&str> =
             credits.iter().map(|credit| credit.name.as_str()).collect();
         assert_eq!(names, ["Mara Vell", "Ilo Brand"]);
+    }
+
+    #[test]
+    fn nobody_dies_before_being_born() {
+        assert_eq!(life(1945, 1844), (0, 0));
+        assert_eq!(life(1900, 1978), (1900, 1978));
+        assert_eq!(life(0, 1978), (0, 1978));
+        assert_eq!(life(1950, 0), (1950, 0));
     }
 }
