@@ -57,7 +57,8 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 
 Sources that may not be redistributed (`lnb_lt.jsonl.gz`, CC BY-NC, and `swissbook.xml.gz`, no
 stated licence) are served from an unlisted path instead, which the repository secret
-`PRIVATE_SOURCES` names; `extract.sh` reads it from the environment.
+`PRIVATE_SOURCES` names; `extract.sh` reads it from the environment. Anyone else harvests them
+with `scripts/lnb.py` and `scripts/oai.py`, see the README.
 
 | Files | Source |
 | --- | --- |

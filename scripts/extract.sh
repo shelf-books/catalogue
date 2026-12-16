@@ -107,10 +107,10 @@ case $source in
     cat onb.xml.gz.part* > onb.xml.gz && rm onb.xml.gz.part*
     extract "$PWD/onb.xml.gz" onb ;;
   swiss)
-    SOURCES=$PRIVATE static swissbook.xml.gz
+    [ -e swissbook.xml.gz ] || SOURCES=$PRIVATE static swissbook.xml.gz
     extract "$PWD/swissbook.xml.gz" swiss_de swiss_fr swiss_it ;;
   lnb_lt)
-    SOURCES=$PRIVATE static lnb_lt.jsonl.gz
+    [ -e lnb_lt.jsonl.gz ] || SOURCES=$PRIVATE static lnb_lt.jsonl.gz
     extract "$PWD/lnb_lt.jsonl.gz" lnb_lt lnb_lt_ru ;;
   harvard)
     static '*.bib.xml.gz'

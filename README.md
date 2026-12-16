@@ -31,6 +31,20 @@ Downloads one source and writes its normalized records to `<output dir>/<source>
 from <https://dl.shlf.bid/sources/>, where files over 256 MiB are stored as `<file>.000`,
 `<file>.001`, … and joined after download; live sources come from their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
 
+Two sources may not be redistributed, so dl.shlf.bid does not offer them publicly:
+`lnb_lt.jsonl.gz` (LIBIS Lithuania, CC BY-NC 4.0, not fully open) and `swissbook.xml.gz` (the
+Swiss National Library's Swiss Book, no stated licence). The build of this repository reads them
+from a private path. To build yourself, harvest them into the work directory, where
+`extract.sh` uses them instead:
+
+```sh
+python3 scripts/lnb.py <work dir>/lnb_lt.jsonl.gz
+python3 scripts/oai.py https://helveticat.nb.admin.ch/view/oai/41SNL_51_INST/request marc21 \
+    <work dir>/swissbook.xml.gz --set swissbook
+```
+
+LIBIS takes about 5 minutes, Swiss Book some hours. Without them the build leaves both out.
+
 The script runs these commands, which can also be used directly:
 
 ```sh
@@ -123,7 +137,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs`, `src/union.rs` | library records |
 | `src/enrichment.rs` | Wikidata and Gutenberg |
 | `tags.json` | the tag taxonomy and its labels in every language |
-| `scripts/extract.sh`, `scripts/bnf.py` | downloading and extracting the sources |
+| `scripts/extract.sh`, `scripts/bnf.py`, `scripts/lnb.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
 | `docs/` | pipeline and file format |
 
 ## License
