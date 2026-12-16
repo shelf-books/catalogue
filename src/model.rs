@@ -198,17 +198,52 @@ impl Person {
     }
 }
 
-struct Records<'a> {
+/// Compressed records of one section, decompressed one at a time on request.
+pub struct Records<'a> {
     lists: crate::database::Lists<'a, u8>,
     dictionary: &'a [u8],
 }
 
 impl Records<'_> {
-    fn new<'a>(database: &'a Database, name: &str) -> Records<'a> {
+    pub fn new<'a>(database: &'a Database, name: &str) -> Records<'a> {
         Records {
             lists: database.lists(&format!("{name}_starts"), name),
             dictionary: database.bytes(&format!("{name}_dictionary")),
         }
+    }
+
+    pub fn len(&self) -> usize {
+        self.lists.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lists.is_empty()
+    }
+
+    fn decompressor(&self) -> zstd::bulk::Decompressor<'static> {
+        zstd::bulk::Decompressor::with_dictionary(self.dictionary).expect("zstd")
+    }
+
+    fn record(
+        &self,
+        decompressor: &mut zstd::bulk::Decompressor,
+        index: usize,
+    ) -> Vec<u8> {
+        let compressed = self.lists.get(index);
+        if compressed.is_empty() {
+            return Vec::new();
+        }
+        let size = zstd::zstd_safe::get_frame_content_size(compressed)
+            .ok()
+            .flatten()
+            .expect("record size") as usize;
+        decompressor.decompress(compressed, size).expect("valid record")
+    }
+
+    /// Returns a function that decompresses record `index`, reusing one decompressor.
+    pub fn reader(&self) -> impl FnMut(usize) -> Vec<u8> + '_ {
+        let mut decompressor = self.decompressor();
+        move |index| self.record(&mut decompressor, index)
     }
 
     fn read_all<T: Send>(&self, decode: impl Fn(&[u8]) -> T + Sync) -> Vec<T> {
@@ -216,23 +251,8 @@ impl Records<'_> {
         indices
             .par_iter()
             .map_init(
-                || {
-                    zstd::bulk::Decompressor::with_dictionary(self.dictionary)
-                        .expect("zstd")
-                },
-                |decompressor, &index| {
-                    let compressed = self.lists.get(index);
-                    if compressed.is_empty() {
-                        return decode(&[]);
-                    }
-                    let size = zstd::zstd_safe::get_frame_content_size(compressed)
-                        .ok()
-                        .flatten()
-                        .expect("record size") as usize;
-                    let record =
-                        decompressor.decompress(compressed, size).expect("valid record");
-                    decode(&record)
-                },
+                || self.decompressor(),
+                |decompressor, &index| decode(&self.record(decompressor, index)),
             )
             .collect()
     }
@@ -254,15 +274,15 @@ fn read_tags(mut cursor: Cursor) -> Vec<(Tag, u32)> {
     tags
 }
 
-struct Card {
-    title: String,
-    subtitle: String,
-    alternate: String,
-    credits: Vec<u32>,
-    tags: Vec<u8>,
+pub struct Card {
+    pub title: String,
+    pub subtitle: String,
+    pub alternate: String,
+    pub credits: Vec<u32>,
+    pub tags: Vec<u8>,
 }
 
-fn read_card(cards: &[u8], offset: u32) -> Card {
+pub fn read_card(cards: &[u8], offset: u32) -> Card {
     let mut cursor = Cursor(&cards[offset as usize..]);
     for _ in 0..2 {
         cursor.numbers();

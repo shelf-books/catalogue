@@ -1,5 +1,4 @@
 use bytemuck::Pod;
-use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,8 +26,76 @@ pub struct Index {
     pub part_sha256: Vec<String>,
 }
 
+struct Mapping {
+    start: *mut u8,
+    length: usize,
+}
+
+unsafe impl Send for Mapping {}
+unsafe impl Sync for Mapping {}
+
+impl Mapping {
+    fn new(paths: &[PathBuf]) -> io::Result<Mapping> {
+        let files = paths.iter().map(File::open).collect::<io::Result<Vec<_>>>()?;
+        let sizes = files
+            .iter()
+            .map(|file| Ok(file.metadata()?.len() as usize))
+            .collect::<io::Result<Vec<_>>>()?;
+        let length = sizes.iter().sum::<usize>();
+        let reserved = unsafe {
+            let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+            let null = std::ptr::null_mut();
+            libc::mmap(null, length.max(1), libc::PROT_NONE, flags, -1, 0)
+        };
+        if reserved == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        let mapping = Mapping { start: reserved.cast(), length };
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+        let mut offset: usize = 0;
+        for (file, size) in files.iter().zip(sizes) {
+            if !offset.is_multiple_of(page) {
+                return Err(io::Error::other("a part is not a whole number of pages"));
+            }
+            mapping.place(file, offset, size)?;
+            offset += size;
+        }
+        Ok(mapping)
+    }
+
+    fn place(&self, file: &File, offset: usize, size: usize) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        if size == 0 {
+            return Ok(());
+        }
+        let placed = unsafe {
+            let at = self.start.add(offset).cast();
+            let flags = libc::MAP_PRIVATE | libc::MAP_FIXED;
+            libc::mmap(at, size, libc::PROT_READ, flags, file.as_raw_fd(), 0)
+        };
+        match placed == libc::MAP_FAILED {
+            true => Err(io::Error::last_os_error()),
+            false => Ok(()),
+        }
+    }
+}
+
+impl std::ops::Deref for Mapping {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.start, self.length) }
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.start.cast(), self.length.max(1)) };
+    }
+}
+
 pub struct Database {
-    bytes: Mmap,
+    bytes: Mapping,
     sections: FxHashMap<String, Range<usize>>,
 }
 
@@ -49,8 +116,25 @@ impl Database {
     }
 
     pub fn map(path: &Path) -> io::Result<Database> {
-        let file = File::open(path)?;
-        let bytes = unsafe { Mmap::map(&file)? };
+        Database::map_parts(&[path.to_path_buf()])
+    }
+
+    /// Maps the parts of a published release in `directory`, as listed in `books.json`,
+    /// one behind the other without joining them on disk.
+    pub fn map_release(directory: &Path) -> io::Result<(Index, Database)> {
+        let index: Index = serde_json::from_slice(&fs::read(directory.join(INDEX))?)?;
+        let paths: Vec<PathBuf> =
+            index.parts.iter().map(|part| directory.join(part)).collect();
+        let database = Database::map_parts(&paths)?;
+        if database.bytes.len() != index.size {
+            return Err(io::Error::other("the parts do not have the listed size"));
+        }
+        Ok((index, database))
+    }
+
+    pub fn map_parts(paths: &[PathBuf]) -> io::Result<Database> {
+        let bytes = Mapping::new(paths)?;
+        let path = paths.first().cloned().unwrap_or_default();
         let broken = || io::Error::other(format!("{}: not a books.bin", path.display()));
         let sections = read_sections(&bytes).ok_or_else(broken)?;
         Ok(Database { bytes, sections })
@@ -278,6 +362,9 @@ mod tests {
         assert_eq!(database.column::<u32>("numbers"), numbers.as_slice());
         assert_eq!(database.bytes("text"), b"abc");
         assert!(!database.has("missing"));
+        let (_, mapped) = Database::map_release(&directory).expect("map parts");
+        assert_eq!(mapped.column::<u32>("numbers"), numbers.as_slice());
+        assert_eq!(mapped.bytes("text"), b"abc");
         fs::remove_dir_all(directory).expect("clean up");
     }
 }
