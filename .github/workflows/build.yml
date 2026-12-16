@@ -45,6 +45,8 @@ jobs:
           sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
           chmod +x target/release/catalogue
       - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
+        env:
+          PRIVATE_SOURCES: ${{ secrets.PRIVATE_SOURCES }}
       - uses: actions/upload-artifact@v4
         with:
           name: extract-${{ matrix.source }}

@@ -55,6 +55,10 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 
 ### Files in dl.shlf.bid/sources
 
+Sources that may not be redistributed (`lnb_lt.jsonl.gz`, CC BY-NC, and `swissbook.xml.gz`, no
+stated licence) are served from an unlisted path instead, which the repository secret
+`PRIVATE_SOURCES` names; `extract.sh` reads it from the environment.
+
 | Files | Source |
 | --- | --- |
 | `20220215_001.bib.xml.gz` … `_067` | Harvard |
@@ -64,7 +68,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `cinii.jsonl.zst.part00` | CiNii |
 | `bne-monomodernas.mrc.zst.part00`, `bne-persona.mrc.zst.part00`, `bne-recelectronicos.mrc.zst.part00` | BNE |
 | `Fennica-bib-<date>.zip` | Fennica |
-| `norbok.xml.gz`, `swissbook.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `lnb_lt.jsonl.gz`, `ncl.jsonl` | Norway, Swiss Book, Hungary, NDL, Lithuania, Taiwan |
+| `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |

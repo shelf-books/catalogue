@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads one source and writes its records to <output>/<source>.records.gz.
-# Static sources come from https://dl.shlf.bid/sources/.
+# Static sources come from https://dl.shlf.bid/sources/; those that may not be redistributed
+# from a private path named by $PRIVATE_SOURCES.
 set -euo pipefail
 
 source=$1
@@ -11,6 +12,7 @@ output=$(realpath "$3")
 cd "$2"
 
 SOURCES=https://dl.shlf.bid/sources
+PRIVATE=https://dl.shlf.bid/${PRIVATE_SOURCES:-}
 
 fetch() {
   curl --fail --location --retry 5 --retry-delay 30 --retry-all-errors --silent \
@@ -105,10 +107,10 @@ case $source in
     cat onb.xml.gz.part* > onb.xml.gz && rm onb.xml.gz.part*
     extract "$PWD/onb.xml.gz" onb ;;
   swiss)
-    static swissbook.xml.gz
+    SOURCES=$PRIVATE static swissbook.xml.gz
     extract "$PWD/swissbook.xml.gz" swiss_de swiss_fr swiss_it ;;
   lnb_lt)
-    static lnb_lt.jsonl.gz
+    SOURCES=$PRIVATE static lnb_lt.jsonl.gz
     extract "$PWD/lnb_lt.jsonl.gz" lnb_lt lnb_lt_ru ;;
   harvard)
     static '*.bib.xml.gz'
