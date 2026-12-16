@@ -99,7 +99,7 @@ jobs:
       - name: Build
         run: |
           release=$(date -u +%F)
-          if gh release view "books-$release" > /dev/null 2>&1; then
+          if gh release view "catalogue-$release" > /dev/null 2>&1; then
             release=$release-$GITHUB_RUN_NUMBER
           fi
           libraries=()
@@ -125,15 +125,8 @@ jobs:
 
       - name: Publish
         run: |
-          gh release create "books-$RELEASE" --title "Books $RELEASE" \
-            --notes "books.bin in parts of 256 MiB, listed by books.json." \
-            output/books.bin.*
-          gh release upload "books-$RELEASE" output/books.json
-
-      - name: App catalogues
-        run: |
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/catalogue-$RELEASE"
-          target/release/catalogue app output app "$url"
+          target/release/catalogue app output app "https://dl.shlf.bid/catalogue-$RELEASE"
           gh release create "catalogue-$RELEASE" --title "Catalogue $RELEASE" \
-            --notes "App catalogues: per language a core, genre packs and ranks." \
-            app/*.bin app/manifest.json
+            --notes "books.bin in parts of 256 MiB (books.json), app catalogues (manifest.json)." \
+            output/books.bin.* app/*.bin
+          gh release upload "catalogue-$RELEASE" output/books.json app/manifest.json

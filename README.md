@@ -102,7 +102,7 @@ prints what it holds.
 | Workflow | Runs | Does |
 | --- | --- | --- |
 | `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` |
-| `build` | by hand | one job per source runs `scripts/extract.sh`; one job downloads the Open Library dumps, Wikidata, Gutenberg, the translations and all extracts, builds and checks books.bin and publishes it as the release `books-<date>`, then writes the app catalogues and publishes them as `catalogue-<date>` |
+| `build` | by hand | one job per source runs `scripts/extract.sh`; one job downloads the Open Library dumps, Wikidata, Gutenberg, the translations and all extracts, builds and checks books.bin, writes the app catalogues and publishes both as the release `catalogue-<date>`: `books.bin` in parts of 256 MiB with `books.json`, the app catalogues with `manifest.json`. tn1 mirrors it to `dl.shlf.bid/catalogue-<date>/` |
 
 A source whose extract job fails is left out of that build; the others go on.
 
