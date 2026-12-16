@@ -28,8 +28,8 @@ scripts/extract.sh <source> <work dir> <output dir>
 
 Downloads one source and writes its normalized records to `<output dir>/<source>.records.gz`
 (some sources write a second file, such as `bne-electronic.records.gz`). Static sources come
-from `$SOURCES_URL`, else from this repository's release `sources`; live sources come from
-their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
+from <https://dl.shlf.bid/sources/>, where files over 256 MiB are stored as `<file>.000`,
+`<file>.001`, … and joined after download; live sources come from their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
 
 The script runs these commands, which can also be used directly:
 
@@ -106,9 +106,7 @@ prints what it holds.
 
 A source whose extract job fails is left out of that build; the others go on.
 
-The repository variable `SOURCES_URL` names the server with the static sources and the
-translations (`dl.shlf.bid`). Without it they come from the releases `sources` and
-`translations` of this repository.
+Static sources and translations come from <https://dl.shlf.bid/>, which lists its folders.
 
 ## Repository
 

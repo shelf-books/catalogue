@@ -10,7 +10,6 @@ concurrency: build
 
 env:
   GH_TOKEN: ${{ github.token }}
-  SOURCES_URL: ${{ vars.SOURCES_URL }}
 
 jobs:
   binary:
@@ -88,18 +87,13 @@ jobs:
       - name: Wikidata, Gutenberg and translations
         run: |
           mkdir -p work/static work/translations work/wikidata
-          if [ -n "$SOURCES_URL" ]; then
-            for name in wikidata.tar.gz gutenberg.rdf.gz; do
-              curl --fail --location --retry 5 --silent --show-error \
-                --output "work/static/$name" "$SOURCES_URL/$name"
-            done
-            wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
-              --directory-prefix work/translations "$SOURCES_URL/translations/"
-          else
-            gh release download sources --dir work/static \
-              --pattern wikidata.tar.gz --pattern gutenberg.rdf.gz
-            gh release download translations --dir work/translations --pattern '*.bin'
-          fi
+          for name in wikidata.tar.gz gutenberg.rdf.gz; do
+            curl --fail --location --retry 5 --retry-all-errors --continue-at - \
+              --silent --show-error --output "work/static/$name" \
+              "https://dl.shlf.bid/sources/$name"
+          done
+          wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
+            --directory-prefix work/translations https://dl.shlf.bid/translations/
           tar --extract --gzip --file work/static/wikidata.tar.gz --directory work/wikidata
 
       - name: Build

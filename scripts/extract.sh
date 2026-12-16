@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads one source and writes its records to <output>/<source>.records.gz.
-# Static sources come from the release `sources` until dl.shlf.bid serves them.
+# Static sources come from https://dl.shlf.bid/sources/.
 set -euo pipefail
 
 source=$1
@@ -10,6 +10,8 @@ mkdir -p "$2" "$3"
 output=$(realpath "$3")
 cd "$2"
 
+SOURCES=https://dl.shlf.bid/sources
+
 fetch() {
   curl --fail --location --retry 5 --retry-delay 30 --retry-all-errors --silent \
     --show-error --continue-at - \
@@ -17,15 +19,19 @@ fetch() {
 }
 
 static() {
-  if [ -n "${SOURCES_URL:-}" ]; then
-    for pattern in "$@"; do
-      fetch --remote-name "$SOURCES_URL/$pattern"
+  fetch --output SHA256SUMS "$SOURCES/SHA256SUMS"
+  for pattern in "$@"; do
+    for name in $(awk '{print $2}' SHA256SUMS); do
+      [[ ${name%.[0-9][0-9][0-9]} == $pattern ]] || continue
+      fetch --output "$name" "$SOURCES/$name"
     done
-    return
-  fi
-  local patterns=()
-  for pattern in "$@"; do patterns+=(--pattern "$pattern"); done
-  gh release download sources --repo "$GITHUB_REPOSITORY" "${patterns[@]}"
+  done
+  sha256sum --check --ignore-missing --quiet SHA256SUMS
+  for first in *.000; do
+    [ -f "$first" ] || continue
+    cat "${first%.000}".[0-9][0-9][0-9] > "${first%.000}"
+    rm "${first%.000}".[0-9][0-9][0-9]
+  done
 }
 
 # Every link on a page whose file name matches a pattern, once, in page order.

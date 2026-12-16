@@ -16,7 +16,8 @@ build job:           Open Library dumps + extracts + Wikidata + Gutenberg
 
 Sources with a fetchable origin are downloaded from it. Static sources, the ones that cannot
 be fetched again (harvests, crawls, old dumps, origins that block automated downloads), are
-served from `dl.shlf.bid`, for now from the release `sources`.
+served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there as
+`<file>.000`, `<file>.001`, …, listed in `SHA256SUMS`; `extract.sh` joins them.
 
 | Source | Extract | Licence | Origin |
 | --- | --- | --- | --- |
@@ -52,12 +53,12 @@ served from `dl.shlf.bid`, for now from the release `sources`.
 | LIBIS Lithuania (LNB) | `lnb_lt` | CC BY-NC 4.0 | static |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
-### Files on dl.shlf.bid
+### Files in dl.shlf.bid/sources
 
 | Files | Source |
 | --- | --- |
 | `20220215_001.bib.xml.gz` … `_067` | Harvard |
-| `onb.xml.gz` (in the release split into `onb.xml.gz.part00`, `.part01`) | ÖNB |
+| `onb.xml.gz.part00`, `.part01` | ÖNB |
 | `BNBLODBooks_201805_nt.zip` | BNB |
 | `BooksAll.2016.part01.utf8.gz` … `part43` | Library of Congress |
 | `cinii.jsonl.zst.part00` | CiNii |
@@ -68,7 +69,9 @@ served from `dl.shlf.bid`, for now from the release `sources`.
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
 | `SHA256SUMS` | checksums of all of them |
-| `translations/*.bin` | machine translations |
+
+Machine translations are in <https://dl.shlf.bid/translations/>.
+
 
 ### Extracts
 
