@@ -79,7 +79,8 @@ jobs:
           mkdir -p work/openlibrary
           for name in editions works authors covers_metadata ratings reading-log \
             redirects; do
-            curl --fail --location --retry 5 --silent --show-error \
+            curl --fail --location --retry 5 --retry-all-errors --continue-at - \
+              --silent --show-error \
               --output "work/openlibrary/ol_dump_${name}_latest.txt.gz" \
               "https://openlibrary.org/data/ol_dump_${name}_latest.txt.gz"
           done

@@ -36,7 +36,7 @@ served from `dl.shlf.bid`, for now from the release `sources`.
 | CiNii Books Japan (NACSIS-CAT, NII) | `cinii` | CC BY 4.0 | static (crawl) |
 | NDL Japan | `ndl` | NDL Public Data License 1.0 | static |
 | LNB Latvia | `lnb` | CC0 | static |
-| BNP Portugal | `bn_pt` | CC0 | opendata.bnportugal.gov.pt |
+| BNP Portugal | `bn_pt` | CC0 | static (blocks GitHub's servers) |
 | Library of Congress | `loc` | public domain | static (2016) |
 | NCL Taiwan | `ncl` | Open Government Data License 1.0 | static (crawl) |
 | KB Netherlands | `nbt` | ODC-By 1.0 | data.bibliotheken.nl |
@@ -65,6 +65,7 @@ served from `dl.shlf.bid`, for now from the release `sources`.
 | `Fennica-bib-<date>.zip` | Fennica |
 | `norbok.xml.gz`, `swissbook.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `lnb_lt.jsonl.gz`, `ncl.jsonl` | Norway, Swiss Book, Hungary, NDL, Lithuania, Taiwan |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
+| `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
 | `SHA256SUMS` | checksums of all of them |
 | `translations/*.bin` | machine translations |

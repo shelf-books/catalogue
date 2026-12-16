@@ -11,7 +11,8 @@ output=$(realpath "$3")
 cd "$2"
 
 fetch() {
-  curl --fail --location --retry 5 --retry-delay 30 --silent --show-error \
+  curl --fail --location --retry 5 --retry-delay 30 --retry-all-errors --silent \
+    --show-error --continue-at - \
     --user-agent "shelf-books catalogue" "$@"
 }
 
@@ -127,7 +128,7 @@ case $source in
       "bnp=$PWD/bibs-e_book.marc"
     extract "$PWD/bibs-ksiazka.marc" bnp ;;
   bn_pt)
-    fetch --remote-name https://opendata.bnportugal.gov.pt/docs/catalogo.marcxchange.zip
+    static catalogo.marcxchange.zip
     extract "$PWD/catalogo.marcxchange.zip" bn_pt ;;
   nbt)
     fetch --output nbt.trig.gz 'https://data.bibliotheken.nl/KB/Production/download.trig.gz?graph=http%3A%2F%2Fdata.bibliotheken.nl%2Fnbt'
