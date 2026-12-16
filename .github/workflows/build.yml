@@ -94,7 +94,8 @@ jobs:
               --silent --show-error --output "work/static/$name" \
               "https://dl.shlf.bid/sources/$name"
           done
-          wget --quiet --recursive --no-parent --no-directories --accept '*.bin' \
+          wget --quiet --execute robots=off --recursive --no-parent --no-directories \
+            --accept '*.bin' \
             --directory-prefix work/translations https://dl.shlf.bid/translations/
           tar --extract --gzip --file work/static/wikidata.tar.gz --directory work/wikidata
 
