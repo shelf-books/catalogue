@@ -80,6 +80,12 @@ impl Mapping {
     }
 }
 
+impl Mapping {
+    fn release(&self) {
+        unsafe { libc::madvise(self.start.cast(), self.length, libc::MADV_DONTNEED) };
+    }
+}
+
 impl std::ops::Deref for Mapping {
     type Target = [u8];
 
@@ -138,6 +144,12 @@ impl Database {
         let broken = || io::Error::other(format!("{}: not a books.bin", path.display()));
         let sections = read_sections(&bytes).ok_or_else(broken)?;
         Ok(Database { bytes, sections })
+    }
+
+    /// Drops the pages read so far from the resident memory of this process; they are
+    /// read again from the page cache or the disk when needed.
+    pub fn release_memory(&self) {
+        self.bytes.release();
     }
 
     pub fn has(&self, name: &str) -> bool {
