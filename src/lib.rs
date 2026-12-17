@@ -43,9 +43,9 @@ pub fn language_index(code: &str) -> usize {
         .unwrap_or_else(|| panic!("unknown language {code}"))
 }
 
-fn peak_memory() -> String {
+fn memory(field: &str) -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+    let line = status.lines().find_map(|line| line.strip_prefix(field));
     let kilobytes: u64 = line
         .and_then(|line| line.split_whitespace().next()?.parse().ok())
         .unwrap_or_default();
@@ -55,6 +55,8 @@ fn peak_memory() -> String {
 pub fn timed<T>(label: &str, task: impl FnOnce() -> T) -> T {
     let start = std::time::Instant::now();
     let result = task();
-    eprintln!("{label}: {:.1} s, peak {}", start.elapsed().as_secs_f64(), peak_memory());
+    let seconds = start.elapsed().as_secs_f64();
+    let (now, peak) = (memory("VmRSS:"), memory("VmHWM:"));
+    eprintln!("{label}: {seconds:.1} s, memory {now}, peak {peak}");
     result
 }

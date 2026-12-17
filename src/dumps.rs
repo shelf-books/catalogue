@@ -1622,17 +1622,16 @@ impl Collected {
     }
 }
 
-/// One pass over the editions dump: the facts of every work, and for each group of
-/// languages the titles and ISBNs of its editions.
+/// One pass over the editions dump: the facts of every work, and the titles and ISBNs of
+/// the editions in the languages of `built`.
 pub fn editions(
     source: &str,
-    groups: &[Built],
+    built: &Built,
     signals: &HashMap<u32, Signal>,
     redirects: &Redirects,
-) -> (WorkFacts, Shapes, Vec<(Titles, Isbns)>) {
+) -> (WorkFacts, Shapes, (Titles, Isbns)) {
     let mut facts = WorkFacts::default();
-    let collected = |built: &Built| Collected { built: *built, ..Collected::default() };
-    let mut collected: Vec<Collected> = groups.iter().map(collected).collect();
+    let mut collected = Collected { built: *built, ..Collected::default() };
     let shapes = Shapes::load(source);
     let readers = edition_readers(source);
     scan(
@@ -1644,20 +1643,13 @@ pub fn editions(
         },
         |edition| {
             facts.absorb(edition.work, &edition.facts);
-            collected.iter_mut().for_each(|group| group.absorb(&edition));
+            collected.absorb(&edition);
         },
     );
     facts.known = HashMap::new();
-    let collected: Vec<(Titles, Isbns)> =
-        collected.into_iter().map(Collected::finish).collect();
-    for (titles, _) in &collected {
-        eprintln!(
-            "editions: {} titles, {} bytes",
-            titles.records.len(),
-            titles.text.len()
-        );
-    }
-    (facts, shapes, collected)
+    let (titles, isbns) = collected.finish();
+    eprintln!("editions: {} titles, {} bytes", titles.records.len(), titles.text.len());
+    (facts, shapes, (titles, isbns))
 }
 
 pub struct Book {

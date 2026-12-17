@@ -14,6 +14,7 @@ env:
 jobs:
   binary:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - run: cargo build --release
@@ -53,13 +54,46 @@ jobs:
           path: extracts/*.records.gz
           compression-level: 0
 
+  openlibrary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/openlibrary.sh openlibrary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openlibrary
+          path: openlibrary/*.txt.gz
+          compression-level: 0
+          retention-days: 3
+
+  wikidata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/wikidata.sh wikidata
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wikidata
+          path: wikidata/*.tsv
+
   build:
-    needs: extract
+    needs: [extract, openlibrary, wikidata]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
       - uses: actions/download-artifact@v4
         with:
           name: catalogue
@@ -69,23 +103,15 @@ jobs:
           pattern: extract-*
           path: work/extracts
           merge-multiple: true
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /opt/hostedtoolcache/CodeQL
-          chmod +x target/release/catalogue
-
-      - name: Open Library
-        run: |
-          mkdir -p work/openlibrary
-          for name in editions works authors covers_metadata ratings reading-log \
-            redirects; do
-            curl --fail --location --retry 5 --retry-all-errors --continue-at - \
-              --silent --show-error \
-              --output "work/openlibrary/ol_dump_${name}_latest.txt.gz" \
-              "https://openlibrary.org/data/ol_dump_${name}_latest.txt.gz"
-          done
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: openlibrary
+          path: work/openlibrary
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: wikidata
+          path: work/wikidata
       - name: Wikidata, Gutenberg and translations
         run: |
           mkdir -p work/static work/translations work/wikidata
@@ -97,9 +123,13 @@ jobs:
           wget --quiet --execute robots=off --recursive --no-parent --no-directories \
             --accept '*.bin' \
             --directory-prefix work/translations https://dl.shlf.bid/translations/
-          tar --extract --gzip --file work/static/wikidata.tar.gz --directory work/wikidata
+          if [ ! -s work/wikidata/label.tsv ]; then
+            tar --extract --gzip --file work/static/wikidata.tar.gz \
+              --directory work/wikidata --strip-components 1
+          fi
 
       - name: Build
+        timeout-minutes: 240
         run: |
           release=$(date -u +%F)
           if gh release view "catalogue-$release" > /dev/null 2>&1; then
@@ -118,9 +148,8 @@ jobs:
             esac
             for library in $names; do libraries+=(--library "$library=$PWD/$file"); done
           done
-          wikidata=$(find work/wikidata -name label.tsv -printf '%h')
           target/release/catalogue sources --open-library work/openlibrary \
-            --wikidata "$wikidata" --gutenberg work/static/gutenberg.rdf.gz \
+            --wikidata work/wikidata --gutenberg work/static/gutenberg.rdf.gz \
             --translations work/translations "${libraries[@]}" \
             --release "$release" --output output --work work/build
           target/release/catalogue check output

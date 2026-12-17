@@ -116,7 +116,7 @@ prints what it holds.
 | Workflow | Runs | Does |
 | --- | --- | --- |
 | `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` |
-| `build` | by hand | one job per source runs `scripts/extract.sh`; one job downloads the Open Library dumps, Wikidata, Gutenberg, the translations and all extracts, builds and checks books.bin, writes the app catalogues and publishes both as the release `catalogue-<date>`: `books.bin` in parts of 256 MiB with `books.json`, the app catalogues with `manifest.json`. tn1 mirrors it to `dl.shlf.bid/catalogue-<date>/` |
+| `build` | by hand | one job per source runs `scripts/extract.sh`; alongside, `scripts/openlibrary.sh` downloads the Open Library dumps in parallel ranges and `scripts/wikidata.sh` queries Wikidata on QLever (the static `wikidata.tar.gz` if that fails); one job takes those, Gutenberg, the translations and all extracts, builds and checks books.bin, writes the app catalogues and publishes both as the release `catalogue-<date>`: `books.bin` in parts of 256 MiB with `books.json`, the app catalogues with `manifest.json`. tn1 mirrors it to `dl.shlf.bid/catalogue-<date>/` |
 
 A source whose extract job fails is left out of that build; the others go on.
 
@@ -138,6 +138,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/enrichment.rs` | Wikidata and Gutenberg |
 | `tags.json` | the tag taxonomy and its labels in every language |
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/lnb.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
+| `scripts/openlibrary.sh`, `scripts/wikidata.sh`, `scripts/wikidata/` | Open Library dumps and Wikidata TSVs for the build |
 | `docs/` | pipeline and file format |
 
 ## License

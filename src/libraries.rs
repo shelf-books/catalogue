@@ -2096,6 +2096,7 @@ fn read_records(file: &str, sources: &[Source]) -> Vec<Record> {
         }
     });
     eprintln!("{file}: {} records", records.len());
+    records.shrink_to_fit();
     records
 }
 
@@ -2353,7 +2354,11 @@ impl Library {
         let loaded = parallel::run(&dumps, LOADS, |(sources, location)| {
             cached_source(sources, location, cache)
         });
-        Library::from_records(loaded.into_iter().flatten().collect())
+        let mut records = Vec::with_capacity(loaded.iter().map(Vec::len).sum());
+        for part in loaded {
+            records.extend(part);
+        }
+        Library::from_records(records)
     }
 
     fn from_records(mut records: Vec<Record>) -> Library {

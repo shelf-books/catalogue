@@ -1,7 +1,7 @@
 use crate::books::{self, Language};
 use crate::catalog::{self, DESCRIPTION_MIN_SCORE, Entry};
 use crate::dumps::{
-    self, Authors, Book, Context, Isbns, Shapes, Signal, Titles, WorkFacts,
+    self, Authors, Book, Context, Isbns, Redirects, Shapes, Signal, Titles, WorkFacts,
 };
 use crate::enrichment::{self, Enrichment, GutenbergBook};
 use crate::libraries::{self, Details, Library, Source, is_open_library};
@@ -48,6 +48,7 @@ pub struct Options {
 }
 
 struct Base {
+    redirects: Redirects,
     signals: HashMap<u32, Signal>,
     facts: WorkFacts,
     shapes: Shapes,
@@ -630,8 +631,10 @@ fn scan_group(
     };
     let replay = options.work.join(REPLAY);
     let works = timed("scan works", || dumps::works(&options.source, &replay, &context));
-    let (mut books, claimants): (Vec<Book>, Vec<Book>) =
-        works.books.into_iter().partition(|book| book.eligible.contains(&true));
+    let mut books = works.books;
+    let unlisted = |book: &mut Book| !book.eligible.contains(&true);
+    let claimants: Vec<Book> = books.extract_if(.., unlisted).collect();
+    books.shrink_to_fit();
     eprintln!("dumps of {}, {} books", works.month, books.len());
     base.enrichment.wikidata.correct_years(&mut books);
     base.enrichment.wikidata.add_subject_themes(&mut books);
@@ -676,35 +679,43 @@ fn scan_group(
     Group { titles, isbns, books, details, renamed, people }
 }
 
-fn scan_base(options: &Options, groups: &[Built]) -> (Base, Vec<(Titles, Isbns)>) {
+fn scan_base(options: &Options, built: &Built) -> (Base, (Titles, Isbns)) {
     let source = options.source.as_str();
     let (wikidata, gutenberg) =
         (options.wikidata.as_deref(), options.gutenberg.as_deref());
     let redirects = dumps::redirects(source);
-    let redirects = &redirects;
-    let signals = dumps::signals(source, redirects);
-    let (base, editions) = thread::scope(|scope| {
-        let authors = scope.spawn(|| dumps::authors(source, redirects));
-        let editions =
-            scope.spawn(|| dumps::editions(source, groups, &signals, redirects));
-        let (wikidata, gutenberg) = Enrichment::load(wikidata, gutenberg);
-        let (facts, shapes, editions) = editions.join().expect("editions");
-        let base = Base {
-            signals: HashMap::new(),
-            facts,
-            shapes,
-            authors: authors.join().expect("authors"),
-            gutenberg,
-            enrichment: Enrichment { wikidata, ..Enrichment::default() },
-        };
-        (base, editions)
-    });
-    (Base { signals, ..base }, editions)
+    let signals = dumps::signals(source, &redirects);
+    let (authors, (facts, shapes, editions), (wikidata, gutenberg)) =
+        thread::scope(|scope| {
+            let authors = scope.spawn(|| dumps::authors(source, &redirects));
+            let editions =
+                scope.spawn(|| dumps::editions(source, built, &signals, &redirects));
+            let enrichment = Enrichment::load(wikidata, gutenberg);
+            let authors = authors.join().expect("authors");
+            (authors, editions.join().expect("editions"), enrichment)
+        });
+    let base = Base {
+        redirects,
+        signals,
+        facts,
+        shapes,
+        authors,
+        gutenberg,
+        enrichment: Enrichment { wikidata, ..Enrichment::default() },
+    };
+    (base, editions)
 }
 
-/// The books of every language in `options`, linked across languages. The editions dump
-/// is scanned once for all languages, the works dump once per group of `GROUPS`, each
-/// with only its own titles, libraries and books in memory.
+fn scan_editions(options: &Options, base: &Base, built: &Built) -> (Titles, Isbns) {
+    let (signals, redirects) = (&base.signals, &base.redirects);
+    timed("scan editions", || {
+        dumps::editions(&options.source, built, signals, redirects).2
+    })
+}
+
+/// The books of every language in `options`, linked across languages. The editions and
+/// works dumps are scanned once per group of `GROUPS`, each with only its own titles,
+/// libraries and books in memory.
 pub fn build(options: &Options) -> Catalogue {
     std::fs::create_dir_all(&options.work).expect("create work directory");
     let groups: Vec<Vec<usize>> = GROUPS
@@ -730,12 +741,16 @@ pub fn build(options: &Options) -> Catalogue {
     let (scanned, mut library) = timed("scan dumps", || {
         thread::scope(|scope| {
             let first = scope.spawn(|| load(0));
-            (scan_base(options, &built), first.join().expect("libraries"))
+            (scan_base(options, &built[0]), first.join().expect("libraries"))
         })
     });
-    let (mut base, editions) = scanned;
+    let (mut base, mut first) = scanned;
     let mut found = Vec::new();
-    for ((index, languages), editions) in groups.iter().enumerate().zip(editions) {
+    for (index, languages) in groups.iter().enumerate() {
+        let editions = match index {
+            0 => std::mem::take(&mut first),
+            _ => scan_editions(options, &base, &built[index]),
+        };
         let label = languages.iter().map(|&language| LANGUAGES[language]);
         let label = label.collect::<Vec<_>>().join(", ");
         let group = timed(&format!("scan {label}"), || {
