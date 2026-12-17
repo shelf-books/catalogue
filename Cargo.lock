@@ -33,6 +33,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "books"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "zstd",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -62,6 +74,7 @@ dependencies = [
 name = "catalogue"
 version = "0.1.0"
 dependencies = [
+ "books",
  "bytemuck",
  "flate2",
  "libc",

@@ -1,7 +1,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use catalogue::database::{self, Database, PART_BYTES, Writer};
+use catalogue::database::{self, PART_BYTES, Writer};
 use catalogue::libraries::{self, Source};
 use catalogue::model;
 use catalogue::sources::{self, Options};
@@ -144,7 +144,7 @@ fn check(directory: &Path) {
     let work =
         std::env::temp_dir().join(format!("catalogue-check-{}", std::process::id()));
     std::fs::create_dir_all(&work).expect("create work directory");
-    let database = Database::open(directory, &work).expect("open books.bin");
+    let database = database::open(directory, &work).expect("open books.bin");
     let rows = |name: &str, size: usize| database.bytes(name).len() / size;
     println!(
         "{}: {} bytes, {} parts, {} editions, {} books, {} authors, {} terms",
@@ -188,7 +188,7 @@ fn union(arguments: &[String]) {
 fn app(books: &Path, output: &Path, url: &str) {
     let work = output.join("work");
     std::fs::create_dir_all(&work).expect("create work directory");
-    let database = timed("map books", || Database::open(books, &work))
+    let database = timed("map books", || database::open(books, &work))
         .unwrap_or_else(|error| panic!("{}: {error}", books.display()));
     let catalogue = timed("read books", || model::Catalogue::read(&database));
     drop(database);

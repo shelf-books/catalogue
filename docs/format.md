@@ -1,6 +1,7 @@
 # books.bin
 
-Format 3. Reader: `src/database.rs`. A reader refuses other formats.
+Format 3. Writer: `src/write.rs`. Reader: the `books` crate in `books/`, which the builder
+shares its row types, tokenizer and mapping with. A reader refuses other formats.
 
 ## Files
 

@@ -188,12 +188,6 @@ impl<'a> Authors<'a> {
     }
 }
 
-impl Default for AuthorRow {
-    fn default() -> AuthorRow {
-        bytemuck::Zeroable::zeroed()
-    }
-}
-
 struct Vocabulary {
     terms: Vec<String>,
     texts: Texts,
@@ -758,5 +752,76 @@ mod tests {
         assert_eq!(life(1900, 1978), (1900, 1978));
         assert_eq!(life(0, 1978), (0, 1978));
         assert_eq!(life(1950, 0), (1950, 0));
+    }
+    #[test]
+    fn the_books_reader_reads_what_was_written() {
+        use crate::database::Writer;
+        use crate::model::{Author, Series, Tag};
+        let tag = Tag {
+            slug: "sea".into(),
+            label: "Sea".into(),
+            weight: 0.5,
+            ..Tag::default()
+        };
+        let edition = |work: u32, unified: u32, language: u8, title: &str| Edition {
+            work,
+            unified,
+            language,
+            title: title.into(),
+            credits: vec![Credit { author: 7, name: "Mara Vell".into() }],
+            tags: vec![0],
+            year: 1990,
+            readers: 100 - work,
+            popularity: 1.0 / work as f32,
+            cover_source: 1,
+            series: Some((0, work)),
+            ..Edition::default()
+        };
+        let mut catalogue = Catalogue {
+            release: "2026-01-01".into(),
+            languages: vec!["en".into(), "de".into()],
+            tags: vec![vec![tag.clone()], vec![tag]],
+            editions: vec![
+                edition(1, 1, 0, "The Quiet Harbour"),
+                edition(2, 1, 1, "Der stille Hafen"),
+                edition(3, 3, 0, "Salt Roads"),
+            ],
+            series: vec![Series {
+                name: "Harbour Tales".into(),
+                volumes: vec![(1, 1), (2, 3)],
+            }],
+            isbns: vec![(747_532_699, 0, 3)],
+            ..Catalogue::default()
+        };
+        catalogue.authors.insert(7, Author { born: 1950, ..Author::default() });
+        catalogue.ids.insert(99, 3);
+
+        let directory =
+            std::env::temp_dir().join(format!("books-{}", std::process::id()));
+        let mut writer = Writer::new(&directory.join("spill")).expect("writer");
+        sections(&mut catalogue, &mut writer);
+        writer.finish(&directory, "2026-01-01", 4096).expect("write");
+        let books = books::Books::open(&directory).expect("read");
+
+        assert_eq!(books.release, "2026-01-01");
+        assert_eq!(books.editions().len(), 3);
+        let group = books.group(1).expect("work 1");
+        assert_eq!(books.members(group).len(), 2);
+        let german = books.member(group, books.language("de").unwrap()).unwrap();
+        assert_eq!(books.card(books.edition(german)).title, "Der stille Hafen");
+        assert_eq!(books.group(99), books.group(3));
+        let found = books.isbn(747_532_699).map(|number| books.edition(number).work);
+        assert_eq!(found, Some(3));
+        let author = books.author_of_number(7).expect("author 7");
+        assert_eq!(books.author(author).born, 1950);
+        assert_eq!(books.author_name(author, None), "Mara Vell");
+        assert_eq!(books.author_works(author).len(), 2);
+        let series = books.edition(german).series().expect("series");
+        assert_eq!(books.series_name(series), "Harbour Tales");
+        assert_eq!(books.languages[0].tags[0].slug, "sea");
+        let hits =
+            books::search::Query::new(&books, "quiet harbor").search(5, |_, _| true);
+        assert_eq!(books.edition(hits[0].edition).group, group);
+        std::fs::remove_dir_all(directory).expect("clean up");
     }
 }

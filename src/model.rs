@@ -1,44 +1,12 @@
 use crate::database::Database;
 use crate::text::{Cursor, put_numbers, put_pairs, put_text, put_texts};
-use bytemuck::{Pod, Zeroable};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 pub const OPEN_LIBRARY_COVER: u8 = 5;
 const EMPTY_EXTRAS: [u8; 7] = [0; 7];
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct EditionRow {
-    pub work: u32,
-    pub group: u32,
-    pub card: u32,
-    pub series: u32,
-    pub position: u32,
-    pub cover: u32,
-    pub readers: u32,
-    pub ratings: u32,
-    pub popularity: f32,
-    pub year: u16,
-    pub language: u8,
-    pub rating: u8,
-    pub editions: u8,
-    pub cover_source: u8,
-    pub is_companion: u8,
-    pub unused: u8,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct AuthorRow {
-    pub number: u32,
-    pub credit: u32,
-    pub born: u32,
-    pub died: u32,
-    pub works: u32,
-    pub unused: u32,
-    pub languages: u64,
-}
+pub use books::{Author as AuthorRow, Edition as EditionRow};
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Credit {
