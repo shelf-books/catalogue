@@ -116,7 +116,8 @@ case $source in
     static '*.bib.xml.gz'
     union harvard "$PWD"/*.bib.xml.gz ;;
   dnb)
-    fetch --remote-name https://data.dnb.de/opendata/dnb-all_lds.rdf.gz
+    [ -s dnb-all_lds.rdf.gz ] ||
+      fetch --remote-name https://data.dnb.de/opendata/dnb-all_lds.rdf.gz
     extract "$PWD/dnb-all_lds.rdf.gz" dnb ;;
   erb)
     fetch --remote-name https://data.digar.ee/erb/ERB_eestikeelne_raamat.zip
@@ -126,8 +127,10 @@ case $source in
     extract "$PWD/nkc.xml.gz" nkp ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
-    fetch --output libris-instances.ndjsonld.gz "$selection:Instance"
-    fetch --output libris-persons.ndjsonld.gz "$selection:Person"
+    [ -s libris-instances.ndjsonld.gz ] ||
+      fetch --output libris-instances.ndjsonld.gz "$selection:Instance"
+    [ -s libris-persons.ndjsonld.gz ] ||
+      fetch --output libris-persons.ndjsonld.gz "$selection:Person"
     extract "$PWD/libris-instances.ndjsonld.gz,$PWD/libris-persons.ndjsonld.gz" libris ;;
   bnp)
     fetch --remote-name https://data.bn.org.pl/db/networks/bibs-ksiazka.marc

@@ -45,6 +45,12 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
           chmod +x target/release/catalogue
+          echo "MONTH=$(date +%Y-%m)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        if: contains(fromJSON('["libris", "dnb"]'), matrix.source)
+        with:
+          path: /mnt/work/*.gz
+          key: download-${{ matrix.source }}-${{ env.MONTH }}
       - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
         env:
           PRIVATE_SOURCES: ${{ secrets.PRIVATE_SOURCES }}
