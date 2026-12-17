@@ -62,7 +62,7 @@ jobs:
 
   openlibrary:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
       - run: scripts/openlibrary.sh openlibrary
@@ -86,7 +86,9 @@ jobs:
 
   build:
     needs: [extract, openlibrary, wikidata]
-    if: ${{ !cancelled() }}
+    if: >-
+      !cancelled() && needs.openlibrary.result == 'success'
+      && needs.wikidata.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:

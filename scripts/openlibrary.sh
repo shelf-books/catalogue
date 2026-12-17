@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Downloads the Open Library dumps into <output dir>, each in parallel ranges: archive.org
-# serves one connection at well under 1 MB/s.
+# Downloads the Open Library dumps into <output dir>, all at once and each in parallel
+# ranges: archive.org serves one connection at well under 1 MB/s.
 set -euo pipefail
 
 output=$1
@@ -34,6 +34,11 @@ download() {
   echo "$1: $size bytes"
 }
 
+downloads=()
 for name in editions works authors covers_metadata ratings reading-log redirects; do
-  download "$name"
+  download "$name" &
+  downloads+=($!)
+done
+for download in "${downloads[@]}"; do
+  wait "$download"
 done
