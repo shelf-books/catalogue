@@ -36,7 +36,7 @@ impl Index {
     }
 }
 
-struct Mapping {
+pub struct Mapping {
     start: *mut u8,
     length: usize,
 }
@@ -45,7 +45,7 @@ unsafe impl Send for Mapping {}
 unsafe impl Sync for Mapping {}
 
 impl Mapping {
-    fn new(paths: &[PathBuf]) -> io::Result<Mapping> {
+    pub fn new(paths: &[PathBuf]) -> io::Result<Mapping> {
         let files = paths.iter().map(File::open).collect::<io::Result<Vec<_>>>()?;
         let sizes = files
             .iter()
@@ -89,7 +89,7 @@ impl Mapping {
         }
     }
 
-    fn release(&self) {
+    pub fn release(&self) {
         unsafe { libc::madvise(self.start.cast(), self.length, libc::MADV_DONTNEED) };
     }
 }
