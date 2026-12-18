@@ -115,6 +115,13 @@ impl<'a> Language<'a> {
         }
     }
 
+    /// The order of a pack: readers find a work by binary search.
+    fn by_work(&self, numbers: &[usize]) -> Vec<usize> {
+        let mut sorted = numbers.to_vec();
+        sorted.sort_unstable_by_key(|&number| self.editions[number].work);
+        sorted
+    }
+
     fn segment(
         &self,
         pack: &str,
@@ -122,20 +129,24 @@ impl<'a> Language<'a> {
         numbers: &[usize],
         light: bool,
     ) -> Vec<u8> {
-        let work = |&number: &usize| self.work(number, light);
-        let works: Vec<Work> = numbers.iter().map(work).collect();
+        let works: Vec<Work> = self
+            .by_work(numbers)
+            .into_iter()
+            .map(|number| self.work(number, light))
+            .collect();
         let language = language_index(self.code);
         let meta = Meta { language, pack, month: release, base: release };
         segment::segment(&meta, &works, &[], &self.authors)
     }
 
     fn ranks(&self, release: &str, aliases: &[(u32, u32)]) -> Vec<u8> {
-        let numbers: Vec<usize> = (0..self.editions.len()).collect();
+        let all: Vec<usize> = (0..self.editions.len()).collect();
+        let numbers = self.by_work(&all);
         let works: Vec<Work> =
             numbers.iter().map(|&number| self.work(number, true)).collect();
-        let rows: Vec<Popularity> = self
-            .editions
+        let rows: Vec<Popularity> = numbers
             .iter()
+            .map(|&number| self.editions[number])
             .map(|edition| Popularity {
                 id: edition.work,
                 score: edition.popularity,
@@ -382,6 +393,30 @@ mod tests {
         let manifest =
             std::fs::read_to_string(output.join("manifest.json")).expect("manifest");
         assert!(manifest.contains("en-core-2000-01-02") && manifest.contains("en-ranks"));
+        std::fs::remove_dir_all(output).expect("remove output");
+    }
+
+    #[test]
+    fn every_book_of_a_pack_is_found_however_popular_it_is() {
+        let works = [40, 7, 93, 12, 58];
+        let editions = works.iter().enumerate();
+        let editions = editions
+            .map(|(rank, &work)| edition(work, "Moon Harbour", 1.0 / (rank + 1) as f32));
+        let catalogue = Catalogue {
+            release: "2000-01-03".to_string(),
+            languages: vec!["en".to_string()],
+            editions: editions.collect(),
+            ..Catalogue::default()
+        };
+        let output =
+            std::env::temp_dir().join(format!("app-order-{}", std::process::id()));
+        build(&catalogue, &output, "https://example.org");
+
+        let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
+        for work in works {
+            assert_eq!(read.book(work).map(|book| book.work), Some(work));
+        }
+        assert!(read.score(40) > read.score(7) && read.score(12) > read.score(58));
         std::fs::remove_dir_all(output).expect("remove output");
     }
 
