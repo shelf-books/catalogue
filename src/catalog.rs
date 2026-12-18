@@ -11,7 +11,7 @@ use crate::search::{
 };
 pub use crate::search::{is_cjk, is_kana, tokenize};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
@@ -1901,30 +1901,28 @@ fn with_first_capital(title: &str, code: &str) -> String {
 }
 
 /// Numbers the volumes of a series that all have its name as their title. Where most
-/// volumes have titles of their own, one named like the series needs no number.
+/// volumes have titles of their own, one named like the series needs no number, nor do
+/// copies of one volume.
 pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     let key = |entry: &Entry| {
         (title_key(&entry.title, &[]), books[entry.book].authors.first().copied())
     };
-    let mut volumes: HashMap<_, Vec<u16>> = HashMap::new();
+    let mut volumes: HashMap<_, HashSet<u16>> = HashMap::new();
     for entry in entries.iter() {
-        volumes.entry(key(entry)).or_default().push(entry.series_position);
+        volumes.entry(key(entry)).or_default().insert(entry.series_position);
     }
     let series = |entry: &Entry| {
         (series_key(&entry.series), books[entry.book].authors.first().copied())
     };
-    let mut sizes: HashMap<_, usize> = HashMap::new();
+    let mut members: HashMap<_, HashSet<u16>> = HashMap::new();
     for entry in entries.iter().filter(|entry| entry.series_position > 0) {
-        *sizes.entry(series(entry)).or_default() += 1;
+        members.entry(series(entry)).or_default().insert(entry.series_position);
     }
     for entry in entries {
         let positions = &volumes[&key(entry)];
-        let size = sizes.get(&series(entry)).copied().unwrap_or(0);
+        let size = members.get(&series(entry)).map_or(0, HashSet::len);
         let is_usual = positions.len() * 2 > size;
-        if positions.len() > 1
-            && is_usual
-            && positions.iter().all(|&position| position > 0)
-        {
+        if positions.len() > 1 && is_usual && !positions.contains(&0) {
             entry.title = format!("{} {}", entry.title, entry.series_position);
         }
     }
@@ -3281,6 +3279,21 @@ mod tests {
         number_volumes(&mut entries, &books);
         let titles = entries.each_ref().map(|entry| entry.title.as_str());
         assert_eq!(titles, ["Harbour 1", "Harbour 2", "Harbour", "Island", "Island"]);
+    }
+
+    #[test]
+    fn copies_of_one_volume_get_no_number() {
+        let book = Book { authors: vec![7], ..Book::default() };
+        let entry = |title: &str, series_position| Entry {
+            title: title.to_string(),
+            series: "Lantern".to_string(),
+            series_position,
+            ..Entry::default()
+        };
+        let mut entries = [entry("Lantern", 1), entry("Lantern", 1), entry("Tide", 2)];
+        number_volumes(&mut entries, std::slice::from_ref(&book));
+        let titles = entries.each_ref().map(|entry| entry.title.as_str());
+        assert_eq!(titles, ["Lantern", "Lantern", "Tide"]);
     }
 
     #[test]
