@@ -1,4 +1,5 @@
 use crate::catalog::{SOURCE_LANGUAGES, detect_language};
+use crate::libraries::is_open_library;
 use crate::model::{self, Author, Catalogue, Edition, Tag};
 use crate::sidecar::Person;
 use crate::unify::{self, Node};
@@ -9,6 +10,8 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 const FORM_WEIGHT: f64 = 0.25;
+const AGREEING_VOLUMES: usize = 2;
+const PLACE_VOTES: usize = 2;
 
 /// The books one language selected from the sources, before they are linked across
 /// languages: every edition's `unified` is still its own work.
@@ -253,8 +256,92 @@ fn listed_series(
     known
 }
 
+/// Moves a volume that other languages count differently. Only series that agree on two
+/// more volumes count, and the place they give has to be free.
+fn agree_on_places(known: &mut FxHashMap<SeriesKey, Listed>) {
+    let mut places: FxHashMap<u32, Vec<SeriesKey>> = FxHashMap::default();
+    for (&key, listed) in known.iter() {
+        for &group in listed.volumes.values() {
+            places.entry(group).or_default().push(key);
+        }
+    }
+    let mut moves: Vec<(SeriesKey, u32, u32)> = Vec::new();
+    for (&key, listed) in known.iter() {
+        for (&at, group) in &listed.volumes {
+            let others = places[group].iter().filter(|other| other.0 != key.0);
+            let others = others.map(|other| &known[other].volumes);
+            if let Some(place) = voted_place(&listed.volumes, at, others) {
+                moves.push((key, at, place));
+            }
+        }
+    }
+    moves.sort_unstable();
+    for (key, at, place) in moves {
+        let volumes = &mut known.get_mut(&key).expect("listed series").volumes;
+        if volumes.contains_key(&place) {
+            continue;
+        }
+        let group = volumes.remove(&at).expect("listed volume");
+        volumes.insert(place, group);
+    }
+}
+
+fn voted_place<'a>(
+    ours: &Volumes,
+    at: u32,
+    others: impl Iterator<Item = &'a Volumes>,
+) -> Option<u32> {
+    let group = ours[&at];
+    let is_shared = |theirs: &&Volumes| {
+        let same = theirs.iter().filter(|(place, other)| ours.get(place) == Some(other));
+        same.filter(|(place, _)| **place != at).count() >= AGREEING_VOLUMES
+    };
+    let mut votes: BTreeMap<u32, usize> = BTreeMap::new();
+    for theirs in others.filter(is_shared) {
+        let place = theirs.iter().find(|(_, other)| **other == group);
+        *votes.entry(*place?.0).or_default() += 1;
+    }
+    let own = votes.get(&at).copied().unwrap_or(0);
+    let (&place, &count) =
+        votes.iter().max_by_key(|&(&place, &count)| (count, Reverse(place)))?;
+    (count >= PLACE_VOTES && count > own && !ours.contains_key(&place)).then_some(place)
+}
+
+/// Drops from a language the second copy of a book another language found to be kept
+/// twice in Open Library, where the language has both.
+fn drop_known_copies(languages: &mut [Language]) {
+    let copies = languages.iter().flat_map(|language| &language.aliases);
+    let copies =
+        copies.filter(|(from, to)| is_open_library(*from) && is_open_library(*to));
+    let copies: FxHashMap<u32, u32> = copies.copied().collect();
+    for language in languages {
+        let works: FxHashSet<u32> =
+            language.editions.iter().map(|edition| edition.work).collect();
+        let kept = |work: u32| {
+            let found = copies.get(&work).copied();
+            let is_end = |to: &u32| works.contains(to) && !copies.contains_key(to);
+            found.filter(|to| works.contains(&work) && is_end(to))
+        };
+        let is_kept: Vec<bool> = language
+            .editions
+            .iter()
+            .map(|edition| kept(edition.work).is_none())
+            .collect();
+        let mut flags = is_kept.iter();
+        language.series.retain(|_| *flags.next().expect("a series slot per edition"));
+        language.editions.retain(|edition| kept(edition.work).is_none());
+        language.nodes.retain(|node| kept(node.work).is_none());
+        for (_, work) in language.isbns.iter_mut().chain(&mut language.aliases) {
+            *work = kept(*work).unwrap_or(*work);
+        }
+        let dropped = works.iter().filter_map(|&work| Some((work, kept(work)?)));
+        language.aliases.extend(dropped);
+    }
+}
+
 /// Links the books of every language into one catalogue.
 pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
+    drop_known_copies(&mut languages);
     let nodes: Vec<Node> = languages
         .iter_mut()
         .flat_map(|language| std::mem::take(&mut language.nodes))
@@ -285,7 +372,8 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
     }
     tags::fold_rare(&mut editions);
     let groups: FxHashSet<u32> = editions.iter().map(|edition| edition.unified).collect();
-    let known = listed_series(&languages, &unified, &groups);
+    let mut known = listed_series(&languages, &unified, &groups);
+    agree_on_places(&mut known);
     let series = series(&mut editions, &keys, known);
     let codes: Vec<usize> = languages.iter().map(|language| language.language).collect();
     Catalogue {
@@ -351,6 +439,39 @@ mod tests {
         let weighed = super::tags(0, 0, &editions);
         assert_eq!(weighed[usize::from(acclaimed)].weight, 0.0);
         assert!(weighed[usize::from(tags::tag("fantasy"))].weight > 0.0);
+    }
+
+    #[test]
+    fn a_volume_most_languages_count_differently_moves() {
+        let listed = |volumes: &[(u32, u32)]| Listed {
+            name: "Lantern".to_string(),
+            volumes: volumes.iter().copied().collect(),
+        };
+        let usual = [(1, 11), (2, 12), (3, 13)];
+        let mut known = FxHashMap::default();
+        known.insert((0, 0), listed(&usual));
+        known.insert((1, 0), listed(&usual));
+        known.insert((2, 0), listed(&[(2, 12), (3, 13), (6, 11)]));
+        known.insert((3, 0), listed(&[(3, 13), (6, 11)]));
+        agree_on_places(&mut known);
+        assert!(known[&(2, 0)].volumes.iter().map(|(&at, &group)| (at, group)).eq(usual));
+        assert_eq!(known[&(3, 0)].volumes[&6], 11);
+        assert_eq!(known[&(0, 0)].volumes[&1], 11);
+    }
+
+    #[test]
+    fn a_copy_found_in_one_language_leaves_the_others() {
+        let mut german = language("de", &[(5, "Mondgarten")]);
+        german.aliases = vec![(6, 5)];
+        let french =
+            language("fr", &[(5, "Jardin de lune"), (6, "Les filles du jardin")]);
+        let polish = language("pl", &[(6, "Ogród")]);
+        let catalogue = combine(vec![german, french, polish], "test");
+
+        let works =
+            catalogue.editions.iter().map(|edition| (edition.language, edition.work));
+        assert_eq!(works.collect::<Vec<_>>(), [(0, 5), (1, 5), (2, 6)]);
+        assert!(catalogue.isbns.contains(&(106, 1, 5)));
     }
 
     #[test]
