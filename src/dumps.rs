@@ -499,6 +499,7 @@ const DESCRIBED_READERS: u32 = 3;
 /// Enough editions of a launch when none came out in the years since the stray one.
 const LAUNCH_EDITIONS_AFTER_GAP: u8 = 6;
 const STRAY_YEARS: usize = 5;
+pub const FIRST_EDITIONS: usize = 3;
 
 static LATEST_YEAR: LazyLock<u16> = LazyLock::new(|| {
     let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -1703,6 +1704,8 @@ pub struct Book {
     pub year: u16,
     /// The earliest year an edition names.
     pub first_edition: u16,
+    /// The earliest years the editions of the built languages name, oldest first.
+    pub first_editions: [u16; FIRST_EDITIONS],
     pub editions: u16,
     pub signal: Signal,
     pub scores: [f32; LANGUAGE_COUNT],
@@ -1726,6 +1729,7 @@ impl Default for Book {
             covers: Vec::new(),
             year: 0,
             first_edition: 0,
+            first_editions: [0; FIRST_EDITIONS],
             editions: 0,
             signal: Signal::default(),
             scores: [0.0; LANGUAGE_COUNT],
@@ -1884,6 +1888,8 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     let published = year_of(text(work, "first_publish_date"));
     let editions = context.titles.of(id).iter();
     let years: Vec<u16> = editions.map(|record| record.year).collect();
+    let mut dated: Vec<u16> = years.iter().copied().filter(|&year| year > 0).collect();
+    dated.sort_unstable();
     let is_possible = |year: u16| work_year(&[year], birth) > 0;
     let possible = years.iter().copied().filter(|&year| is_possible(year)).min();
     let first_year = match is_possible(facts.first_year) {
@@ -1903,6 +1909,7 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
         covers: work_covers(work, context.shapes),
         year,
         first_edition: first_year,
+        first_editions: std::array::from_fn(|at| dated.get(at).copied().unwrap_or(0)),
         editions: facts.editions,
         signal,
         scores,

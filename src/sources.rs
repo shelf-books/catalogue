@@ -311,8 +311,9 @@ fn build_language(job: &Job) -> Language {
         catalog::candidates(job.books, job.titles, job.authors, job.language)
     });
     localize(job, &mut entries);
-    let merged =
+    let mut merged =
         catalog::merge_duplicates(&mut entries, job.books, job.isbns, job.language);
+    merged.extend(catalog::merge_spellings(&mut entries, job.books));
     eprintln!("{code}: {} candidates, {} duplicates merged", entries.len(), merged.len());
     catalog::number_volumes(&mut entries, job.books);
     let aliases = libraries::with_merges(job.aliases, &merged);

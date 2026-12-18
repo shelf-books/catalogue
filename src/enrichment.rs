@@ -12,6 +12,7 @@ const GUTENBERG_SEPARATOR: &[u8] = b"</rdf:RDF>";
 const SUMMARY_NOTE: &str = "(This is an automatically generated summary.)";
 const AUTHORITIES: [&str; 3] = ["gnd", "viaf", "isni"];
 const LABEL_LANGUAGES: [(&str, &str); 1] = [("nb", "no")];
+const STRAY_SHARE: usize = 5;
 
 #[derive(Clone, Default)]
 pub struct WikidataWork {
@@ -143,6 +144,13 @@ fn written_years(path: &Path) -> HashMap<(u32, String), u16> {
     }
     let years = found.into_iter().filter(|(_, (_, year))| *year > 0);
     years.map(|(key, (_, year))| (key, year)).collect()
+}
+
+/// Whether the editions older than `year` are a stray few, often misdated reprints.
+fn has_strays_only(book: &Book, year: u16) -> bool {
+    let older = book.first_editions.iter().filter(|&&known| known > 0 && known < year);
+    let older = older.count().max(1);
+    older < dumps::FIRST_EDITIONS && older * STRAY_SHARE <= usize::from(book.editions)
 }
 
 fn is_titled(linked: &WikidataWork, title: &str) -> bool {
@@ -289,7 +297,7 @@ impl Wikidata {
         for book in books {
             let year = self.works.get(&book.work).map_or(0, |linked| linked.year);
             let is_first = book.first_edition == 0 || year <= book.first_edition;
-            if year > 0 && is_first {
+            if year > 0 && (is_first || has_strays_only(book, year)) {
                 book.year = year;
             }
         }
@@ -556,6 +564,24 @@ mod tests {
             [book(1, 1951), book(1, 0), book(1, 1946), book(2, 1951), book(3, 1951)];
         wikidata.correct_years(&mut books);
         assert_eq!(books.map(|book| book.year), [1951, 1951, 1945, 1945, 1945]);
+    }
+
+    #[test]
+    fn wikidata_years_replace_a_few_stray_older_editions() {
+        let works =
+            HashMap::from([(1, WikidataWork { year: 2003, ..WikidataWork::default() })]);
+        let wikidata = Wikidata { works, ..Wikidata::default() };
+        let book = |first_editions: [u16; 3]| Book {
+            work: 1,
+            year: 1994,
+            first_edition: 1994,
+            first_editions,
+            editions: 20,
+            ..Book::default()
+        };
+        let mut books = [book([1998, 2003, 2003]), book([1990, 1992, 1995])];
+        wikidata.correct_years(&mut books);
+        assert_eq!(books.map(|book| book.year), [2003, 1994]);
     }
 
     #[test]

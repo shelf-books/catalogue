@@ -6,7 +6,8 @@ use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
 use crate::parallel;
 use crate::search::{
-    HANGUL, is_arabic, is_cyrillic, is_devanagari, is_greek, is_hebrew, is_telugu,
+    HANGUL, edit_distance, is_arabic, is_cyrillic, is_devanagari, is_greek, is_hebrew,
+    is_telugu,
 };
 pub use crate::search::{is_cjk, is_kana, tokenize};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
@@ -634,6 +635,8 @@ const ISBN_GROUPS: [(&str, usize); 66] = [
 ];
 
 const ISBN_BASE: u64 = 978_000_000_000;
+const MIN_SPELLING_WORDS: usize = 3;
+const SPELLING_EDITS: usize = 2;
 const ISBN_KEYS: u32 = 2_000_000_000;
 
 const FOREIGN_ISBN_GROUPS: [&str; 17] = [
@@ -2240,6 +2243,41 @@ pub fn candidates(
     entries
 }
 
+fn spelling_key(book: &Book) -> Option<(String, u32)> {
+    let author = *book.authors.first()?;
+    let key = libraries::match_key(&book.title);
+    let distinct = key.split(' ').count() >= MIN_SPELLING_WORDS;
+    (is_open_library(book.work) && distinct).then_some((key, author))
+}
+
+/// Open Library keeps some books twice, like `Stolz und Vorurteil` beside `Stolz und
+/// Vorurtheil`: works of one author, one title of several words in Open Library and
+/// nearly one title in the language. The better known keeps the other as an alias.
+pub fn merge_spellings(entries: &mut Vec<Entry>, books: &[Book]) -> Vec<(u32, u32)> {
+    let mut first: HashMap<(String, u32), usize> = HashMap::new();
+    let mut aliases = Vec::new();
+    let mut dropped = vec![false; entries.len()];
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(key) = spelling_key(&books[entry.book]) else {
+            continue;
+        };
+        let kept = *first.entry(key).or_insert(index);
+        let other = &entries[kept];
+        let titles = [other, entry].map(|entry| libraries::spaceless_key(&entry.title));
+        let edits = edit_distance(&titles[0], &titles[1], SPELLING_EDITS);
+        if kept != index && edits <= SPELLING_EDITS {
+            dropped[index] = true;
+            aliases.push((books[entry.book].work, books[other.book].work));
+        }
+    }
+    let mut index = 0;
+    entries.retain(|_| {
+        index += 1;
+        !dropped[index - 1]
+    });
+    aliases
+}
+
 fn shares_most_isbns(left: &[u32], right: &[u32]) -> bool {
     let (small, large) =
         if left.len() <= right.len() { (left, right) } else { (right, left) };
@@ -2383,6 +2421,35 @@ mod tests {
             assert_eq!(isbn_key(filler), None, "{filler}");
         }
         assert!(isbn_key("9780306406157").is_some());
+    }
+
+    #[test]
+    fn one_book_kept_twice_in_old_and_new_spelling_merges() {
+        let book = |work, title: &str| Book {
+            work,
+            title: title.to_string(),
+            authors: vec![7],
+            ..Book::default()
+        };
+        let books = [
+            book(10, "The Quiet Harbour Inn"),
+            book(11, "The Quiet Harbour Inn"),
+            book(12, "The Quiet Harbour Inn"),
+            book(13, "Harbour"),
+            book(14, "Harbour"),
+        ];
+        let entry =
+            |book, title: &str| Entry { book, title: title.into(), ..Entry::default() };
+        let mut entries = vec![
+            entry(0, "Das stille Hafengasthaus"),
+            entry(1, "Das stille Hafengasthauß"),
+            entry(2, "Am Hafen"),
+            entry(3, "Hafen"),
+            entry(4, "Hafen"),
+        ];
+        let aliases = merge_spellings(&mut entries, &books);
+        assert_eq!(aliases, [(11, 10)]);
+        assert_eq!(entries.len(), 4);
     }
 
     #[test]
