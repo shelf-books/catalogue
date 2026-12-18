@@ -1,0 +1,5 @@
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wdno: <http://www.wikidata.org/prop/novalue/>
+SELECT ?item ?value WHERE {
+  ?item wdt:P648 ?value ; a wdno:P577 .
+}

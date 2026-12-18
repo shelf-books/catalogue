@@ -213,6 +213,11 @@ impl Wikidata {
                 linked.year = year;
             }
         });
+        rows(&directory.join("unpublished.tsv"), |item, _, _| {
+            if let Some(linked) = items.get_mut(&item) {
+                linked.year = 0;
+            }
+        });
         wikidata.written = written_years(&directory.join("written.tsv"));
         series_rows(&directory.join("series.tsv"), &mut items);
         let rank = |linked: &WikidataWork| (linked.labels.len(), Reverse(linked.item));
@@ -635,6 +640,7 @@ mod tests {
                 entity(99, "\"OL66554W\"")
                     + &entity(170583, "\"OL66554W\"")
                     + &entity(170583, "\"OL5W\"")
+                    + &entity(8, "\"OL8W\"")
                     + &entity(36322, "\"OL21594A\"")
                     + &entity(7, "\"OL6A\""),
             ),
@@ -650,6 +656,11 @@ mod tests {
                     + &entity(36322, "\"ジェーン・オースティン\"@ja")
                     + &entity(7, "\"Jane Mary Austen\"@en"),
             ),
+            (
+                "published",
+                entity(170583, "\"1813-01-28\"") + &entity(8, "\"2020-01-01\""),
+            ),
+            ("unpublished", entity(8, "\"OL8W\"")),
             ("viaf", entity(36322, "\"102333412\"")),
             (
                 "subject",
@@ -669,7 +680,9 @@ mod tests {
             authors: HashMap::from([(6, 21594)]),
         };
         let wikidata = Wikidata::load(&directory, &redirects);
-        assert_eq!((wikidata.works.len(), wikidata.authors.len()), (1, 1));
+        assert_eq!((wikidata.works.len(), wikidata.authors.len()), (2, 1));
+        let years = [66554, 8].map(|work| wikidata.works[&work].year);
+        assert_eq!(years, [1813, 0], "an explicit \"no date\" beats a date");
         let work = &wikidata.works[&66554];
         assert!(!work.shared, "an old id of the same work is no other work");
         assert_eq!((work.item, work.language.as_str()), (170583, "en"));
