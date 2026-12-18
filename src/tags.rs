@@ -44,6 +44,8 @@ pub struct Rule {
     motifs: Vec<String>,
     #[serde(default)]
     fiction: bool,
+    #[serde(default)]
+    broader: String,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +67,7 @@ static TAXONOMY: LazyLock<Taxonomy> =
     LazyLock::new(|| serde_json::from_str(TAXONOMY_TEXT).expect("valid tags.json"));
 
 const MAX_TAGS: usize = 8;
+const RARE_SHARE: u32 = 100;
 pub const MAX_THEMES: usize = 3;
 const WEAK_TAG_FILL: usize = 3;
 const BISAC_WEIGHT: u16 = 2;
@@ -317,6 +320,42 @@ pub fn slug(tag: u8) -> &'static str {
 
 pub fn category(tag: u8) -> Category {
     rules()[tag as usize].category
+}
+
+fn broader(number: u8) -> Option<u8> {
+    let slug = &rules()[usize::from(number)].broader;
+    (!slug.is_empty()).then(|| tag(slug))
+}
+
+/// Gives the broader tag to the books of a language that has few books with a narrow one
+/// next to many with the broader, like `middle-grade` beside `childrens`.
+pub fn fold_rare(editions: &mut [crate::model::Edition]) {
+    let mut counts: HashMap<(u8, u8), u32> = HashMap::new();
+    for edition in editions.iter() {
+        for &number in &edition.tags {
+            *counts.entry((edition.language, number)).or_default() += 1;
+        }
+    }
+    let count = |language: u8, number: u8| counts.get(&(language, number)).copied();
+    let folded = |language: u8, number: u8| match broader(number) {
+        Some(wider)
+            if count(language, number).unwrap_or(0) * RARE_SHARE
+                < count(language, wider).unwrap_or(0) =>
+        {
+            wider
+        }
+        _ => number,
+    };
+    for edition in editions {
+        let mut kept: Vec<u8> = Vec::with_capacity(edition.tags.len());
+        for number in edition.tags.iter().map(|&number| folded(edition.language, number))
+        {
+            if !kept.contains(&number) {
+                kept.push(number);
+            }
+        }
+        edition.tags = kept;
+    }
 }
 
 pub fn is_genre_like(tag: u8) -> bool {
@@ -972,6 +1011,33 @@ pub fn chosen_themes(tags: &[u8], themes: &[(u16, u8)]) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rare_narrow_tags_fold_into_their_broader_tag() {
+        let (young, kids) = (tag("middle-grade"), tag("childrens"));
+        let edition = |language: u8, tags: Vec<u8>| crate::model::Edition {
+            language,
+            tags,
+            ..crate::model::Edition::default()
+        };
+        let mut editions: Vec<crate::model::Edition> =
+            (0..200).map(|_| edition(1, vec![kids])).collect();
+        editions.push(edition(1, vec![young, kids]));
+        editions.push(edition(1, vec![young]));
+        editions.push(edition(0, vec![young]));
+        editions.push(edition(0, vec![kids]));
+        fold_rare(&mut editions);
+        assert_eq!(editions[200].tags, [kids]);
+        assert_eq!(editions[201].tags, [kids]);
+        assert_eq!(editions[202].tags, [young]);
+        for rule in rules().iter().filter(|rule| !rule.broader.is_empty()) {
+            assert!(
+                rules().iter().any(|wider| wider.slug == rule.broader),
+                "{}",
+                rule.slug
+            );
+        }
+    }
 
     #[test]
     fn every_tag_labelled_in_every_catalogue_language() {

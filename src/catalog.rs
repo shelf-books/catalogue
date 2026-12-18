@@ -798,7 +798,15 @@ pub fn isbn_key(isbn: &str) -> Option<u32> {
         _ => return None,
     };
     let key = twelve.parse::<u64>().ok()?.checked_sub(ISBN_BASE)?;
-    u32::try_from(key).ok().filter(|&key| key < ISBN_KEYS)
+    u32::try_from(key).ok().filter(|&key| key < ISBN_KEYS && !is_filler(key))
+}
+
+/// Numbers typed to fill a required field: one digit throughout, or counting up or down.
+fn is_filler(key: u32) -> bool {
+    let body = format!("{:09}", key % 1_000_000_000);
+    let digits: Vec<i8> = body.bytes().map(|byte| (byte - b'0') as i8).collect();
+    let steps: Vec<i8> = digits.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    [0, 1, -1].iter().any(|&step| steps.iter().all(|&known| known == step))
 }
 
 pub fn isbn_language(isbn: &str) -> Option<usize> {
@@ -1892,7 +1900,7 @@ pub struct Entry {
     pub series: String,
     pub series_position: u16,
     pub score: f32,
-    local_title: bool,
+    pub local_title: bool,
 }
 
 struct Resolver<'a> {
@@ -1944,6 +1952,7 @@ impl<'a> Resolver<'a> {
         let mut ballots: Vec<(String, &str, u16)> = records
             .iter()
             .map(|record| self.spelling(record, series))
+            .map(|title| title.split(" ; ").next().unwrap_or(title))
             .filter(|title| is_native_script(title, self.language))
             .filter(|title| {
                 LANGUAGES[self.language] != "ko" || !is_romanised_korean(title)
@@ -2351,6 +2360,29 @@ mod tests {
             assert_eq!(chosen(native), native);
             assert_eq!(chosen("Brothers Karamazov"), romanised);
         }
+    }
+
+    #[test]
+    fn omnibus_editions_title_a_work_by_its_first_part() {
+        let language = crate::language_index("ru");
+        let mut titles = Titles::default();
+        let omnibus = "Соляная дорога ; Дети соляной дороги";
+        titles.add((7, language as u8), omnibus, ("", 0), 2004);
+        titles.sort();
+        let resolver = Resolver { titles: &titles, language };
+        let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
+        let (title, _) = resolver.choose_title("The Salt Road", "", &records);
+        assert_eq!(title, "Соляная дорога");
+    }
+
+    #[test]
+    fn filler_isbns_are_no_isbns() {
+        for filler in
+            ["9780000000002", "0000000000", "9790000000001", "0123456789", "1111111111"]
+        {
+            assert_eq!(isbn_key(filler), None, "{filler}");
+        }
+        assert!(isbn_key("9780306406157").is_some());
     }
 
     #[test]

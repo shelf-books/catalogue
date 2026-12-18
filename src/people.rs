@@ -152,12 +152,29 @@ fn name_words(text: &str) -> String {
     first.chain(rest).collect::<Vec<_>>().join(" ")
 }
 
+/// `Aylmer and Louise Maude`: a lone first name takes the surname of the next name.
+fn with_shared_surnames(names: &[String]) -> Vec<String> {
+    let surname = |name: &String| {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        (words.len() > 1).then(|| words[words.len() - 1].to_string())
+    };
+    let shared = names.iter().enumerate().map(|(index, name)| {
+        let next = names.get(index + 1).and_then(surname);
+        match next.filter(|_| !name.contains(' ') && !name.is_empty()) {
+            Some(surname) => format!("{name} {surname}"),
+            None => name.clone(),
+        }
+    });
+    shared.collect()
+}
+
 fn push_names(found: &mut Vec<Credit>, role: &'static str, text: &str) {
     let mut names = vec![text];
     for join in NAME_JOINS {
         names = names.iter().flat_map(|name| name.split(join)).collect();
     }
-    for name in names.into_iter().map(name_words) {
+    let names: Vec<String> = names.into_iter().map(name_words).collect();
+    for name in with_shared_surnames(&names) {
         let name = name.as_str();
         let capitalized = name.chars().next().is_some_and(|first| !first.is_lowercase());
         if capitalized && name.split_whitespace().count() <= MAX_NAME_WORDS {
@@ -217,7 +234,7 @@ pub fn edition_contributors(edition: &Value) -> Vec<(&'static str, String)> {
     }
     let translating = edition.get("translated_by").and_then(Value::as_array);
     for name in translating.into_iter().flatten().filter_map(Value::as_str) {
-        push_unique(&mut found, "translator", name);
+        push_names(&mut found, "translator", name);
     }
     let statement = edition.get("by_statement").and_then(Value::as_str);
     for (role, name) in statement.map(statement_credits).unwrap_or_default() {
@@ -293,6 +310,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn translators_named_together_keep_their_shared_surname() {
+        let edition = serde_json::json!({"translated_by": ["Ilo and Edda Brand"]});
+        let names: Vec<String> =
+            edition_contributors(&edition).into_iter().map(|(_, name)| name).collect();
+        assert_eq!(names, ["Ilo Brand", "Edda Brand"]);
+    }
+
+    #[test]
     fn statements_credit_translators_illustrators_and_editors() {
         let credit = |role: &'static str, name: &str| (role, name.to_string());
         for (statement, expected) in [
@@ -334,6 +359,13 @@ mod tests {
                 vec![credit("translator", "데보라 스미스")],
             ),
             ("Charles Dickens", vec![]),
+            (
+                "Mara Vell ; translated by Ilo and Edda Brand",
+                vec![
+                    credit("translator", "Ilo Brand"),
+                    credit("translator", "Edda Brand"),
+                ],
+            ),
             (
                 "Saint-Exupéry. Übers. von Hans Reisiger neu bearb. von Annette-Lallemand",
                 vec![credit("translator", "Hans Reisiger")],

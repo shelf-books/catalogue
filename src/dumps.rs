@@ -36,7 +36,7 @@ const WORK_FIELDS: [&str; 7] = [
     "subtitle",
     "title",
 ];
-const EDITION_FIELDS: [&str; 22] = [
+const EDITION_FIELDS: [&str; 25] = [
     "by_statement",
     "contributions",
     "contributors",
@@ -49,11 +49,14 @@ const EDITION_FIELDS: [&str; 22] = [
     "key",
     "languages",
     "lc_classifications",
+    "number_of_pages",
     "ocaid",
+    "pagination",
     "physical_format",
     "publish_date",
     "publishers",
     "series",
+    "source_records",
     "subjects",
     "subtitle",
     "title",
@@ -485,6 +488,10 @@ fn first_cover(value: &Value) -> u32 {
 }
 
 const PLACEHOLDER_YEARS: [u16; 2] = [1800, 1900];
+const FIRST_ISBN_YEAR: u16 = 1967;
+const FIRST_AUDIOBOOK_YEAR: u16 = 1960;
+const SERIAL_FORMATS: [&str; 3] = ["magazine", "periodical", "serial"];
+const BOOKSELLER_RECORDS: [&str; 2] = ["bwb:", "amazon:"];
 const SECONDS_PER_YEAR: u64 = 31_556_952;
 const LAUNCH_EDITIONS: u8 = 10;
 /// Editions of works fewer people read are not searched for descriptions.
@@ -507,6 +514,37 @@ pub fn could_write(year: u16, birth: u16) -> bool {
 fn work_year(years: &[u16], birth: u16) -> u16 {
     let possible = |year: &&u16| **year > 0 && could_write(**year, birth);
     years.iter().filter(possible).min().copied().unwrap_or(0)
+}
+
+/// The year of an edition, or 0 when it is older than its ISBN or its medium.
+pub fn plausible_year(year: u16, has_isbn: bool, format: u8) -> u16 {
+    let is_audio = format & libraries::AUDIO != 0;
+    let too_early =
+        (has_isbn && year < FIRST_ISBN_YEAR) || (is_audio && year < FIRST_AUDIOBOOK_YEAR);
+    if too_early { 0 } else { year }
+}
+
+/// A bookseller's announcement: no pages, no format, no record of a library.
+fn is_announcement(edition: &Value) -> bool {
+    let mut sources = strings(edition, "source_records").peekable();
+    let from_seller =
+        |source: &str| BOOKSELLER_RECORDS.iter().any(|seller| source.starts_with(seller));
+    let only_sellers = sources.peek().is_some() && sources.all(from_seller);
+    let described = edition.get("number_of_pages").is_some()
+        || !text(edition, "pagination").is_empty()
+        || !text(edition, "physical_format").is_empty();
+    only_sellers && !described
+}
+
+fn edition_year(edition: &Value) -> u16 {
+    let format = text(edition, "physical_format").to_lowercase();
+    let is_serial = SERIAL_FORMATS.iter().any(|serial| format.contains(serial));
+    if is_serial || is_announcement(edition) {
+        return 0;
+    }
+    let year = year_of(text(edition, "publish_date"));
+    let has_isbn = isbns(edition).next().is_some();
+    plausible_year(year, has_isbn, libraries::format_of(&format))
 }
 
 pub fn year_of(text: &str) -> u16 {
@@ -1508,7 +1546,7 @@ fn edition_from(
             None => facts.languages = catalog::OTHER_LANGUAGE,
         }
     }
-    facts.first_year = year_of(text(edition, "publish_date"));
+    facts.first_year = edition_year(edition);
     facts.classes = tags::classes_of(edition);
     facts.flags = edition_flags(edition);
     let contributors = people::edition_contributors(edition);
@@ -2072,6 +2110,32 @@ mod tests {
         let mut merged = published(&[(2021, 2), (2023, 1)]);
         merged.absorb(&published(&[(2019, 1), (2021, 1), (2030, 1)]));
         assert!(merged == published(&[(2019, 1), (2021, 3), (2023, 1), (2030, 1)]));
+    }
+
+    #[test]
+    fn edition_years_older_than_their_isbn_medium_or_book_untrusted() {
+        let year = |value: serde_json::Value| edition_year(&value);
+        let isbn = ["9780306406157"];
+        assert_eq!(year(serde_json::json!({"publish_date": "1948"})), 1948);
+        assert_eq!(year(serde_json::json!({"publish_date": "1948", "isbn_13": isbn})), 0);
+        assert_eq!(
+            year(serde_json::json!({"publish_date": "1988", "isbn_13": isbn})),
+            1988
+        );
+        let tape =
+            serde_json::json!({"publish_date": "1951", "physical_format": "Cassette"});
+        assert_eq!(year(tape), 0);
+        let issue =
+            serde_json::json!({"publish_date": "1950", "physical_format": "magazine"});
+        assert_eq!(year(issue), 0);
+        let sellers = ["bwb:9780306406157"];
+        let announced =
+            serde_json::json!({"publish_date": "2016", "source_records": sellers});
+        assert_eq!(year(announced.clone()), 0);
+        let mut printed = announced;
+        printed["number_of_pages"] = 320.into();
+        printed["publish_date"] = "2019".into();
+        assert_eq!(year(printed), 2019);
     }
 
     #[test]

@@ -146,12 +146,16 @@ fn tags(index: usize, language: usize, editions: &[Edition]) -> Vec<Tag> {
     let weighed = tags::rules().iter().zip(counts).map(|(rule, count)| {
         let rarity = (1.0 + works / f64::from(count.max(1))).ln();
         let category = rule.category.name();
-        let is_broad = ["form", "audience"].contains(&category);
+        let weight = match category {
+            "form" | "audience" => rarity * FORM_WEIGHT,
+            "accolade" => 0.0,
+            _ => rarity,
+        };
         Tag {
             slug: rule.slug.clone(),
             label: rule.labels[LANGUAGES[language]].clone(),
             category: category.to_string(),
-            weight: if is_broad { rarity * FORM_WEIGHT } else { rarity } as f32,
+            weight: weight as f32,
         }
     });
     weighed.collect()
@@ -279,6 +283,7 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
             credit.author = *author_aliases.get(&credit.author).unwrap_or(&credit.author);
         }
     }
+    tags::fold_rare(&mut editions);
     let groups: FxHashSet<u32> = editions.iter().map(|edition| edition.unified).collect();
     let known = listed_series(&languages, &unified, &groups);
     let series = series(&mut editions, &keys, known);
@@ -334,6 +339,18 @@ mod tests {
             births: Vec::new(),
             isbns: works.iter().map(|&(work, _)| (work + 100, work)).collect(),
         }
+    }
+
+    #[test]
+    fn accolades_weigh_nothing_for_similar_books() {
+        let acclaimed = tags::tag("acclaimed");
+        let editions: Vec<Edition> = [vec![acclaimed, tags::tag("fantasy")], vec![]]
+            .into_iter()
+            .map(|tags| Edition { tags, ..Edition::default() })
+            .collect();
+        let weighed = super::tags(0, 0, &editions);
+        assert_eq!(weighed[usize::from(acclaimed)].weight, 0.0);
+        assert!(weighed[usize::from(tags::tag("fantasy"))].weight > 0.0);
     }
 
     #[test]

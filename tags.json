@@ -141,6 +141,7 @@
     },
     {
       "slug": "regency-romance",
+      "broader": "romance",
       "category": "genre",
       "labels": {
         "en": "Regency Romance",
@@ -182,6 +183,7 @@
     },
     {
       "slug": "contemporary-romance",
+      "broader": "romance",
       "category": "genre",
       "labels": {
         "en": "Contemporary Romance",
@@ -223,6 +225,7 @@
     },
     {
       "slug": "historical-romance",
+      "broader": "romance",
       "category": "genre",
       "labels": {
         "en": "Historical Romance",
@@ -325,6 +328,7 @@
     },
     {
       "slug": "epic-fantasy",
+      "broader": "fantasy",
       "category": "genre",
       "labels": {
         "en": "Epic Fantasy",
@@ -366,6 +370,7 @@
     },
     {
       "slug": "urban-fantasy",
+      "broader": "fantasy",
       "category": "genre",
       "labels": {
         "en": "Urban Fantasy",
@@ -503,6 +508,7 @@
     },
     {
       "slug": "space-opera",
+      "broader": "science-fiction",
       "category": "genre",
       "labels": {
         "en": "Space Opera",
@@ -633,6 +639,7 @@
     },
     {
       "slug": "cozy-mystery",
+      "broader": "mystery",
       "category": "genre",
       "labels": {
         "en": "Cozy Mystery",
@@ -1380,6 +1387,7 @@
     },
     {
       "slug": "middle-grade",
+      "broader": "childrens",
       "category": "audience",
       "labels": {
         "en": "Middle Grade",
@@ -1562,6 +1570,7 @@
     },
     {
       "slug": "war-history",
+      "broader": "history",
       "category": "topic",
       "labels": {
         "en": "Military History",

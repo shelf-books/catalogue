@@ -522,6 +522,7 @@ static COMPANION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|
         r"colou?ring book|activity book|sticker|annual [0-9]{4}|calendar|planner|",
         r"study guide|sparknotes|cliffs ?notes|summary of|analysis of|quiz|trivia|",
         r"unofficial|companion|movie storybook|the making of|selections from|",
+        r"\bappendi(x|ces)\b|\bcollection\s*$|",
         r"big book|adventure game|lesson plan|workbook|journal\s*$|notes\s*$|",
         r"\blevel [0-9]|[0-9] ?(paperback|hardcover)",
     ];

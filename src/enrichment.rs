@@ -22,6 +22,7 @@ pub struct WikidataWork {
     pub subjects: Vec<String>,
     pub series: Vec<WikidataSeries>,
     pub year: u16,
+    pub shared: bool,
 }
 
 #[derive(Clone, Default)]
@@ -144,6 +145,11 @@ fn written_years(path: &Path) -> HashMap<(u32, String), u16> {
     years.map(|(key, (_, year))| (key, year)).collect()
 }
 
+fn is_titled(linked: &WikidataWork, title: &str) -> bool {
+    let key = catalog::title_key(title, &[]);
+    linked.labels.iter().any(|(_, label)| catalog::title_key(label, &[]) == key)
+}
+
 fn open_library_id(text: &str, kind: char) -> Option<u32> {
     text.strip_prefix("OL")?.strip_suffix(kind)?.parse().ok()
 }
@@ -202,10 +208,13 @@ impl Wikidata {
         wikidata.written = written_years(&directory.join("written.tsv"));
         series_rows(&directory.join("series.tsv"), &mut items);
         let rank = |linked: &WikidataWork| (linked.labels.len(), Reverse(linked.item));
-        for (item, ids) in works {
-            let Some(linked) = items.remove(&item) else {
+        for (item, mut ids) in works {
+            let Some(mut linked) = items.remove(&item) else {
                 continue;
             };
+            ids.sort_unstable();
+            ids.dedup();
+            linked.shared = ids.len() > 1;
             for work in ids {
                 let known = wikidata.works.get(&work);
                 if known.is_none_or(|known| rank(&linked) > rank(known)) {
@@ -258,6 +267,19 @@ impl Wikidata {
             }
         }
         names
+    }
+
+    /// Unlinks the books an item shares with other works unless one of its labels is
+    /// their title: such an item describes one of them, or their omnibus.
+    pub fn unlink_strangers(&mut self, books: &[Book]) {
+        for book in books {
+            let linked = self.works.get(&book.work);
+            if linked
+                .is_some_and(|linked| linked.shared && !is_titled(linked, &book.title))
+            {
+                self.works.remove(&book.work);
+            }
+        }
     }
 
     /// Adds the themes a work's Wikidata main subjects and genres name to its book.
@@ -493,6 +515,30 @@ mod tests {
         let years = books.each_ref().map(|book| book.year);
         assert_eq!(years, [1925, 1925, 1974, 1974, 1924]);
         assert!(!dumps::could_write(1925, 1920));
+    }
+
+    #[test]
+    fn items_of_several_works_keep_only_the_works_they_name() {
+        let labels = vec![("en".to_string(), "The Salt Road".to_string())];
+        let item = |shared| WikidataWork {
+            labels: labels.clone(),
+            shared,
+            year: 1961,
+            ..WikidataWork::default()
+        };
+        let works = HashMap::from([(1, item(true)), (2, item(true)), (3, item(false))]);
+        let mut wikidata = Wikidata { works, ..Wikidata::default() };
+        let book = |work, title: &str| Book {
+            work,
+            title: title.to_string(),
+            ..Book::default()
+        };
+        let books =
+            [book(1, "Salt Road"), book(2, "Children of the Salt Road"), book(3, "Sel")];
+        wikidata.unlink_strangers(&books);
+        let mut linked: Vec<u32> = wikidata.works.keys().copied().collect();
+        linked.sort_unstable();
+        assert_eq!(linked, [1, 3]);
     }
 
     #[test]

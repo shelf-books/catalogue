@@ -1,22 +1,33 @@
+use crate::catalog::tokenize;
 use crate::libraries::{is_open_library, name_key};
 use crate::model::{Author, Catalogue};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 const YEAR_SLACK: u32 = 1;
 const MIN_NAME_WORDS: usize = 2;
+const MIN_TYPO_LETTERS: usize = 6;
 
 /// Joins the authors that libraries numbered on their own into the one Open Library
 /// author of the same name, or library authors of one name into the smallest number.
 /// Returns how many numbers were joined.
 pub fn merge(catalogue: &mut Catalogue) -> usize {
     let joined = joins(catalogue);
+    join(catalogue, &joined);
+    let varied = variants(catalogue);
+    join(catalogue, &varied);
+    joined.len() + varied.len()
+}
+
+fn join(catalogue: &mut Catalogue, joined: &FxHashMap<u32, u32>) {
     let target = |number: u32| joined.get(&number).copied().unwrap_or(number);
     for edition in &mut catalogue.editions {
         for credit in &mut edition.credits {
             credit.author = target(credit.author);
         }
+        let mut seen = FxHashSet::default();
+        edition.credits.retain(|credit| seen.insert(credit.author));
     }
-    for (&from, &to) in &joined {
+    for (&from, &to) in joined {
         if let Some(author) = catalogue.authors.remove(&from) {
             let kept = catalogue.authors.entry(to).or_default();
             absorb(kept, author);
@@ -26,7 +37,78 @@ pub fn merge(catalogue: &mut Catalogue) -> usize {
     for number in catalogue.author_aliases.values_mut() {
         *number = target(*number);
     }
-    joined.len()
+}
+
+/// Spellings Open Library keeps as authors of their own, `G. Vell`, `Vell` or `Mara Vel`,
+/// joined into the better known author they share an edition with.
+fn variants(catalogue: &Catalogue) -> FxHashMap<u32, u32> {
+    let credits = catalogue.editions.iter().flat_map(|edition| &edition.credits);
+    let mut editions: FxHashMap<u32, usize> = FxHashMap::default();
+    credits.for_each(|credit| *editions.entry(credit.author).or_default() += 1);
+    let mut fuller: FxHashMap<u32, FxHashSet<u32>> = FxHashMap::default();
+    for edition in &catalogue.editions {
+        let credits = &edition.credits;
+        let pairs = credits
+            .iter()
+            .flat_map(|short| credits.iter().map(move |full| (short, full)));
+        let varied = pairs.filter(|(short, full)| {
+            editions[&full.author] > editions[&short.author]
+                && is_variant(&short.name, &full.name)
+        });
+        for (short, full) in varied {
+            fuller.entry(short.author).or_default().insert(full.author);
+        }
+    }
+    let mut joined: FxHashMap<u32, u32> = fuller
+        .into_iter()
+        .filter(|(_, authors)| authors.len() == 1)
+        .filter_map(|(short, authors)| Some((short, authors.into_iter().next()?)))
+        .filter(|(short, full)| {
+            agree(catalogue.authors.get(short), catalogue.authors.get(full))
+        })
+        .collect();
+    let numbers: Vec<u32> = joined.keys().copied().collect();
+    for number in numbers {
+        let top = root(&joined, number);
+        joined.insert(number, top);
+    }
+    joined
+}
+
+fn is_variant(short: &str, full: &str) -> bool {
+    let (short, full) = (tokenize(short), tokenize(full));
+    let (Some(surname), Some(last)) = (short.last(), full.last()) else {
+        return false;
+    };
+    if short == full || full.len() < MIN_NAME_WORDS {
+        return false;
+    }
+    if short.len() == 1 {
+        return surname == last;
+    }
+    if short.len() != full.len() {
+        return false;
+    }
+    if surname != last {
+        return short[..short.len() - 1] == full[..full.len() - 1]
+            && is_typo(surname, last);
+    }
+    let initial = |(word, whole): (&String, &String)| {
+        word == whole || word.chars().count() == 1 && whole.starts_with(word.as_str())
+    };
+    short.iter().zip(&full).all(initial)
+}
+
+/// Whether `short` is `long` with one letter missing.
+fn is_typo(short: &str, long: &str) -> bool {
+    let letters: Vec<char> = long.chars().collect();
+    let dropped = |at: usize| {
+        let kept = letters.iter().enumerate().filter(|&(index, _)| index != at);
+        kept.map(|(_, letter)| letter).collect::<String>() == short
+    };
+    letters.len() >= MIN_TYPO_LETTERS
+        && letters.len() == short.chars().count() + 1
+        && (0..letters.len()).any(dropped)
 }
 
 fn joins(catalogue: &Catalogue) -> FxHashMap<u32, u32> {
@@ -189,6 +271,52 @@ mod tests {
         let identifiers = &catalogue.authors[&OPEN].person.as_ref().unwrap().identifiers;
         assert_eq!(identifiers, &["wikidata:Q1", "gnd:7"]);
         assert!(!catalogue.authors.contains_key(&OTHER_LIBRARY));
+    }
+
+    #[test]
+    fn spellings_sharing_an_edition_join_the_known_author() {
+        let full = (OPEN, "Mara Vellington");
+        let mut editions: Vec<Edition> =
+            (1..5).map(|work| edition(work, &[full])).collect();
+        editions.extend([
+            edition(
+                10,
+                &[full, (OPEN + 1, "M. Vellington"), (OPEN + 2, "Mara Velington")],
+            ),
+            edition(11, &[(OPEN + 1, "M. Vellington")]),
+            edition(12, &[full, (OPEN + 3, "Vellington")]),
+            edition(
+                13,
+                &[full, (OPEN + 4, "Ilse Vellington"), (OPEN + 5, "K. Vellington")],
+            ),
+            edition(
+                14,
+                &[
+                    (OPEN + 6, "Vellington"),
+                    (OPEN + 7, "Tom Vellington"),
+                    (OPEN + 8, "Ann Vellington"),
+                ],
+            ),
+            edition(15, &[(OPEN + 7, "Tom Vellington")]),
+            edition(16, &[(OPEN + 8, "Ann Vellington")]),
+        ]);
+        let mut catalogue = Catalogue { editions, ..Catalogue::default() };
+        assert_eq!(merge(&mut catalogue), 3);
+        let credited = |work: u32| {
+            let edition = catalogue.editions.iter().find(|edition| edition.work == work);
+            edition
+                .unwrap()
+                .credits
+                .iter()
+                .map(|credit| credit.author)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(credited(10), [OPEN]);
+        assert_eq!(credited(11), [OPEN]);
+        assert_eq!(credited(12), [OPEN]);
+        assert_eq!(credited(13), [OPEN, OPEN + 4, OPEN + 5]);
+        assert_eq!(credited(14), [OPEN + 6, OPEN + 7, OPEN + 8]);
+        assert_eq!(catalogue.author_aliases[&(OPEN + 2)], OPEN);
     }
 
     #[test]

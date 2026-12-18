@@ -636,6 +636,7 @@ fn scan_group(
     let claimants: Vec<Book> = books.extract_if(.., unlisted).collect();
     books.shrink_to_fit();
     eprintln!("dumps of {}, {} books", works.month, books.len());
+    base.enrichment.wikidata.unlink_strangers(&books);
     base.enrichment.wikidata.correct_years(&mut books);
     base.enrichment.wikidata.add_subject_themes(&mut books);
     tags::fill_author_tags(&mut books);

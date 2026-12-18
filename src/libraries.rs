@@ -1193,6 +1193,26 @@ fn without_leading_roles(words: Vec<&str>) -> Vec<&str> {
     words.into_iter().skip_while(is_role).collect()
 }
 
+/// `The British The British Library`: a run of two or more words given twice in a row.
+fn without_repeated_run(mut words: Vec<&str>) -> Vec<&str> {
+    let same = |left: &[&str], right: &[&str]| {
+        left.iter().zip(right).all(|(one, other)| one.eq_ignore_ascii_case(other))
+    };
+    for length in (2..=words.len() / 2).rev() {
+        let repeated = (0..=words.len() - 2 * length).find(|&start| {
+            same(
+                &words[start..start + length],
+                &words[start + length..start + 2 * length],
+            )
+        });
+        if let Some(start) = repeated {
+            words.drain(start..start + length);
+            return words;
+        }
+    }
+    words
+}
+
 fn without_et_al(words: Vec<&str>) -> Vec<&str> {
     let mut kept = Vec::with_capacity(words.len());
     let mut index = 0;
@@ -1299,7 +1319,7 @@ pub fn normalized_name(raw: &str) -> String {
         .split_whitespace()
         .filter(|word| !word.chars().any(|character| character.is_ascii_digit()))
         .collect();
-    let mut words = without_leading_roles(without_et_al(words));
+    let mut words = without_repeated_run(without_leading_roles(without_et_al(words)));
     while let Some(last) = words.last() {
         let lowered = last.trim_end_matches(',').to_lowercase();
         if !AUTHOR_ROLES.contains(&lowered.as_str())
@@ -2217,7 +2237,11 @@ fn per_language<T: PartialEq>(
 
 impl Details {
     fn of(records: &[&Record]) -> Details {
-        let numbered = records.iter().filter(|record| record.volume > 0);
+        let compilations = records.iter().filter(|record| record.compilation).count();
+        let singles: Vec<&Record> =
+            records.iter().copied().filter(|record| !record.compilation).collect();
+        let voters = if singles.is_empty() { records } else { &singles };
+        let numbered = voters.iter().filter(|record| record.volume > 0);
         let (series, volume) =
             most_common(numbered.map(|record| (&record.series, record.volume)))
                 .map_or((String::new(), 0), |(series, volume)| (series.clone(), volume));
@@ -2245,11 +2269,10 @@ impl Details {
                 (record.language, edition)
             })
         });
-        let translated = records.iter().filter(|record| {
+        let translated = voters.iter().filter(|record| {
             let original = match_key(&record.original);
             !original.is_empty() && original != match_key(&record.title)
         });
-        let compilations = records.iter().filter(|record| record.compilation).count();
         Details {
             original: common(translated.map(|record| record.original.clone())),
             original_language: common(
@@ -2264,7 +2287,7 @@ impl Details {
             editions: per_language(editions, EDITION_CAP),
             descriptions: best_descriptions(records),
             records: records.len() as u32,
-            originals: original_votes(records),
+            originals: original_votes(voters),
             compilation: compilations * 2 > records.len(),
         }
     }
@@ -2376,6 +2399,9 @@ impl Library {
             record.isbns.retain(|isbn| !shared.contains(isbn));
         }
         records.retain(|record| !record.isbns.is_empty());
+        for record in &mut records {
+            record.year = dumps::plausible_year(record.year, true, record.format);
+        }
         drop_publisher_series(&mut records);
         let rarity = Rarity::of(&records);
         for record in &mut records {
@@ -3931,6 +3957,24 @@ mod tests {
     }
 
     #[test]
+    fn library_years_older_than_isbns_or_audiobooks_dropped() {
+        let record = |id: u32, year: u16, format: u8| Record {
+            source: Source::Bnb,
+            id,
+            isbns: vec![id + 100],
+            title: format!("Harbour Lights {id}"),
+            year,
+            format,
+            ..Record::default()
+        };
+        let records =
+            vec![record(1, 1958, 0), record(2, 1974, AUDIO), record(3, 1999, 0)];
+        let library = Library::from_records(records);
+        let years: Vec<u16> = library.records.iter().map(|record| record.year).collect();
+        assert_eq!(years, [0, 1974, 1999]);
+    }
+
+    #[test]
     fn library_title_replaces_bare_series_name_of_unnumbered_series() {
         let record = Record {
             source: Source::Bnb,
@@ -4273,6 +4317,12 @@ mod tests {
         assert_eq!(normalized_name("Editor Vell Mara"), "Vell Mara");
         assert_eq!(normalized_name("Mara Vell Hrsg"), "Mara Vell");
         assert_eq!(normalized_name("Hrsg"), "");
+        assert_eq!(
+            normalized_name("The Harbour The Harbour Society"),
+            "The Harbour Society"
+        );
+        assert_eq!(normalized_name("Mara Vell Mara Vell"), "Mara Vell");
+        assert_eq!(normalized_name("Ford Madox Ford"), "Ford Madox Ford");
         assert_eq!(normalized_name("Text - Ilo"), "Ilo");
         assert_eq!(normalized_name("Authors Various"), "");
         assert_eq!(normalized_name("Ilo Brand Collectif"), "");
@@ -4826,6 +4876,26 @@ mod tests {
         assert_eq!(details.translators[1], (ja, "Yuko Matsuoka".to_string()));
         assert_eq!(details.editions.len(), 2);
         assert_eq!(details.editions[1].0, ja);
+    }
+
+    #[test]
+    fn omnibus_records_name_no_original_of_a_single_work() {
+        let record = |title: &str, original: &str, compilation: bool| Record {
+            title: title.to_string(),
+            original: original.to_string(),
+            series: "Salzweg".to_string(),
+            volume: if compilation { 1 } else { 2 },
+            compilation,
+            ..Record::default()
+        };
+        let omnibus = record("Die Salzweg-Saga", "The Salt Road Trilogy", true);
+        let single = record("Kinder des Salzwegs", "Children of the Salt Road", false);
+        let details = Details::of(&[&omnibus, &omnibus, &single]);
+        assert_eq!(details.original, "Children of the Salt Road");
+        assert_eq!(details.volume, 2);
+        assert_eq!(details.originals.len(), 1);
+        let alone = Details::of(&[&omnibus]);
+        assert_eq!(alone.original, "The Salt Road Trilogy");
     }
 
     const DANISH: &str = "201023s2020    dk            000 | dan d";

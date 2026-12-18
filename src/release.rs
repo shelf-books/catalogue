@@ -4,7 +4,8 @@ use crate::catalog::{
     is_mostly_latin, is_mostly_telugu, series_key, title_key, tokenize,
 };
 use crate::dumps::Book;
-use std::collections::HashMap;
+use crate::{search, tags};
+use std::collections::HashSet;
 
 const MIN_SERIES_MEMBERS: usize = 2;
 const MIN_SERIES_NAME: usize = 4;
@@ -260,23 +261,17 @@ fn group_series(chosen: &mut [Chosen]) -> Vec<Series> {
         .map(|(index, item)| (series_key(&item.entry.series), index))
         .collect();
     named.sort_unstable();
-    let mut unnumbered: HashMap<u32, Vec<usize>> = HashMap::new();
-    for (index, item) in chosen.iter().enumerate() {
-        let author = item.book.authors.first().copied();
-        if let Some(author) = author.filter(|_| item.entry.series_position == 0) {
-            unnumbered.entry(author).or_default().push(index);
-        }
-    }
     let mut series = Vec::new();
     for group in named.chunk_by(|a, b| a.0 == b.0) {
         let members: Vec<usize> = group.iter().map(|&(_, index)| index).collect();
         let Some(author) = dominant_author(chosen, &members) else {
             continue;
         };
-        let mut kept: Vec<usize> = members
+        let kept: Vec<usize> = members
             .into_iter()
             .filter(|&index| chosen[index].book.authors.first() == Some(&author))
             .collect();
+        let mut kept = volumes_only(chosen, kept);
         let numbered = |index: &usize| chosen[*index].entry.series_position > 0;
         if kept.iter().filter(|index| numbered(index)).count() * 2 > kept.len() {
             kept.retain(numbered);
@@ -312,34 +307,83 @@ fn group_series(chosen: &mut [Chosen]) -> Vec<Series> {
             let order = if known { volume } else { order as u16 + 1 };
             chosen[index].series = Some((series.len() - 1, order));
         }
-        let candidates = unnumbered.get(&author).map_or(&[][..], Vec::as_slice);
-        if let Some(index) = omnibus(chosen, candidates, name) {
-            let year = chosen[index].book.year;
-            let years = ordered.iter().map(|&member| chosen[member].book.year);
-            let opens =
-                year > 0 && years.filter(|&other| other > 0).all(|other| year < other);
-            let members = &mut series.last_mut().expect("pushed").members;
-            let at = if opens { 0 } else { members.len() };
-            members.insert(at, chosen[index].book.work);
-            chosen[index].series = Some((series.len() - 1, 0));
-        }
     }
     series
 }
 
-/// The first of the author's unnumbered works, `candidates`, titled like the series.
-fn omnibus(chosen: &[Chosen], candidates: &[usize], name: &str) -> Option<usize> {
-    let key = series_key(name);
-    let mut free = candidates.iter().copied();
-    free.find(|&index| {
-        let item = &chosen[index];
-        item.series.is_none() && title_key(&item.entry.title, &[]) == key
-    })
+fn is_companion(item: &Chosen) -> bool {
+    let title = &item.entry.title;
+    search::is_companion(&format!("{title} {}", item.book.subtitle))
+        || search::is_omnibus(title)
+}
+
+fn is_play(item: &Chosen) -> bool {
+    item.book.tags.contains(&tags::tag("drama"))
+}
+
+/// The members that are volumes: no companions or omnibus editions, no plays in a series
+/// of other books, and of several books at one position the best known.
+fn volumes_only(chosen: &[Chosen], mut members: Vec<usize>) -> Vec<usize> {
+    members.retain(|&index| !is_companion(&chosen[index]));
+    let plays = members.iter().filter(|&&index| is_play(&chosen[index])).count();
+    if plays * 2 < members.len() {
+        members.retain(|&index| !is_play(&chosen[index]));
+    }
+    let mut taken = HashSet::new();
+    members.retain(|&index| {
+        let position = chosen[index].entry.series_position;
+        position == 0 || taken.insert(position)
+    });
+    members
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn series_take_only_volumes_and_one_book_per_position() {
+        let drama = vec![tags::tag("drama")];
+        let book = |work, year, tags: &Vec<u8>| Book {
+            work,
+            year,
+            authors: vec![9],
+            tags: tags.clone(),
+            ..Book::default()
+        };
+        let books = [
+            book(1, 1971, &vec![]),
+            book(2, 1980, &vec![]),
+            book(3, 1975, &vec![]),
+            book(4, 1990, &vec![]),
+            book(5, 1999, &drama),
+            book(6, 1985, &vec![]),
+        ];
+        let entry = |book, title: &str, series_position| Entry {
+            book,
+            title: title.to_string(),
+            series: "Lantern Isles".to_string(),
+            series_position,
+            ..Entry::default()
+        };
+        let entries = [
+            entry(0, "The Lantern Keeper", 1),
+            entry(1, "Lantern Isles, Part One", 1),
+            entry(2, "The Tide Lantern", 2),
+            entry(3, "The Lantern Isles Box Set", 3),
+            entry(4, "The Lantern Keeper: The Play", 3),
+            entry(5, "The Last Lantern", 3),
+        ];
+        let selection = select(&entries, &books);
+        assert_eq!(selection.series.len(), 1);
+        assert_eq!(selection.series[0].members, [1, 3, 6]);
+        let orders: Vec<Option<u16>> = selection
+            .chosen
+            .iter()
+            .map(|chosen| chosen.series.map(|(_, order)| order))
+            .collect();
+        assert_eq!(orders, [Some(1), None, Some(2), None, None, Some(3)]);
+    }
 
     #[test]
     fn series_names_lose_catalogue_brackets() {
