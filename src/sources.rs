@@ -489,7 +489,7 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
     editions.iter_mut().for_each(|edition| imprinted(job.isbns, edition));
     sidecar::without_reprints(&mut editions);
     editions.truncate(EDITION_CAP);
-    let contributors = contributors(job, work.id, details);
+    let contributors = contributors(job, work, details);
     Extras {
         work: work.id,
         descriptions: descriptions(job, placed, details),
@@ -520,20 +520,34 @@ fn translators(
     found
 }
 
+/// `Vell Mara` as the name of the author `Mara Vell`, whose name it turns around.
+fn unflipped(name: &str, authors: &[&str]) -> String {
+    let key = libraries::name_key(name);
+    let own = authors.iter().find(|author| libraries::name_key(author) == key);
+    own.map_or(name, |author| *author).to_string()
+}
+
 fn contributors(
     job: &Job,
-    work: u32,
+    work: &Work,
     details: Option<&Details>,
 ) -> Vec<(String, String)> {
+    let authors: Vec<&str> = work
+        .authors
+        .iter()
+        .filter_map(|&author| job.authors.get(author))
+        .map(|author| author.name)
+        .collect();
     let library = details.into_iter().flat_map(|details| details.contributors.iter());
-    let open_library = job.titles.contributors.get(&work).into_iter().flatten();
+    let open_library = job.titles.contributors.get(&work.id).into_iter().flatten();
     let own =
         library.chain(open_library).filter(|(language, _)| *language == job.language);
     let mut found: Vec<(String, String)> = Vec::new();
     for (_, (role, name)) in own {
-        let known = found.iter().any(|(_, seen)| people::same_name(seen, name));
+        let name = unflipped(name, &authors);
+        let known = found.iter().any(|(_, seen)| people::same_name(seen, &name));
         if !known && found.len() < people::MAX_CONTRIBUTORS {
-            found.push((role.to_string(), name.clone()));
+            found.push((role.to_string(), name));
         }
     }
     found
@@ -541,11 +555,24 @@ fn contributors(
 
 /// Author page data of every credited author: Open Library record, Wikidata ids and the
 /// authority ids libraries give the first author.
+/// Adds the ids of a library record whose author has the name of the person, for the
+/// schemes the person has no id of. Records often name a co-author or editor instead.
+fn identify(person: &mut Person, name: &str, details: &Details) {
+    let key = libraries::name_key(name);
+    if key.is_empty() || key != libraries::name_key(&details.writer) {
+        return;
+    }
+    let scheme = |id: &str| id.split(':').next().unwrap_or_default().to_string();
+    let known: HashSet<String> = person.identifiers.iter().map(|id| scheme(id)).collect();
+    let fresh = details.authorities.iter().filter(|id| !known.contains(&scheme(id)));
+    person.identifiers.extend(fresh.cloned());
+}
+
 fn people_of(job: &Job, placed: &[Placed]) -> Vec<Person> {
     let mut found: BTreeMap<u32, Person> = BTreeMap::new();
     for placed in placed {
-        let authorities = job.details.get(&placed.work.id).map(|d| &d.authorities);
-        for (index, &number) in placed.work.authors.iter().enumerate() {
+        let details = job.details.get(&placed.work.id);
+        for &number in placed.work.authors {
             let person = found.entry(number).or_insert_with(|| {
                 let mut person = job.people.get(&number).cloned().unwrap_or_default();
                 person.number = number;
@@ -554,8 +581,9 @@ fn people_of(job: &Job, placed: &[Placed]) -> Vec<Person> {
                     .extend(job.enrichment.author_ids(number).iter().cloned());
                 person
             });
-            if index == 0 {
-                person.identifiers.extend(authorities.into_iter().flatten().cloned());
+            let name = job.authors.get(number).map_or("", |author| author.name);
+            if let Some(details) = details {
+                identify(person, name, details);
             }
         }
     }
@@ -638,6 +666,7 @@ fn scan_group(
     books.shrink_to_fit();
     eprintln!("dumps of {}, {} books", works.month, books.len());
     base.enrichment.wikidata.unlink_strangers(&books);
+    base.enrichment.wikidata.drop_unpublished(&mut books, &base.facts);
     base.enrichment.wikidata.correct_years(&mut books);
     base.enrichment.wikidata.add_subject_themes(&mut books);
     tags::fill_author_tags(&mut books);
@@ -768,4 +797,33 @@ pub fn build(options: &Options) -> Catalogue {
     let _ = std::fs::remove_file(options.work.join(REPLAY));
     found.sort_by_key(|language| language.language);
     timed("link languages", || books::combine(found, &options.release))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_take_only_the_ids_of_records_naming_them() {
+        let details = |writer: &str, authorities: &[&str]| Details {
+            writer: writer.to_string(),
+            authorities: authorities.iter().map(|id| id.to_string()).collect(),
+            ..Details::default()
+        };
+        let mut person =
+            Person { identifiers: vec!["wikidata:Q1".to_string()], ..Person::default() };
+        identify(&mut person, "Mara Vell", &details("", &["gnd:2"]));
+        identify(&mut person, "Mara Vell", &details("Ilo Brand", &["gnd:3"]));
+        identify(&mut person, "Mara Vell", &details("Mara Vell", &["wikidata:Q4"]));
+        assert_eq!(person.identifiers, ["wikidata:Q1"]);
+
+        identify(&mut person, "Mara Vell", &details("Vell, Mara", &["gnd:5", "viaf:6"]));
+        assert_eq!(person.identifiers, ["wikidata:Q1", "gnd:5", "viaf:6"]);
+    }
+
+    #[test]
+    fn contributors_with_the_turned_name_of_an_author_take_the_authors() {
+        assert_eq!(unflipped("Vell Mara", &["Ilo Brand", "Mara Vell"]), "Mara Vell");
+        assert_eq!(unflipped("Edda Moor", &["Mara Vell"]), "Edda Moor");
+    }
 }

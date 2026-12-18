@@ -1,5 +1,5 @@
 use crate::catalog;
-use crate::dumps::{self, Authors, Book, Titles};
+use crate::dumps::{self, Authors, Book, Titles, WorkFacts};
 use crate::libraries::{clean, is_open_library, match_key, normalized_name, writer_key};
 use crate::tags;
 use std::cmp::Reverse;
@@ -290,7 +290,16 @@ impl Wikidata {
         }
     }
 
-    /// Adds the themes a work's Wikidata main subjects and genres name to its book.
+    /// Drops books nobody has published yet: only booksellers announce them, and their
+    /// Wikidata item has no publication date.
+    pub fn drop_unpublished(&self, books: &mut Vec<Book>, facts: &WorkFacts) {
+        books.retain(|book| {
+            let undated =
+                self.works.get(&book.work).is_some_and(|linked| linked.year == 0);
+            !undated || facts.of(book.work).has(dumps::FLAG_RECORDED)
+        });
+    }
+
     /// Takes the years of Wikidata, except where an edition is older: those items often
     /// describe a later edition or a translation.
     pub fn correct_years(&self, books: &mut [Book]) {
@@ -342,6 +351,7 @@ impl Wikidata {
         }
     }
 
+    /// Adds the themes a work's Wikidata main subjects and genres name to its book.
     pub fn add_subject_themes(&self, books: &mut [Book]) {
         for book in books.iter_mut() {
             let Some(linked) = self.works.get(&book.work) else {
@@ -547,6 +557,24 @@ mod tests {
         let mut linked: Vec<u32> = wikidata.works.keys().copied().collect();
         linked.sort_unstable();
         assert_eq!(linked, [1, 3]);
+    }
+
+    #[test]
+    fn announced_books_without_a_publication_date_dropped() {
+        let linked = |year| WikidataWork { year, ..WikidataWork::default() };
+        let works = HashMap::from([(1, linked(0)), (2, linked(0)), (3, linked(2012))]);
+        let wikidata = Wikidata { works, ..Wikidata::default() };
+        let mut facts = WorkFacts::default();
+        let flagged =
+            |flags| dumps::Facts { editions: 1, flags, ..dumps::Facts::default() };
+        facts.absorb(1, &flagged(dumps::FLAG_ISBN));
+        facts.absorb(2, &flagged(dumps::FLAG_ISBN));
+        facts.absorb(2, &flagged(dumps::FLAG_RECORDED));
+        let book = |work| Book { work, ..Book::default() };
+        let mut books: Vec<Book> = (1..=4).map(book).collect();
+        wikidata.drop_unpublished(&mut books, &facts);
+        let kept: Vec<u32> = books.iter().map(|book| book.work).collect();
+        assert_eq!(kept, [2, 3, 4]);
     }
 
     #[test]

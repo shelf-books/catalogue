@@ -126,6 +126,7 @@ fn record(edition: Edition, works: &HashMap<String, Work>, names: &Names) -> Rec
     let named = authors.iter().find_map(|author| names.get(author));
     let name = named.map_or_else(String::new, |name| normalized_name(name));
     let wikidata = authors.iter().filter_map(|author| author.strip_prefix(WIKIDATA));
+    let wikidata = wikidata.filter(|_| name.is_empty());
     let series = work.and_then(|work| names.get(&work.series)).cloned();
     let raw = edition.id.trim_start_matches("inv:");
     Record {
@@ -229,7 +230,7 @@ mod tests {
         assert_eq!(record.isbns, [isbn_key("9783833911316").unwrap()]);
         assert_eq!((record.title.as_str(), record.year), ("Der Fall", 2016));
         assert_eq!(record.name, "Walter Moers");
-        assert_eq!(record.authorities, ["wikidata:Q42"]);
+        assert!(record.authorities.is_empty(), "the item is the other author's");
         assert_eq!((record.series.as_str(), record.volume), ("Zamonien", 3));
         assert_eq!(record.publisher, "Knaus");
         assert_eq!(record.identifier, "inventaire:e1");

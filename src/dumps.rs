@@ -36,7 +36,8 @@ const WORK_FIELDS: [&str; 7] = [
     "subtitle",
     "title",
 ];
-const EDITION_FIELDS: [&str; 25] = [
+const EDITION_FIELDS: [&str; 26] = [
+    "authors",
     "by_statement",
     "contributions",
     "contributors",
@@ -149,6 +150,11 @@ pub const FLAG_COVER: u8 = 2;
 pub const FLAG_PUBLISHER: u8 = 4;
 pub const FLAG_READABLE: u8 = 8;
 pub const FLAG_SCAN: u8 = 16;
+/// Some edition is more than the announcement of a bookseller.
+pub const FLAG_RECORDED: u8 = 32;
+const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
+/// A helper named as an author by fewer than one in this many editions is none.
+const COAUTHOR_SHARE: usize = 10;
 
 struct Named<R> {
     name: String,
@@ -1098,9 +1104,51 @@ pub struct Titles {
     claimed_covers: Vec<bool>,
     pub contributors: HashMap<u32, Vec<(usize, people::Credit)>>,
     descriptions: HashMap<u32, Vec<(usize, String)>>,
+    helpers: HashSet<u64>,
+    coauthors: HashMap<u32, Vec<u32>>,
 }
 
 impl Titles {
+    /// Notes who helped with an edition and who wrote it together, in any language.
+    fn credit(&mut self, edition: &Edition) {
+        let work = edition.work;
+        if !edition.coauthors.is_empty() {
+            self.coauthors.entry(work).or_default().extend(&edition.coauthors);
+        }
+        let helping =
+            edition.contributors.iter().filter(|(role, _)| HELPERS.contains(role));
+        for (_, name) in helping.filter(|_| edition.has_readers) {
+            self.helpers.insert(helper_key(work, name));
+        }
+    }
+
+    /// Drops translators, illustrators and narrators from the authors after the first,
+    /// unless a fair share of the editions names them as authors.
+    fn without_helpers(
+        &self,
+        work: u32,
+        mut ids: Vec<u32>,
+        editions: u16,
+        authors: &Authors,
+    ) -> Vec<u32> {
+        let credited: Vec<u32> = self
+            .coauthors
+            .get(&work)
+            .into_iter()
+            .flatten()
+            .flat_map(|&id| authors.people(id))
+            .collect();
+        let lead = ids.first().copied();
+        ids.retain(|&id| {
+            let name = authors.get(id).map_or("", |author| author.name);
+            let named = credited.iter().filter(|&&other| other == id).count();
+            Some(id) == lead
+                || !self.helpers.contains(&helper_key(work, name))
+                || named * COAUTHOR_SHARE >= usize::from(editions).max(1)
+        });
+        ids
+    }
+
     pub fn has_local_title(&self, work: u32, language: usize, series: &str) -> bool {
         let local = |record: &&TitleRecord| record.language as usize == language;
         let mut records = self.of(work).iter().filter(local);
@@ -1358,6 +1406,9 @@ struct Edition {
     covers: Vec<u32>,
     isbns: Vec<u32>,
     contributors: Vec<(&'static str, String)>,
+    /// The Open Library numbers of two or more authors of a work with readers.
+    coauthors: Vec<u32>,
+    has_readers: bool,
     description: String,
 }
 
@@ -1506,6 +1557,7 @@ fn edition_flags(edition: &Value) -> u8 {
         (has_items(edition, "publishers"), FLAG_PUBLISHER),
         (readable, FLAG_READABLE),
         (!text(edition, "ocaid").is_empty(), FLAG_SCAN),
+        (!is_announcement(edition), FLAG_RECORDED),
     ];
     flags.iter().filter(|(set, _)| *set).fold(0, |all, (_, flag)| all | flag)
 }
@@ -1518,6 +1570,17 @@ fn published_languages(facts: &Facts) -> u64 {
 fn first_language(counts: &[u16; LANGUAGE_COUNT]) -> u8 {
     let found = counts.iter().position(|&count| count > 0);
     found.map_or(u8::MAX, |language| language as u8)
+}
+
+fn coauthors_of(edition: &Value) -> Vec<u32> {
+    let numbers = keys(edition, "authors").filter_map(|key| ol_id(key.as_bytes()));
+    let numbers: Vec<u32> = numbers.collect();
+    if numbers.len() > 1 { numbers } else { Vec::new() }
+}
+
+fn helper_key(work: u32, name: &str) -> u64 {
+    let name = libraries::name_key(name);
+    libraries::hash(&[&work.to_le_bytes(), name.as_bytes()])
 }
 
 fn edition_from(
@@ -1583,6 +1646,11 @@ fn edition_from(
         },
         isbns: isbns(edition).filter_map(catalog::isbn_key).collect(),
         contributors,
+        coauthors: match signal {
+            Some(_) => coauthors_of(edition),
+            None => Vec::new(),
+        },
+        has_readers: signal.is_some(),
         description: match is_read {
             true => catalog::clean_description(description_of(edition)),
             false => String::new(),
@@ -1612,6 +1680,7 @@ impl Default for Collected {
 impl Collected {
     fn absorb(&mut self, edition: &Edition) {
         let titles = &mut self.titles;
+        titles.credit(edition);
         if edition.publisher > 0 {
             *titles.publisher_editions.entry(edition.publisher).or_default() += 1;
         }
@@ -1860,6 +1929,8 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     let title = libraries::sanitized(text(work, "title"));
     let title = title.as_str();
     let authors = author_ids(work, context.authors);
+    let authors =
+        context.titles.without_helpers(id, authors, facts.editions, context.authors);
     let subjects: Vec<&str> = strings(work, "subjects").collect();
     let description = catalog::clean_description(description_of(work));
     let traits = Traits {
@@ -2196,6 +2267,31 @@ mod tests {
             imprint: publisher.to_string(),
             ..Edition::default()
         }
+    }
+
+    #[test]
+    fn helpers_few_editions_call_authors_are_none() {
+        let mut authors = Authors::default();
+        for (id, name) in [(1, "Mara Vell"), (2, "Ilo Brand"), (3, "Edda Moor")] {
+            authors.add(id, name);
+        }
+        let edition = |role: &'static str, name: &str, coauthors: &[u32]| Edition {
+            work: 7,
+            contributors: vec![(role, name.to_string())],
+            coauthors: coauthors.to_vec(),
+            has_readers: true,
+            ..Edition::default()
+        };
+        let mut titles = Titles::default();
+        titles.credit(&edition("illustrator", "Brand, Ilo", &[1, 2]));
+        titles.credit(&edition("editor", "Edda Moor", &[]));
+        let writers = |work, editions| {
+            titles.without_helpers(work, vec![1, 2, 3], editions, &authors)
+        };
+        assert_eq!(writers(7, 40), [1, 3]);
+        assert_eq!(writers(7, 4), [1, 2, 3]);
+        assert_eq!(writers(8, 40), [1, 2, 3]);
+        assert_eq!(titles.without_helpers(7, vec![2, 1], 40, &authors), [2, 1]);
     }
 
     #[test]

@@ -91,6 +91,7 @@ const STATEMENT_CUES: [(&str, &[&str]); 4] = [
     (
         "illustrator",
         &[
+            r"il\.",
             r"ill\.(?: von| door| van|:)?",
             r"illustr(?:iert|ationen|ated|ations|erad|ationer)(?: von| by| av|:)?",
             r"mit (?:farbigen |vielen |zahlreichen )?(?:bildern|zeichnungen) von",
@@ -359,6 +360,7 @@ mod tests {
                 vec![credit("translator", "데보라 스미스")],
             ),
             ("Charles Dickens", vec![]),
+            ("Mara Vell ; [il. Ilo Brand]", vec![credit("illustrator", "Ilo Brand")]),
             (
                 "Mara Vell ; translated by Ilo and Edda Brand",
                 vec![

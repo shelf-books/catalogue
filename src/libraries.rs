@@ -2191,6 +2191,8 @@ pub struct Details {
     pub series: String,
     pub volume: u16,
     pub authorities: Vec<String>,
+    /// The name `authorities` belong to, empty when the record names nobody.
+    pub writer: String,
     pub translators: Vec<(usize, String)>,
     pub contributors: Vec<(usize, people::Credit)>,
     pub editions: Vec<(usize, Edition)>,
@@ -2280,6 +2282,7 @@ impl Details {
             ),
             series,
             volume,
+            writer: writer.map_or_else(String::new, |record| record.name.clone()),
             authorities: writer
                 .map_or_else(Vec::new, |record| record.authorities.clone()),
             translators: per_language(translators, MAX_TRANSLATORS),
