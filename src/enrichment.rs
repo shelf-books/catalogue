@@ -1,5 +1,5 @@
 use crate::catalog;
-use crate::dumps::{self, Authors, Book, Titles, WorkFacts};
+use crate::dumps::{self, Authors, Book, Redirects, Titles, WorkFacts};
 use crate::libraries::{clean, is_open_library, match_key, normalized_name, writer_key};
 use crate::tags;
 use std::cmp::Reverse;
@@ -163,16 +163,16 @@ fn open_library_id(text: &str, kind: char) -> Option<u32> {
 }
 
 impl Wikidata {
-    pub fn load(directory: &Path) -> Wikidata {
+    pub fn load(directory: &Path, redirects: &Redirects) -> Wikidata {
         let mut wikidata = Wikidata::default();
         let mut works: HashMap<u32, Vec<u32>> = HashMap::new();
         let mut authors: HashMap<u32, Vec<u32>> = HashMap::new();
         rows(&directory.join("openlibrary.tsv"), |item, text, _| {
             if let Some(work) = open_library_id(text, 'W') {
-                works.entry(item).or_default().push(work);
+                works.entry(item).or_default().push(redirects.work(work));
             }
             if let Some(author) = open_library_id(text, 'A') {
-                authors.entry(item).or_default().push(author);
+                authors.entry(item).or_default().push(redirects.author(author));
             }
         });
         let mut items: HashMap<u32, WikidataWork> = works
@@ -453,11 +453,13 @@ impl Enrichment {
     pub fn load(
         wikidata: Option<&Path>,
         gutenberg: Option<&str>,
+        redirects: &Redirects,
     ) -> (Wikidata, Vec<GutenbergBook>) {
         std::thread::scope(|scope| {
             let books =
                 scope.spawn(|| gutenberg.map(gutenberg_books).unwrap_or_default());
-            let linked = wikidata.map(Wikidata::load).unwrap_or_default();
+            let linked = wikidata.map(|directory| Wikidata::load(directory, redirects));
+            let linked = linked.unwrap_or_default();
             (linked, books.join().expect("gutenberg"))
         })
     }
@@ -632,8 +634,9 @@ mod tests {
                 "openlibrary",
                 entity(99, "\"OL66554W\"")
                     + &entity(170583, "\"OL66554W\"")
+                    + &entity(170583, "\"OL5W\"")
                     + &entity(36322, "\"OL21594A\"")
-                    + &entity(7, "\"OL21594A\""),
+                    + &entity(7, "\"OL6A\""),
             ),
             ("language", "?item\t?value\n".to_string() + &entity(170583, "\"en\"")),
             ("gutenberg", entity(170583, "\"1342\"")),
@@ -661,8 +664,14 @@ mod tests {
         for (name, content) in files {
             std::fs::write(directory.join(format!("{name}.tsv")), content).unwrap();
         }
-        let wikidata = Wikidata::load(&directory);
+        let redirects = Redirects {
+            works: HashMap::from([(5, 66554)]),
+            authors: HashMap::from([(6, 21594)]),
+        };
+        let wikidata = Wikidata::load(&directory, &redirects);
+        assert_eq!((wikidata.works.len(), wikidata.authors.len()), (1, 1));
         let work = &wikidata.works[&66554];
+        assert!(!work.shared, "an old id of the same work is no other work");
         assert_eq!((work.item, work.language.as_str()), (170583, "en"));
         assert_eq!(work.gutenberg, [1342]);
         assert_eq!(work.labels[0], ("ja".to_string(), "高慢と偏見".to_string()));

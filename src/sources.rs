@@ -721,7 +721,7 @@ fn scan_base(options: &Options, built: &Built) -> (Base, (Titles, Isbns)) {
             let authors = scope.spawn(|| dumps::authors(source, &redirects));
             let editions =
                 scope.spawn(|| dumps::editions(source, built, &signals, &redirects));
-            let enrichment = Enrichment::load(wikidata, gutenberg);
+            let enrichment = Enrichment::load(wikidata, gutenberg, &redirects);
             let authors = authors.join().expect("authors");
             (authors, editions.join().expect("editions"), enrichment)
         });

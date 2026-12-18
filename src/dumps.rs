@@ -569,8 +569,8 @@ const MAX_REDIRECT_HOPS: usize = 8;
 /// Where Open Library sends merged works and authors.
 #[derive(Default)]
 pub struct Redirects {
-    works: HashMap<u32, u32>,
-    authors: HashMap<u32, u32>,
+    pub works: HashMap<u32, u32>,
+    pub authors: HashMap<u32, u32>,
 }
 
 fn follow(redirects: &HashMap<u32, u32>, id: u32) -> u32 {
