@@ -121,6 +121,7 @@ const EDITION_REMARKS: &[&str] = &[
 /// also at the end of a compound.
 const EDITION_WORDS: [&str; 7] =
     ["edition", "édition", "edición", "edicion", "edição", "edicao", "edizione"];
+const SERIES_ENDINGS: [&str; 2] = [" novels", " series"];
 const EDITION_ENDINGS: [&str; 4] = ["ausgabe", "utgåva", "utgave", "udgave"];
 const VOLUME_WORDS: &[&str] =
     &["book", "bk", "bk.", "vol", "vol.", "volume", "no.", "part"];
@@ -226,6 +227,31 @@ const READER_VERDICTS: &[&str] = &[
 ];
 
 const JUDGED_WORDS: usize = 25;
+const FOREIGN_WORDS: usize = 3;
+const FOREIGN_WORD_SHARE: usize = 25;
+const ESTONIAN: &str = "äöõüšž";
+/// The letters Latin languages add to a to z. Estonian also has no `y`.
+const ALPHABETS: [(&str, &str); 19] = [
+    ("de", "äöüß"),
+    ("fr", "àâæçéèêëîïôœùûüÿ"),
+    ("es", "áéíóúñü"),
+    ("et", ESTONIAN),
+    ("sv", "åäöéàü"),
+    ("pl", "ąćęłńóśźż"),
+    ("cs", "áčďéěíňóřšťúůýž"),
+    ("fi", "äöåšž"),
+    ("lv", "āčēģīķļņōŗšūž"),
+    ("pt", "áâãàçéêíóôõúü"),
+    ("it", "àèéìíîòóùú"),
+    ("nl", "éèëêïíóöüáú"),
+    ("da", "æøåéü"),
+    ("no", "æøåéèêòóô"),
+    ("hu", "áéíóöőúüű"),
+    ("ro", "ăâîșşțţ"),
+    ("tr", "çğıöşüâîû"),
+    ("ca", "àçèéíïòóúü"),
+    ("lt", "ąčęėįšųūž"),
+];
 const MIN_STOP_WORD_SHARE: f32 = 0.05;
 const MAX_STOP_WORD_BYTES: usize = 16;
 
@@ -1301,6 +1327,21 @@ pub fn localized_title(title: &str, label: &str, language: usize) -> Option<Stri
     (!label.is_empty() && (translated || written) && !same).then(|| label.to_string())
 }
 
+/// Whether too many words have a letter that `letters`, the ones a language adds to
+/// a to z, lacks. A few are names and quotations.
+fn lacks_letters(text: &str, words: usize, letters: &str) -> bool {
+    let is_foreign = |letter: char| {
+        let accented = ('\u{df}'..'\u{250}').contains(&letter);
+        accented && !letters.contains(letter) || letter == 'y' && letters == ESTONIAN
+    };
+    let lowered = text.to_lowercase();
+    let foreign = lowered
+        .split(|character: char| !character.is_alphabetic())
+        .filter(|word| word.chars().any(is_foreign))
+        .count();
+    foreign >= FOREIGN_WORDS && foreign * FOREIGN_WORD_SHARE >= words
+}
+
 pub fn detect_language(text: &str) -> Option<usize> {
     if is_mostly_hangul(text) {
         return Some(crate::language_index("ko"));
@@ -1321,7 +1362,12 @@ pub fn detect_language(text: &str) -> Option<usize> {
     if let Some((_, code)) = scripts.iter().find(|(script, _)| script(text)) {
         return Some(crate::language_index(code));
     }
-    let (hits, words) = stop_word_hits(text);
+    let (mut hits, words) = stop_word_hits(text);
+    for (code, letters) in ALPHABETS {
+        if lacks_letters(text, words, letters) {
+            hits[crate::language_index(code)] = 0;
+        }
+    }
     let best = (0..hits.len()).max_by_key(|&language| hits[language])?;
     let others = hits.iter().enumerate().filter(|&(language, _)| language != best);
     let runner_up = others.map(|(_, &count)| count).max().unwrap_or(0);
@@ -1589,19 +1635,32 @@ fn is_noise(inner: &str) -> bool {
         EDITION_WORDS.contains(&word)
             || EDITION_ENDINGS.iter().any(|ending| word.ends_with(ending))
     };
+    let nested = lowered.find(['(', '[']).map(|start| &lowered[start + 1..]);
     lowered.split(' ').any(is_edition)
+        || nested.is_some_and(|inner| is_noise(inner.trim_end_matches([')', ']'])))
+        || SERIES_ENDINGS.iter().any(|ending| lowered.ends_with(ending))
         || lowered.ends_with(" text")
         || NOISE_WORDS.contains(&lowered.as_str())
         || numbered
         || counted
 }
 
+/// Where the bracket `text` starts with is closed, past the pairs inside it.
+fn closing(text: &str) -> Option<usize> {
+    let (opener, closer) = if text.starts_with('(') { ('(', ')') } else { ('[', ']') };
+    let mut depth = 0;
+    let at = text.char_indices().find(|&(_, letter)| {
+        depth += i32::from(letter == opener) - i32::from(letter == closer);
+        depth == 0
+    });
+    at.map(|(index, _)| index)
+}
+
 fn without_noise(title: &str) -> String {
     let mut kept = String::with_capacity(title.len());
     let mut rest = title;
     while let Some(start) = rest.find(['(', '[']) {
-        let closer = if rest[start..].starts_with('(') { ')' } else { ']' };
-        let end = rest[start..].find(closer).map(|end| start + end);
+        let end = closing(&rest[start..]).map(|end| start + end);
         kept.push_str(&rest[..start]);
         let Some(end) = end else {
             rest = &rest[start + 1..];
@@ -1841,7 +1900,8 @@ fn with_first_capital(title: &str, code: &str) -> String {
     if is_word && has_case { capitalized(title) } else { title.to_string() }
 }
 
-/// Numbers the volumes of a series that all have its name as their title.
+/// Numbers the volumes of a series that all have its name as their title. Where most
+/// volumes have titles of their own, one named like the series needs no number.
 pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     let key = |entry: &Entry| {
         (title_key(&entry.title, &[]), books[entry.book].authors.first().copied())
@@ -1850,9 +1910,21 @@ pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     for entry in entries.iter() {
         volumes.entry(key(entry)).or_default().push(entry.series_position);
     }
+    let series = |entry: &Entry| {
+        (series_key(&entry.series), books[entry.book].authors.first().copied())
+    };
+    let mut sizes: HashMap<_, usize> = HashMap::new();
+    for entry in entries.iter().filter(|entry| entry.series_position > 0) {
+        *sizes.entry(series(entry)).or_default() += 1;
+    }
     for entry in entries {
         let positions = &volumes[&key(entry)];
-        if positions.len() > 1 && positions.iter().all(|&position| position > 0) {
+        let size = sizes.get(&series(entry)).copied().unwrap_or(0);
+        let is_usual = positions.len() * 2 > size;
+        if positions.len() > 1
+            && is_usual
+            && positions.iter().all(|&position| position > 0)
+        {
             entry.title = format!("{} {}", entry.title, entry.series_position);
         }
     }
@@ -1932,16 +2004,21 @@ impl<'a> Resolver<'a> {
     }
 
     fn unshouted(&self, title: String, records: &[&TitleRecord], code: &str) -> String {
-        if !is_shouted(&title) {
+        let is_word = !title.contains(' ')
+            && title.chars().count() > 1
+            && title.chars().all(char::is_uppercase);
+        if !is_word && !is_shouted(&title) {
             return title;
         }
         let key = title_key(&title, &[]);
         let cased = records
             .iter()
             .map(|record| tidy_title(self.title(record)))
-            .find(|spelling| !is_shouted(spelling) && title_key(spelling, &[]) == key);
+            .filter(|spelling| spelling.chars().any(char::is_lowercase))
+            .find(|spelling| title_key(spelling, &[]) == key);
         match cased {
             Some(spelling) => spelling,
+            None if is_word => title,
             None => recased(&title, code),
         }
     }
@@ -2789,9 +2866,61 @@ mod tests {
             ("Humboldts gÃ¥va", "Humboldts gåva"),
             ("Mia\u{200b}  paket &#63;", "Mia paket ?"),
             ("Das Buch (Band 2)", "Das Buch (Band 2)"),
+            ("HARBOUR (Harbour Novels (Paperback))", "HARBOUR"),
+            ("Harbour (Lantern Isles Novels)", "Harbour"),
+            ("Harbour (A (Short) Story)", "Harbour (A (Short) Story)"),
         ] {
             assert_eq!(tidy_title(title), expected, "{title}");
         }
+    }
+
+    #[test]
+    fn one_shouted_word_takes_the_case_another_edition_gives_it() {
+        let mut titles = Titles::default();
+        titles.add((7, 0), "HARBOUR", ("", 0), 2004);
+        titles.add((7, 0), "Harbour", ("", 0), 2006);
+        titles.sort();
+        let resolver = Resolver { titles: &titles, language: 0 };
+        let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
+        let unshouted = |title: &str| resolver.unshouted(title.into(), &records, "en");
+        assert_eq!(unshouted("HARBOUR"), "Harbour");
+        assert_eq!(unshouted("NATO"), "NATO");
+    }
+
+    #[test]
+    fn only_series_without_titles_of_their_own_get_numbers() {
+        let book = Book { authors: vec![7], ..Book::default() };
+        let numbered = |titles: &[&str]| {
+            let entry = |(index, title): (usize, &&str)| Entry {
+                title: title.to_string(),
+                series: "Lantern".to_string(),
+                series_position: index as u16 + 1,
+                ..Entry::default()
+            };
+            let mut entries: Vec<Entry> = titles.iter().enumerate().map(entry).collect();
+            number_volumes(&mut entries, std::slice::from_ref(&book));
+            entries.into_iter().map(|entry| entry.title).collect::<Vec<_>>()
+        };
+        assert_eq!(numbered(&["Lantern", "Lantern"]), ["Lantern 1", "Lantern 2"]);
+        let named = ["Lantern", "Lantern", "Tide", "Storm"];
+        assert_eq!(numbered(&named), named);
+    }
+
+    #[test]
+    fn descriptions_with_letters_a_language_lacks_are_not_in_it() {
+        let code =
+            |text: &str| detect_language(text).map(|index| SOURCE_LANGUAGES[index]);
+        let czech = "Závěrečný díl příběhu vypráví o zápase rybářů s bouří nad ostrovem.";
+        assert_ne!(code(czech), Some("et"));
+        let portuguese = "Uma história que emociona: a canção do porto, a solidão e a \
+                          paixão que mudará para sempre a região.";
+        assert_ne!(code(portuguese), Some("es"));
+        let finnish = "Kylän ja meren tarina, jossa ystävyys ja pysyvyys yhdistyvät ja \
+                       kysymys menneisyydestä herää.";
+        assert_ne!(code(finnish), Some("et"));
+        let quoting = "La historia de una niña que vive en São João con su padre y que \
+                       para siempre recuerda el mar.";
+        assert_eq!(code(quoting), Some("es"));
     }
 
     #[test]
