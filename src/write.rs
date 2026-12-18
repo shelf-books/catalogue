@@ -647,6 +647,7 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
         }
         let (series, position) =
             edition.series.map_or((0, 0), |(at, place)| (at + 1, place));
+        let [editions_low, editions_high] = edition.editions.to_le_bytes();
         rows.push(EditionRow {
             work: edition.work,
             group: group as u32,
@@ -660,10 +661,10 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
             year: edition.year,
             language: edition.language,
             rating: edition.rating,
-            editions: edition.editions,
+            editions_low,
             cover_source: edition.cover_source,
             is_companion: u8::from(edition.is_companion),
-            unused: 0,
+            editions_high,
         });
     }
 
@@ -775,6 +776,7 @@ mod tests {
             popularity: 1.0 / work as f32,
             cover_source: 1,
             series: Some((0, work)),
+            editions: 300 * work as u16,
             ..Edition::default()
         };
         let mut catalogue = Catalogue {
@@ -809,6 +811,7 @@ mod tests {
         assert_eq!(books.members(group).len(), 2);
         let german = books.member(group, books.language("de").unwrap()).unwrap();
         assert_eq!(books.card(books.edition(german)).title, "Der stille Hafen");
+        assert_eq!(books.edition(german).editions(), 600, "counts past 255");
         assert_eq!(books.group(99), books.group(3));
         let found = books.isbn(747_532_699).map(|number| books.edition(number).work);
         assert_eq!(found, Some(3));

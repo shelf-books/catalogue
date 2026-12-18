@@ -142,7 +142,7 @@ impl<'a> Language<'a> {
                 readers: edition.readers,
                 ratings: u16::try_from(edition.ratings).unwrap_or(u16::MAX),
                 mean_rating: f32::from(edition.rating) / 20.0,
-                editions: u16::from(edition.editions),
+                editions: edition.editions,
             })
             .collect();
         let language = language_index(self.code);

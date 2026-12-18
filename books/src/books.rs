@@ -27,15 +27,19 @@ pub struct Edition {
     pub year: u16,
     pub language: u8,
     pub rating: u8,
-    pub editions: u8,
+    pub editions_low: u8,
     pub cover_source: u8,
     pub is_companion: u8,
-    pub unused: u8,
+    pub editions_high: u8,
 }
 
 impl Edition {
     pub fn rating(&self) -> f64 {
         f64::from(self.rating) / 20.0
+    }
+
+    pub fn editions(&self) -> u16 {
+        u16::from_le_bytes([self.editions_low, self.editions_high])
     }
 
     pub fn series(&self) -> Option<u32> {

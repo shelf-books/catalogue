@@ -199,7 +199,7 @@ fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
         readers: book.signal.readers(),
         ratings: u32::from(book.signal.ratings),
         rating: (book.signal.mean_rating() * 20.0).round() as u8,
-        editions: book.editions.min(u16::from(u8::MAX)) as u8,
+        editions: book.editions,
         popularity,
         is_companion: search::is_companion(&full_title) || search::is_omnibus(work.title),
         details: details.encode(&[]).into_boxed_slice(),
