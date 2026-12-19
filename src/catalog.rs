@@ -1900,9 +1900,15 @@ fn with_first_capital(title: &str, code: &str) -> String {
     if is_word && has_case { capitalized(title) } else { title.to_string() }
 }
 
+/// The title without its number, for `<series> <number>`.
+fn series_title(entry: &Entry) -> Option<String> {
+    let title = entry.title.strip_suffix(&format!(" {}", entry.series_position))?;
+    (title_key(title, &[]) == title_key(&entry.series, &[])).then(|| title.to_string())
+}
+
 /// Numbers the volumes of a series that all have its name as their title. Where most
 /// volumes have titles of their own, one named like the series needs no number, nor do
-/// copies of one volume.
+/// copies of one volume. Library records number a title like its series themselves.
 pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     let key = |entry: &Entry| {
         (title_key(&entry.title, &[]), books[entry.book].authors.first().copied())
@@ -1918,10 +1924,20 @@ pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     for entry in entries.iter().filter(|entry| entry.series_position > 0) {
         members.entry(series(entry)).or_default().insert(entry.series_position);
     }
+    let mut unnamed: HashMap<_, HashSet<u16>> = HashMap::new();
+    for entry in entries.iter().filter(|entry| series_title(entry).is_some()) {
+        unnamed.entry(series(entry)).or_default().insert(entry.series_position);
+    }
     for entry in entries {
         let positions = &volumes[&key(entry)];
         let size = members.get(&series(entry)).map_or(0, HashSet::len);
         let is_usual = positions.len() * 2 > size;
+        let numbered = unnamed.get(&series(entry)).map_or(0, HashSet::len);
+        let is_named = size > 1 && numbered * 2 <= size;
+        if let Some(title) = series_title(entry).filter(|_| is_named) {
+            entry.title = title;
+            continue;
+        }
         if positions.len() > 1 && is_usual && !positions.contains(&0) {
             entry.title = format!("{} {}", entry.title, entry.series_position);
         }
@@ -3294,6 +3310,30 @@ mod tests {
         number_volumes(&mut entries, std::slice::from_ref(&book));
         let titles = entries.each_ref().map(|entry| entry.title.as_str());
         assert_eq!(titles, ["Lantern", "Lantern", "Tide"]);
+    }
+
+    #[test]
+    fn a_library_number_goes_where_other_volumes_have_titles() {
+        let book = Book { authors: vec![7], ..Book::default() };
+        let numbered = |titles: &[&str]| {
+            let entry = |(index, title): (usize, &&str)| Entry {
+                title: title.to_string(),
+                series: "Lantern".to_string(),
+                series_position: index as u16 + 1,
+                ..Entry::default()
+            };
+            let mut entries: Vec<Entry> = titles.iter().enumerate().map(entry).collect();
+            number_volumes(&mut entries, std::slice::from_ref(&book));
+            entries.into_iter().map(|entry| entry.title).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            numbered(&["Lantern 1", "Tide", "Storm"]),
+            ["Lantern", "Tide", "Storm"]
+        );
+        assert_eq!(numbered(&["Lantern 1", "Tide"]), ["Lantern", "Tide"]);
+        let manga = ["Lantern 1", "Lantern 2", "Lantern 3"];
+        assert_eq!(numbered(&manga), manga);
+        assert_eq!(numbered(&["Lantern 1"]), ["Lantern 1"]);
     }
 
     #[test]

@@ -23,6 +23,7 @@ pub struct WikidataWork {
     pub subjects: Vec<String>,
     pub series: Vec<WikidataSeries>,
     pub year: u16,
+    pub unpublished: bool,
     pub shared: bool,
 }
 
@@ -215,7 +216,7 @@ impl Wikidata {
         });
         rows(&directory.join("unpublished.tsv"), |item, _, _| {
             if let Some(linked) = items.get_mut(&item) {
-                linked.year = 0;
+                (linked.year, linked.unpublished) = (0, true);
             }
         });
         wikidata.written = written_years(&directory.join("written.tsv"));
@@ -296,12 +297,18 @@ impl Wikidata {
     }
 
     /// Drops books nobody has published yet: only booksellers announce them, and their
-    /// Wikidata item has no publication date.
+    /// Wikidata item has no publication date. Where it says so explicitly, not even the
+    /// planned number of pages counts.
     pub fn drop_unpublished(&self, books: &mut Vec<Book>, facts: &WorkFacts) {
         books.retain(|book| {
-            let undated =
-                self.works.get(&book.work).is_some_and(|linked| linked.year == 0);
-            !undated || facts.of(book.work).has(dumps::FLAG_RECORDED)
+            let Some(linked) = self.works.get(&book.work) else {
+                return true;
+            };
+            let proof = match linked.unpublished {
+                true => dumps::FLAG_SOURCED,
+                false => dumps::FLAG_RECORDED,
+            };
+            linked.year > 0 || facts.of(book.work).has(proof)
         });
     }
 
@@ -569,7 +576,14 @@ mod tests {
     #[test]
     fn announced_books_without_a_publication_date_dropped() {
         let linked = |year| WikidataWork { year, ..WikidataWork::default() };
-        let works = HashMap::from([(1, linked(0)), (2, linked(0)), (3, linked(2012))]);
+        let unpublished = || WikidataWork { unpublished: true, ..linked(0) };
+        let works = HashMap::from([
+            (1, linked(0)),
+            (2, linked(0)),
+            (3, linked(2012)),
+            (5, unpublished()),
+            (6, unpublished()),
+        ]);
         let wikidata = Wikidata { works, ..Wikidata::default() };
         let mut facts = WorkFacts::default();
         let flagged =
@@ -577,11 +591,13 @@ mod tests {
         facts.absorb(1, &flagged(dumps::FLAG_ISBN));
         facts.absorb(2, &flagged(dumps::FLAG_ISBN));
         facts.absorb(2, &flagged(dumps::FLAG_RECORDED));
+        facts.absorb(5, &flagged(dumps::FLAG_RECORDED));
+        facts.absorb(6, &flagged(dumps::FLAG_RECORDED | dumps::FLAG_SOURCED));
         let book = |work| Book { work, ..Book::default() };
-        let mut books: Vec<Book> = (1..=4).map(book).collect();
+        let mut books: Vec<Book> = (1..=6).map(book).collect();
         wikidata.drop_unpublished(&mut books, &facts);
         let kept: Vec<u32> = books.iter().map(|book| book.work).collect();
-        assert_eq!(kept, [2, 3, 4]);
+        assert_eq!(kept, [2, 3, 4, 6]);
     }
 
     #[test]

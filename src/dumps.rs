@@ -152,6 +152,8 @@ pub const FLAG_READABLE: u8 = 8;
 pub const FLAG_SCAN: u8 = 16;
 /// Some edition is more than the announcement of a bookseller.
 pub const FLAG_RECORDED: u8 = 32;
+/// Some edition is known from more than booksellers.
+pub const FLAG_SOURCED: u8 = 64;
 const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
 /// A helper named as an author by fewer than one in this many editions is none.
 const COAUTHOR_SHARE: usize = 10;
@@ -531,16 +533,19 @@ pub fn plausible_year(year: u16, has_isbn: bool, format: u8) -> u16 {
     if too_early { 0 } else { year }
 }
 
-/// A bookseller's announcement: no pages, no format, no record of a library.
-fn is_announcement(edition: &Value) -> bool {
+fn is_from_sellers(edition: &Value) -> bool {
     let mut sources = strings(edition, "source_records").peekable();
     let from_seller =
         |source: &str| BOOKSELLER_RECORDS.iter().any(|seller| source.starts_with(seller));
-    let only_sellers = sources.peek().is_some() && sources.all(from_seller);
+    sources.peek().is_some() && sources.all(from_seller)
+}
+
+/// A bookseller's announcement: no pages, no format, no record of a library.
+fn is_announcement(edition: &Value) -> bool {
     let described = edition.get("number_of_pages").is_some()
         || !text(edition, "pagination").is_empty()
         || !text(edition, "physical_format").is_empty();
-    only_sellers && !described
+    is_from_sellers(edition) && !described
 }
 
 fn edition_year(edition: &Value) -> u16 {
@@ -1558,6 +1563,7 @@ fn edition_flags(edition: &Value) -> u8 {
         (readable, FLAG_READABLE),
         (!text(edition, "ocaid").is_empty(), FLAG_SCAN),
         (!is_announcement(edition), FLAG_RECORDED),
+        (!is_from_sellers(edition), FLAG_SOURCED),
     ];
     flags.iter().filter(|(set, _)| *set).fold(0, |all, (_, flag)| all | flag)
 }
