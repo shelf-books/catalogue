@@ -1,10 +1,12 @@
 use crate::catalog;
 use crate::dumps;
+use crate::libraries;
 use crate::libraries::price_of;
 use crate::libraries::{
     COMIC, EBOOK, HARDCOVER, MAX_VOLUME, Record, Source, author_name,
 };
 use crate::libraries::{capitalized, clean, first_number, format_of, normalized_name};
+use crate::marc;
 use crate::people;
 use crate::release;
 use crate::tags::{self, Classes};
@@ -66,6 +68,7 @@ const NLK_SUBJECTS: [(&str, &str); 11] = [
     ("동화", "fairy tales"),
     ("단편", "fiction / short stories"),
 ];
+const NLK_SKIPPED: [&str; 5] = ["문제집", "참고서", "교과서", "학위논문", "보고서"];
 const NLK_KIDS: [&str; 4] = ["동화", "그림책", "어린이", "아동"];
 const BNB_RESOURCE: &str = "http://bnb.data.bl.uk/id/resource/";
 const BNB_SERIES: &str = "http://bnb.data.bl.uk/id/series/";
@@ -154,6 +157,8 @@ const CINII_SUBJECTS: [(&str, &str); 16] = [
 ];
 const JAPANESE_LIFE_STORIES: [&str; 8] =
     ["自伝", "自叙伝", "伝記", "評伝", "回想録", "回顧録", "日記", "手記"];
+const JAPANESE_REPORTS: [&str; 6] =
+    ["報告書", "論文集", "研究報告", "紀要", "問題集", "調査報告"];
 const CINII_KIDS: [&str; 4] = ["絵本", "童話", "児童", "こども"];
 const CINII_ROLES: [&str; 14] = [
     "作・絵",
@@ -412,9 +417,6 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
     let teen = mentions(&terms, &["ungdomsböcker"]);
     let life_story = mentions(&terms, &LIBRIS_LIFE_STORIES)
         || codes.iter().any(|code| code.starts_with('L'));
-    if subjects.is_empty() && !fiction_class && !kid && !teen && !life_story {
-        return None;
-    }
     if life_story && !fiction_class && !subjects.contains(&"fiction") {
         subjects.push(BIOGRAPHY);
     }
@@ -527,7 +529,7 @@ pub fn nlk_record(chunk: &str) -> Option<Record> {
     });
     let kid = mentions(&terms, &NLK_KIDS);
     let teen = mentions(&terms, &["청소년"]);
-    if subjects.is_empty() && !kid && !teen {
+    if mentions(&terms, &NLK_SKIPPED) {
         return None;
     }
     let isbns = isbn_keys(texts(&value["isbn"]).into_iter());
@@ -635,8 +637,7 @@ impl BnbDraft {
     }
 
     fn is_usable(&self) -> bool {
-        let literary = self.is_fiction() || self.form().is_some() || self.is_life_story();
-        literary && self.english && !self.isbns.is_empty() && !self.title.is_empty()
+        self.english && !self.isbns.is_empty() && !self.title.is_empty()
     }
 
     fn record(self, labels: &Labels) -> Record {
@@ -686,7 +687,6 @@ impl BnbDraft {
             classes,
             subjects,
             themes,
-            joins_only: true,
             ..Record::default()
         }
     }
@@ -905,7 +905,6 @@ impl NbtDraft {
             contributors,
             classes,
             subjects,
-            joins_only: self.genres.is_empty(),
             ..Record::default()
         }
     }
@@ -1034,7 +1033,7 @@ pub fn cinii_record(line: &str) -> Option<Record> {
     let literary = mentions(&terms, &CINII_LITERATURE) || !subjects.is_empty();
     let life_story = !literary && mentions(&terms, &JAPANESE_LIFE_STORIES);
     subjects.extend(life_story.then_some(BIOGRAPHY));
-    let joins_only = !literary && !life_story;
+    let joins_only = mentions(&terms, &JAPANESE_REPORTS);
     let traits =
         Traits { kid: mentions(&terms, &CINII_KIDS), teen: false, fiction: literary };
     let (subjects, classes) = finished(subjects, &traits);
@@ -1064,8 +1063,6 @@ pub fn cinii_record(line: &str) -> Option<Record> {
     .filter(|record| !record.title.is_empty() && !record.isbns.is_empty())
 }
 
-const NCL_LITERATURE: [&str; 2] = ["語言/文學", "兒童文學"];
-const NCL_SHELVES: [&str; 4] = ["小說", "文學", "漫畫書", "兒童讀物"];
 const NCL_SKIPPED: [&str; 3] = ["有聲出版品", "考試用書", "教科書"];
 const NCL_SUBJECTS: [(&str, &str); 18] = [
     ("漫畫", "comics & graphic novels"),
@@ -1092,6 +1089,21 @@ const NCL_AUTHOR_ROLES: [&str; 11] =
     ["編著", "圖文", "繪著", "圖著", "編撰", "原著", "原作", "著", "作", "撰", "文"];
 const NCL_TRANSLATOR_ROLES: [&str; 3] = ["編譯", "翻譯", "譯"];
 
+const LONGEST_CHINESE_NAME: usize = 3;
+
+/// `喬治.歐威爾(George Orwell)` → `George Orwell`, but `吳宜錚(Sally Wu)` → `吳宜錚`.
+fn ncl_name(name: &str) -> String {
+    let written_out = name
+        .strip_suffix(')')
+        .and_then(|name| name.rsplit_once('('))
+        .filter(|(local, original)| {
+            let is_foreign =
+                local.contains('.') || local.chars().count() > LONGEST_CHINESE_NAME;
+            is_foreign && original.contains(' ')
+        });
+    normalized_name(written_out.map_or(name, |(_, original)| original))
+}
+
 fn ncl_credits(statement: &str) -> (String, Vec<String>) {
     let mut author = String::new();
     let mut translators = Vec::new();
@@ -1100,9 +1112,9 @@ fn ncl_credits(statement: &str) -> (String, Vec<String>) {
         let role =
             |roles: &[&str]| roles.iter().find_map(|role| credit.strip_suffix(role));
         if let Some(name) = role(&NCL_TRANSLATOR_ROLES) {
-            translators.push(clean(name));
+            translators.push(ncl_name(name));
         } else if let Some(name) = role(&NCL_AUTHOR_ROLES).filter(|_| author.is_empty()) {
-            author = clean(name);
+            author = ncl_name(name);
         }
     }
     (author, translators)
@@ -1111,15 +1123,14 @@ fn ncl_credits(statement: &str) -> (String, Vec<String>) {
 pub fn ncl_record(line: &str) -> Option<Record> {
     let value: Value = serde_json::from_str(line).ok()?;
     let field = |key: &str| text(&value[key]);
-    let literature = NCL_LITERATURE.contains(&field("subject"));
-    let shelved = NCL_SHELVES.contains(&field("shelf"));
     let skipped =
         [field("type"), field("shelf")].iter().any(|kind| NCL_SKIPPED.contains(kind));
-    if !(literature || shelved) || skipped || !field("language").contains("中文") {
+    if skipped || !field("language").contains("中文") {
         return None;
     }
     let isbns = isbn_keys([field("isbn")].into_iter());
-    let (full, parallel) = field("title").split_once('=').unwrap_or((field("title"), ""));
+    let statement = field("title").replace("<<", "《").replace(">>", "》");
+    let (full, parallel) = statement.split_once('=').unwrap_or((&statement, ""));
     let title = clean(full.split_once(':').map_or(full, |(main, _)| main));
     let original = clean(parallel.split_once(':').map_or(parallel, |(main, _)| main));
     let terms =
@@ -1211,8 +1222,8 @@ pub fn ndl_record(line: &str) -> Option<Record> {
         teen: false,
         fiction,
     };
-    let joins_only =
-        !fiction && !picture && !life_story && !matches!(form, Some('1' | '2'));
+    let reported = mentions(&[first("title").to_string()], &JAPANESE_REPORTS);
+    let joins_only = reported || mentions(&terms, &JAPANESE_REPORTS);
     let (subjects, classes) = finished(subjects, &traits);
 
     let creators = texts(&value["creators"]).join(" ; ").replace(['[', ']'], "");
@@ -1256,7 +1267,6 @@ pub fn ndl_record(line: &str) -> Option<Record> {
 
 const BANQ_FICTION: [&str; 4] =
     ["Romans, nouvelles, etc.", "Romans", "Fiction", "Bandes dessinées"];
-const BANQ_LITERARY: [&str; 3] = ["Poésie", "Théâtre", "Contes"];
 const BANQ_SUBJECTS: [(&str, &str); 11] = [
     ("policier", "fiction / mystery & detective"),
     ("Enquêtes policières", "fiction / mystery & detective"),
@@ -1301,8 +1311,6 @@ pub fn banq_record(line: &str) -> Option<Record> {
     let terms = vec![genre.to_string(), field(9).to_string()];
     let subjects = mapped(&terms, &BANQ_SUBJECTS);
     let fiction = BANQ_FICTION.contains(&genre);
-    let literary =
-        fiction || BANQ_LITERARY.contains(&genre) || field(16).contains("ittérature");
     let traits =
         Traits { kid: genre == "Ouvrages pour la jeunesse", teen: false, fiction };
     let (subjects, classes) = finished(subjects, &traits);
@@ -1322,7 +1330,6 @@ pub fn banq_record(line: &str) -> Option<Record> {
         year: dumps::year_of(field(12)),
         classes,
         subjects,
-        joins_only: !literary,
         ..Record::default()
     })
     .filter(|record| !record.title.is_empty() && !record.isbns.is_empty())
@@ -1353,8 +1360,6 @@ pub fn libis_record(line: &str, source: Source) -> Option<Record> {
     let codes: Vec<&str> = field("leidinio_udk").split("; ").collect();
     let literature = |code: &&&str| code.starts_with("821") && !code.contains(".09");
     let literary: Vec<&str> = codes.iter().filter(literature).copied().collect();
-    let life_story =
-        codes.iter().any(|code| code.starts_with("929") || code.contains("-94"));
     let forms = LIBIS_FORMS
         .iter()
         .filter(|(suffix, _)| literary.iter().any(|code| code.contains(suffix)));
@@ -1385,7 +1390,6 @@ pub fn libis_record(line: &str, source: Source) -> Option<Record> {
         year: dumps::year_of(field("publikavimo_metai")),
         classes,
         subjects,
-        joins_only: literary.is_empty() && !life_story,
         ..Record::default()
     })
     .filter(|record| !record.title.is_empty() && !record.isbns.is_empty())
@@ -1417,6 +1421,137 @@ fn libis_series(description: &str) -> (String, u16) {
     let (name, number) = inner.split_once(" ; ").unwrap_or((inner, ""));
     let volume = first_number(number).filter(|volume| (1..=MAX_VOLUME).contains(volume));
     (clean(name), volume.unwrap_or_default())
+}
+
+const HBZ_GREY_LITERATURE: [&str; 4] = ["thesis", "proceedings", "report", "schoolbook"];
+const HBZ_FICTION: [&str; 2] = ["fiktionale darstellung", "erzählende literatur"];
+
+fn hbz_is_in(value: &Value, isbns: &[&str], language: usize) -> bool {
+    let codes = items(&value["language"]).into_iter().map(|code| tail(text(&code["id"])));
+    let codes: Vec<&str> = codes.collect();
+    if !codes.is_empty() {
+        return codes.iter().any(|code| catalog::target_language(code) == Some(language));
+    }
+    let detected = catalog::detect_language(text(&value["title"]));
+    isbns.iter().any(|isbn| catalog::isbn_language(isbn) == Some(language))
+        && detected.is_none_or(|detected| detected == language)
+}
+
+/// `Harry Potter, 1: Der Stein der Weisen` of the series `Harry Potter`.
+fn hbz_title(title: &str, parents: &[(&str, u16)]) -> Option<String> {
+    let part = parents.iter().find_map(|&(name, volume)| {
+        let rest = title.strip_prefix(name)?.strip_prefix(", ")?;
+        Some((name, volume, rest.split_once(": ").map_or("", |(_, part)| part)))
+    });
+    match part {
+        None => Some(title.to_string()),
+        Some((name, volume, "")) => (volume > 0).then(|| format!("{name} {volume}")),
+        Some((.., part)) => Some(part.to_string()),
+    }
+}
+
+fn hbz_credits(value: &Value) -> (Option<&Value>, Vec<people::Credit>) {
+    let credits = items(&value["contribution"]);
+    let person = |credit: &&&Value| texts(&credit["agent"]["type"]).contains(&"Person");
+    let role = |credit: &Value| tail(text(&credit["role"]["id"])).to_string();
+    let author = credits.iter().filter(person).find(|credit| role(credit) == "aut");
+    let helping = credits.iter().filter(person).filter_map(|credit| {
+        let name = marc::heading_name(text(&credit["agent"]["label"]));
+        Some((people::role_of(&role(credit))?, name))
+    });
+    let contributors = helping.take(people::MAX_CONTRIBUTORS).collect();
+    (author.map(|credit| &credit["agent"]), contributors)
+}
+
+pub fn hbz_record(line: &str, source: Source) -> Option<Record> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    let kinds = texts(&value["type"]);
+    let numbers = texts(&value["isbn"]);
+    let isbns = isbn_keys(numbers.iter().copied());
+    let language = source.language();
+    if !kinds.contains(&"Book")
+        || isbns.is_empty()
+        || !hbz_is_in(&value, &numbers, language)
+    {
+        return None;
+    }
+
+    let parents: Vec<(&str, u16)> = items(&value["isPartOf"])
+        .into_iter()
+        .map(|part| {
+            let volume = first_number(text(&part["numbering"]));
+            let volume = volume.filter(|volume| (1..=MAX_VOLUME).contains(volume));
+            let parent = items(&part["hasSuperordinate"]).into_iter().next();
+            (parent.map_or("", |parent| text(&parent["label"])), volume.unwrap_or(0))
+        })
+        .filter(|(name, _)| !name.is_empty())
+        .collect();
+    let (series, volume) = parents
+        .iter()
+        .filter(|&&(_, volume)| volume > 0)
+        .find_map(|&(name, volume)| Some((release::parse_series(&[name])?.0, volume)))
+        .unwrap_or_default();
+    let title = hbz_title(text(&value["title"]), &parents)?;
+    let title = clean(title.split(" : ").next().unwrap_or_default());
+
+    let labels = items(&value["natureOfContent"]).into_iter().map(|term| &term["label"]);
+    let terms: Vec<String> =
+        labels.map(text).chain(kinds).map(|term| term.to_lowercase()).collect();
+    let joins_only =
+        mentions(&terms, marc::UNION.skipped) || mentions(&terms, &HBZ_GREY_LITERATURE);
+    let mut subjects = mapped(&terms, marc::UNION.subjects);
+    if terms.iter().any(|term| matches!(term.as_str(), "biography" | "autobiografie")) {
+        subjects.push(BIOGRAPHY);
+    }
+    let traits = Traits {
+        kid: mentions(&terms, marc::UNION.kids),
+        teen: mentions(&terms, marc::UNION.teens),
+        fiction: mentions(&terms, &HBZ_FICTION),
+    };
+    let (subjects, classes) = finished(subjects, &traits);
+    let dewey = items(&value["subject"])
+        .into_iter()
+        .filter(|subject| text(&subject["source"]["label"]).starts_with("Dewey"));
+    let topic =
+        dewey.filter_map(|subject| tags::dewey_topic(text(&subject["notation"]))).next();
+
+    let (author, contributors) = hbz_credits(&value);
+    let name = author.map_or("", |agent| text(&agent["label"]));
+    let name = marc::heading_name(name);
+    let gnd = author.map_or("", |agent| text(&agent["gndIdentifier"]));
+    let gnd = (!gnd.is_empty()).then(|| format!("gnd:{gnd}"));
+    let original = text(&value["exampleOfWork"]["label"]).strip_suffix(" dt.");
+    let publication = items(&value["publication"]).into_iter().next();
+    let published = |key: &str| publication.map_or("", |event| text(&event[key]));
+    let media = items(&value["medium"]);
+    let is_online = |medium: &&Value| text(&medium["label"]) == "Online-Ressource";
+    let control = text(&value["almaMmsId"]);
+    Some(Record {
+        source,
+        id: source.local_id(text(&value["hbzId"]).trim_start_matches("HT")),
+        identifier: format!("hbz:{control}"),
+        language,
+        isbns,
+        title,
+        original: original.map(clean).unwrap_or_default(),
+        series,
+        volume,
+        author: source.author_id(&name),
+        authority: gnd.as_ref().map_or(0, |id| libraries::hash(&[id.as_bytes()])),
+        authorities: gnd.into_iter().collect(),
+        name,
+        translators: marc::translators(&contributors),
+        contributors,
+        publisher: clean(published("publishedBy")),
+        year: dumps::year_of(published("startDate")),
+        format: if media.iter().any(is_online) { EBOOK } else { 0 },
+        classes: Classes { topic, ..classes },
+        subjects,
+        themes: tags::themes_of(texts(&value["subjectslabels"])),
+        joins_only,
+        ..Record::default()
+    })
+    .filter(|record| !record.title.is_empty() && !control.is_empty())
 }
 
 #[cfg(test)]
@@ -1456,7 +1591,8 @@ pub mod tests {
         let memoir = libis_line("lit", "821.172-94", "Atsiminimai");
         assert!(!libis_record(&memoir, Source::LnbLt).expect("memoir").joins_only);
         let criticism = libis_line("lit", "821.172.09", "Recenzijos");
-        assert!(libis_record(&criticism, Source::LnbLt).expect("join").joins_only);
+        let criticism = libis_record(&criticism, Source::LnbLt).expect("criticism");
+        assert!(criticism.subjects.is_empty());
         let volume = libis_line("lit", "821.172-1", "D. 1");
         assert!(libis_record(&volume, Source::LnbLt).is_none());
         assert!(libis_record(&line, Source::LnbLtRu).is_none());
@@ -1491,6 +1627,9 @@ pub mod tests {
         assert_eq!(ncl_credits("林小瑜編著").0, "林小瑜");
         assert_eq!(ncl_credits("幾米圖文").0, "幾米");
         assert_eq!(ncl_credits("金庸著").0, "金庸");
+        assert_eq!(ncl_credits("喬治.歐威爾(George Orwell)著").0, "George Orwell");
+        assert_eq!(ncl_credits("吳宜錚(Sally Wu)著").0, "吳宜錚");
+        assert_eq!(ncl_credits("(明)馮夢龍著").0, "馮夢龍");
         assert_eq!(ncl_credits("村上春樹著；賴明珠編譯").1, ["賴明珠"]);
     }
 
@@ -1539,7 +1678,8 @@ pub mod tests {
             .expect("fixture");
         let records = bnb_records(path.to_str().expect("utf-8 path"));
         std::fs::remove_file(&path).ok();
-        assert_eq!(records.len(), 1);
+        assert_eq!(records.len(), 2);
+        assert!(records[1].subjects.is_empty() && !records[1].joins_only);
         let record = &records[0];
         assert_eq!(record.title, "The subtle knife");
         assert_eq!(record.name, "Philip Pullman");
@@ -1653,12 +1793,14 @@ pub mod tests {
     }
 
     #[test]
-    fn cinii_non_fiction_only_joins_and_foreign_books_skipped() {
+    fn cinii_reports_only_join_and_foreign_books_skipped() {
         let report =
             CINII_NOVEL.replace("ノルウェイの森 : 長編小説", "訪日外国人の消費動向");
         let report = report.replace("講談社文庫", "観光白書");
         let record = cinii_record(&report).expect("record");
-        assert!(record.joins_only);
+        assert!(!record.joins_only && !record.subjects.contains(&"fiction"));
+        let survey = report.replace("観光白書", "調査報告書");
+        assert!(cinii_record(&survey).expect("record").joins_only);
         let english = CINII_NOVEL.replace("ノルウェイの森 : 長編小説", "What is visible");
         assert!(cinii_record(&english.replace("講談社", "Twelve")).is_none());
         let translated =
@@ -1700,9 +1842,9 @@ pub mod tests {
     }
 
     #[test]
-    fn ndl_essays_only_join_and_comics_and_poetry_classed() {
+    fn ndl_essays_comics_and_poetry_classed() {
         let essays = ndl_record(&NDL_NOVEL.replace("933.7", "914.6")).expect("record");
-        assert!(essays.joins_only);
+        assert!(!essays.joins_only && !essays.subjects.contains(&"fiction"));
         let poems = NDL_NOVEL.replace("933.7", "911.56").replace("児童", "一般");
         assert_eq!(ndl_record(&poems).expect("record").subjects, ["poetry"]);
         let comics = NDL_NOVEL.replace(r#""genres": []"#, r#""genres": ["漫画"]"#);
@@ -1734,7 +1876,7 @@ pub mod tests {
             assert_eq!(memoir.subjects, [BIOGRAPHY]);
         }
         let genealogy = ndl_record(&adult.replace("933.7", "288.2")).expect("record");
-        assert!(genealogy.joins_only);
+        assert!(!genealogy.subjects.contains(&BIOGRAPHY));
         let diary = CINII_NOVEL.replace("ノルウェイの森 : 長編小説", "アンネの日記");
         let diary = cinii_record(&diary.replace("講談社文庫", "文春")).expect("record");
         assert_eq!(
@@ -1760,9 +1902,8 @@ pub mod tests {
             ]});
             libris_record(line.to_string().as_bytes(), &HashMap::new())
         };
-        assert!(
-            libris(serde_json::json!({"classification": [{"code": "Oh"}]})).is_none()
-        );
+        let society = libris(serde_json::json!({"classification": [{"code": "Oh"}]}));
+        assert!(society.expect("nonfiction").subjects.is_empty());
         let saogf = "https://id.kb.se/term/saogf/Sj%C3%A4lvbiografier";
         let memoirs = [
             serde_json::json!({"genreForm": [{"@id": saogf}]}),
@@ -1795,7 +1936,8 @@ pub mod tests {
             scan.drafts.into_iter().map(|draft| draft.record(&labels)).next()
         };
         let concept = "http://bnb.data.bl.uk/id/concept";
-        assert!(book("1", &format!("<{concept}/ddc/e23/929.2>")).is_none());
+        let genealogy = book("1", &format!("<{concept}/ddc/e23/929.2>"));
+        assert!(genealogy.expect("nonfiction").subjects.is_empty());
         let signals = [
             format!("<{concept}/ddc/e23/920.71>"),
             format!("<{concept}/lcsh/ActressesUnitedStatesBiography>"),
@@ -1880,7 +2022,7 @@ pub mod tests {
         let records = nbt_fixture_records();
         assert_eq!(records.len(), 2);
         let manual = &records[0];
-        assert!(manual.joins_only);
+        assert!(!manual.joins_only && manual.subjects.is_empty());
         let novel = &records[1];
         assert!(!novel.joins_only);
         assert_eq!(novel.identifier, "ppn:03597530X");
@@ -1894,5 +2036,75 @@ pub mod tests {
         assert_eq!(novel.subjects, ["fiction"]);
         assert_eq!(novel.language, crate::language_index("nl"));
         assert_eq!(novel.isbns, [catalog::isbn_key("9789041412348").expect("isbn")]);
+    }
+
+    fn hbz_line(changes: Value) -> String {
+        let mut value = serde_json::json!({
+            "type": ["BibliographicResource", "Book"],
+            "medium": [{"label": "Print"}],
+            "title": "Harry Potter, 1: Harry Potter und der Stein der Weisen",
+            "almaMmsId": "990187345100206441",
+            "hbzId": "HT016844757",
+            "isbn": ["3551551677", "9783551551672"],
+            "publication": [{"startDate": "1998", "publishedBy": ["Carlsen"]}],
+            "isPartOf": [{
+                "hasSuperordinate": [{"label": "Harry Potter"}],
+                "numbering": "1",
+            }],
+            "language": [{"id": "http://id.loc.gov/vocabulary/iso639-2/ger"}],
+            "exampleOfWork": {"label": "Harry Potter and the philosopher's stone dt."},
+            "natureOfContent": [{"label": "Jugendbuch"}],
+            "contribution": [
+                {
+                    "agent": {
+                        "label": "Rowling, J. K.",
+                        "type": ["Person"],
+                        "gndIdentifier": "122340469",
+                    },
+                    "role": {"id": "http://id.loc.gov/vocabulary/relators/aut"},
+                },
+                {
+                    "agent": {"label": "Fritz, Klaus", "type": ["Person"]},
+                    "role": {"id": "http://id.loc.gov/vocabulary/relators/trl"},
+                },
+            ],
+        });
+        for (key, change) in changes.as_object().expect("changes") {
+            value[key] = change.clone();
+        }
+        value.to_string()
+    }
+
+    #[test]
+    fn hbz_books_keep_their_part_title_series_and_people() {
+        let parsed = |changes| hbz_record(&hbz_line(changes), Source::HbzDe);
+        let record = parsed(serde_json::json!({})).expect("novel");
+        assert_eq!(record.title, "Harry Potter und der Stein der Weisen");
+        assert_eq!((record.series.as_str(), record.volume), ("Harry Potter", 1));
+        assert_eq!(record.original, "Harry Potter and the philosopher's stone");
+        assert_eq!((record.name.as_str(), record.year), ("J. K. Rowling", 1998));
+        assert_eq!(record.translators, ["Klaus Fritz"]);
+        assert_eq!(record.authorities, ["gnd:122340469"]);
+        assert_eq!(record.identifier, "hbz:990187345100206441");
+        assert_eq!(record.isbns.len(), 1);
+        assert!(!record.joins_only && record.classes.teen == 1);
+
+        let unnamed = parsed(serde_json::json!({"title": "Harry Potter, 1"}));
+        assert_eq!(unnamed.expect("volume").title, "Harry Potter 1");
+        let subtitled = serde_json::json!({"title": "Tabus : ein Handbuch"});
+        assert_eq!(parsed(subtitled).expect("handbook").title, "Tabus");
+    }
+
+    #[test]
+    fn hbz_keeps_books_in_the_language_of_the_source() {
+        let parsed = |changes| hbz_record(&hbz_line(changes), Source::HbzDe);
+        let french = "http://id.loc.gov/vocabulary/iso639-2/fre";
+        assert!(parsed(serde_json::json!({"language": [{"id": french}]})).is_none());
+        assert!(parsed(serde_json::json!({"language": null})).is_some());
+        let english = serde_json::json!({"language": null, "isbn": ["9780747532699"]});
+        assert!(parsed(english).is_none());
+        assert!(parsed(serde_json::json!({"type": ["Periodical"]})).is_none());
+        let thesis = parsed(serde_json::json!({"type": ["Book", "Thesis"]}));
+        assert!(thesis.expect("thesis").joins_only);
     }
 }

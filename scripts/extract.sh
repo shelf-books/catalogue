@@ -112,6 +112,11 @@ case $source in
   lnb_lt)
     [ -e lnb_lt.jsonl.gz ] || SOURCES=$PRIVATE static lnb_lt.jsonl.gz
     extract "$PWD/lnb_lt.jsonl.gz" lnb_lt lnb_lt_ru ;;
+  hbz)
+    page=https://lobid.org/download/dumps/lobid-resources/
+    dump=$(links "$page" '[0-9-]+_lobid-resources.jsonl.gz' | sort | tail -1)
+    fetch --output hbz.jsonl.gz "$page$dump"
+    extract "$PWD/hbz.jsonl.gz" hbz_de hbz_fr ;;
   harvard)
     static '*.bib.xml.gz'
     union harvard "$PWD"/*.bib.xml.gz ;;
@@ -182,6 +187,14 @@ case $source in
       fetch --remote-name "$base$name"
     done
     union columbia "$PWD"/extract-*.xml.gz ;;
+  yale)
+    page=https://metadata.library.yale.edu/MARCXML/
+    folder=$(links "$page" 'bib_[0-9]+_full/' | sort | tail -1)
+    fetch --output list.tsv "$page${folder%/}.tsv"
+    for name in $(awk 'NR > 1 {print $1}' list.tsv); do
+      fetch --remote-name "$page$folder$name"
+    done
+    union yale "$PWD"/bib_*.xml.gz ;;
   *)
     echo "unknown source: $source" >&2
     exit 2 ;;

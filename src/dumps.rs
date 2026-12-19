@@ -1,5 +1,6 @@
 use crate::catalog::{self, Traits};
 use crate::cyrillic::marked_cyrillic;
+use crate::enrichment::WikidataWork;
 use crate::libraries::{self, Library};
 use crate::parallel;
 use crate::people;
@@ -157,6 +158,8 @@ pub const FLAG_SOURCED: u8 = 64;
 const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
 /// A helper named as an author by fewer than one in this many editions is none.
 const COAUTHOR_SHARE: usize = 10;
+/// Who helped with this many works is taken for a helper where no credit says so.
+const HELPED_WORKS: u32 = 5;
 
 struct Named<R> {
     name: String,
@@ -1110,10 +1113,32 @@ pub struct Titles {
     pub contributors: HashMap<u32, Vec<(usize, people::Credit)>>,
     descriptions: HashMap<u32, Vec<(usize, String)>>,
     helpers: HashSet<u64>,
+    helped_works: HashMap<u64, u32>,
     coauthors: HashMap<u32, Vec<u32>>,
 }
 
 impl Titles {
+    /// Forgets the other works and who helped, which only choosing the books needs.
+    pub fn keep_only(&mut self, works: &HashSet<u32>) {
+        self.records.retain(|record| works.contains(&record.work));
+        self.records.shrink_to_fit();
+        let mut text = String::new();
+        for record in &mut self.records {
+            let start = record.start as usize;
+            let length =
+                usize::from(record.title_length) + usize::from(record.series_length);
+            record.start = text.len() as u32;
+            text.push_str(&self.text[start..start + length]);
+        }
+        text.shrink_to_fit();
+        self.text = text;
+        self.contributors.retain(|work, _| works.contains(work));
+        self.descriptions.retain(|work, _| works.contains(work));
+        self.helpers = HashSet::new();
+        self.helped_works = HashMap::new();
+        self.coauthors = HashMap::new();
+    }
+
     /// Notes who helped with an edition and who wrote it together, in any language.
     fn credit(&mut self, edition: &Edition) {
         let work = edition.work;
@@ -1123,8 +1148,16 @@ impl Titles {
         let helping =
             edition.contributors.iter().filter(|(role, _)| HELPERS.contains(role));
         for (_, name) in helping.filter(|_| edition.has_readers) {
-            self.helpers.insert(helper_key(work, name));
+            if self.helpers.insert(helper_key(work, name)) {
+                *self.helped_works.entry(helper_key(0, name)).or_default() += 1;
+            }
         }
+    }
+
+    fn is_helper(&self, work: u32, name: &str) -> bool {
+        let helped = self.helped_works.get(&helper_key(0, name));
+        self.helpers.contains(&helper_key(work, name))
+            || helped.is_some_and(|&works| works >= HELPED_WORKS)
     }
 
     /// Drops translators, illustrators and narrators from the authors after the first,
@@ -1148,7 +1181,7 @@ impl Titles {
             let name = authors.get(id).map_or("", |author| author.name);
             let named = credited.iter().filter(|&&other| other == id).count();
             Some(id) == lead
-                || !self.helpers.contains(&helper_key(work, name))
+                || !self.is_helper(work, name)
                 || named * COAUTHOR_SHARE >= usize::from(editions).max(1)
         });
         ids
@@ -1366,6 +1399,15 @@ impl Isbns {
             codes: rows.iter().map(|&(.., isbn)| isbn).collect(),
             ..Isbns::default()
         }
+    }
+
+    /// Forgets the ISBNs of other works; their printings stay known.
+    pub fn keep_only(&mut self, works: &HashSet<u32>) {
+        let mut keys = self.keys.iter();
+        self.codes.retain(|_| works.contains(&keys.next().expect("a key per ISBN").0));
+        self.keys.retain(|(work, _)| works.contains(work));
+        self.codes.shrink_to_fit();
+        self.keys.shrink_to_fit();
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (u32, u32)> {
@@ -1839,6 +1881,7 @@ pub struct Context<'a> {
     pub shapes: &'a Shapes,
     pub titles: &'a Titles,
     pub library: &'a Library,
+    pub works: &'a HashMap<u32, WikidataWork>,
     pub built: &'a Built,
 }
 
@@ -1894,7 +1937,10 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
     let author = book.authors.first().and_then(|&id| context.authors.get(id));
     let local = context.titles.of(id).iter().filter(|record| record.language > 0);
     let local = local.map(|record| context.titles.title(record));
-    let titles: Vec<&str> = std::iter::once(book.title).chain(local).collect();
+    let labels = context.works.get(&id).into_iter().flat_map(|linked| &linked.labels);
+    let labels = labels.map(|(_, label)| catalog::label_name(label));
+    let titles: Vec<&str> =
+        std::iter::once(book.title).chain(local).chain(labels).collect();
     let writer = author.map(|author| libraries::Writer {
         id: book.authors[0],
         name: author.name,
@@ -1906,13 +1952,21 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
     }
     let mut facts = book.facts;
     facts.absorb(&context.library.facts(&groups));
-    let (scores, eligible) = judged(&book.traits, &facts, &book.signal, context.built);
+    let (mut scores, mut eligible) =
+        judged(&book.traits, &facts, &book.signal, context.built);
+    let own = writer.filter(|_| book.traits.good_title);
+    let own = own.map(|writer| context.library.books_by(&groups, &writer));
+    for (language, score) in own.into_iter().flatten() {
+        scores[language] = scores[language].max(score);
+        eligible[language] = true;
+    }
     let library = context.library.subjects(&groups);
     let subjects = book.subjects.iter().copied().chain(library);
     let themes = context.library.themes(&groups);
+    let themes = tags::theme_support(book.subjects.iter().copied(), &themes);
     Some(Box::new(Claim {
-        tags: tags::confident_tags(subjects, &facts.classes, facts.editions),
-        themes: tags::theme_support(book.subjects.iter().copied(), &themes),
+        tags: tags::confident_tags(subjects, &themes, &facts.classes, facts.editions),
+        themes,
         groups,
         scores,
         eligible,
@@ -1974,12 +2028,18 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
         false => possible.unwrap_or(0),
     };
     let year = work_year(&[published, first_year], birth);
+    let themes = tags::theme_support(subjects.iter().copied(), &[]);
     Some(Book {
         work: id,
         title: title.to_string(),
         subtitle: libraries::sanitized(text(work, "subtitle")),
-        themes: tags::theme_support(subjects.iter().copied(), &[]),
-        tags: tags::confident_tags(subjects.into_iter(), &facts.classes, facts.editions),
+        tags: tags::confident_tags(
+            subjects.into_iter(),
+            &themes,
+            &facts.classes,
+            facts.editions,
+        ),
+        themes,
         description_language: catalog::detect_language(&description),
         description: if described { description } else { String::new() },
         authors,
@@ -2276,6 +2336,27 @@ mod tests {
     }
 
     #[test]
+    fn only_the_titles_and_isbns_of_kept_works_remain() {
+        let mut titles = Titles::default();
+        titles.add((1, 0), "Emma", ("", 0), 1815);
+        titles.add((2, 0), "Persuasion", ("", 0), 1817);
+        titles.add((3, 0), "Lantern", ("Harbour", 2), 1990);
+        titles.sort();
+        let mut isbns = Isbns::from_rows(vec![(1, 0, 11), (2, 0, 22), (3, 0, 33)]);
+        let kept = HashSet::from([1, 3]);
+        titles.keep_only(&kept);
+        isbns.keep_only(&kept);
+        assert!(titles.of(2).is_empty() && isbns.of(2, 0).is_empty());
+        assert_eq!(titles.title(&titles.of(1)[0]), "Emma");
+        let lantern = &titles.of(3)[0];
+        assert_eq!(
+            (titles.title(lantern), titles.series(lantern)),
+            ("Lantern", "Harbour")
+        );
+        assert_eq!((isbns.of(1, 0), isbns.of(3, 0)), (&[11][..], &[33][..]));
+    }
+
+    #[test]
     fn helpers_few_editions_call_authors_are_none() {
         let mut authors = Authors::default();
         for (id, name) in [(1, "Mara Vell"), (2, "Ilo Brand"), (3, "Edda Moor")] {
@@ -2298,6 +2379,12 @@ mod tests {
         assert_eq!(writers(7, 4), [1, 2, 3]);
         assert_eq!(writers(8, 40), [1, 2, 3]);
         assert_eq!(titles.without_helpers(7, vec![2, 1], 40, &authors), [2, 1]);
+
+        for work in 10..14 {
+            let edition = edition("narrator", "Ilo Brand", &[]);
+            titles.credit(&Edition { work, ..edition });
+        }
+        assert_eq!(titles.without_helpers(8, vec![1, 2, 3], 40, &authors), [1, 3]);
     }
 
     #[test]
@@ -2437,6 +2524,7 @@ mod tests {
             shapes: &shapes,
             titles: &titles,
             library: &library,
+            works: &HashMap::new(),
             built: &[true; LANGUAGE_COUNT],
         };
         let replay = directory.join("works.jsonl");

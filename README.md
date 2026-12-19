@@ -54,9 +54,9 @@ catalogue union <output dir> <union>=<dump>...
 
 - `extract` parses one dump and writes its records. Give several names for a dump that feeds
   several libraries, all with the same files: `loc=… loc_ru=… loc_it=…`.
-- `union` splits the union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`) into one
-  file per source and shared language, `<output dir>/<union>-<language>.xml.gz`, which
-  `extract` then reads.
+- `union` splits the union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`)
+  into one file per source and shared language, `<output dir>/<union>-<language>.xml.gz`,
+  which `extract` then reads.
 
 ### 2. Build books.bin
 
@@ -100,7 +100,8 @@ catalogue app <books dir> <output dir> <url>
 
 Reads a books.bin and writes, per language, a core, genre packs and ranks, plus
 `manifest.json` listing every file under `<url>`. See
-[App catalogues](docs/pipeline.md#app-catalogues) for how books are chosen and split.
+[App catalogues](docs/pipeline.md#app-catalogues) for how books are chosen and split, and
+[docs/app.md](docs/app.md) for the releases the app depends on.
 
 ### Check a database
 

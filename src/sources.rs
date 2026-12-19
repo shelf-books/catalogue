@@ -3,7 +3,7 @@ use crate::catalog::{self, DESCRIPTION_MIN_SCORE, Entry};
 use crate::dumps::{
     self, Authors, Book, Context, Isbns, Redirects, Shapes, Signal, Titles, WorkFacts,
 };
-use crate::enrichment::{self, Enrichment, GutenbergBook};
+use crate::enrichment::{self, Enrichment, GutenbergBook, WikidataSeries, WikidataWork};
 use crate::libraries::{self, Details, Library, Source, is_open_library};
 use crate::model::{self, Catalogue};
 use crate::release::{self, Selection};
@@ -21,14 +21,14 @@ use std::thread;
 
 /// Languages built from one pass over the works dump: a group's library records and
 /// books have to fit in memory next to the editions of every language.
-const GROUPS: [&[&str]; 4] = [
+const GROUPS: [&[&str]; 7] = [
     &["en"],
-    &["fr", "es", "pt", "nl"],
-    &["de", "pl", "sv", "fi", "cs", "et", "lv", "lt", "ru"],
-    &[
-        "ja", "zh", "ko", "hi", "te", "it", "da", "no", "hu", "ro", "tr", "hr", "ca",
-        "el", "uk", "bg", "sr", "ar", "he",
-    ],
+    &["fr", "es"],
+    &["pt", "nl", "it"],
+    &["de"],
+    &["pl", "sv", "fi", "cs", "et", "lv", "lt", "ru"],
+    &["ja", "zh", "ko", "hi", "te"],
+    &["da", "no", "hu", "ro", "tr", "hr", "ca", "el", "uk", "bg", "sr", "ar", "he"],
 ];
 const REPLAY: &str = "works.jsonl";
 
@@ -76,6 +76,7 @@ struct Job<'a> {
     isbns: &'a Isbns,
     translations: &'a Texts,
     aliases: &'a [(u32, u32)],
+    merged_ids: &'a HashMap<u32, Vec<u32>>,
     titles: &'a Titles,
     enrichment: &'a Enrichment,
     details: &'a HashMap<u32, Details>,
@@ -133,11 +134,13 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
         .map(|chosen| {
             let (entry, book) = (chosen.entry, chosen.book);
             let retitled = entry.title != book.title;
+            let spoken = catalog::detect_language(&book.subtitle);
+            let foreign = spoken.is_some_and(|language| language != job.language);
             let (description, translated) = description(job, book);
             let work = Work {
                 id: book.work,
                 title: &entry.title,
-                subtitle: if retitled { "" } else { &book.subtitle },
+                subtitle: if retitled || foreign { "" } else { &book.subtitle },
                 alternate: &entry.alternate,
                 authors: &book.authors,
                 year: book.year,
@@ -282,24 +285,61 @@ fn language_books(job: &Job, selection: &Selection, placed: &[Placed]) -> Langua
     }
 }
 
+fn label<'a>(linked: &'a WikidataWork, code: &str) -> Option<&'a str> {
+    let found = linked.labels.iter().find(|(language, _)| language == code);
+    found.map(|(_, label)| label.as_str())
+}
+
+/// The series Wikidata has in the language, where an entry has none, and its number where
+/// the entry names the same series.
+fn take_series(entry: &mut Entry, known: &[WikidataSeries], code: &str) {
+    let key = catalog::series_key(&entry.series);
+    let mut local = known.iter().filter(|series| series.language == code);
+    let found = local.find(|series| {
+        key.is_empty() || series.position > 0 && catalog::series_key(&series.name) == key
+    });
+    let Some(series) = found else {
+        return;
+    };
+    if key.is_empty() {
+        entry.series = series.name.clone();
+    }
+    entry.series_position = series.position;
+}
+
+/// Gives entries the series and title Wikidata has in the language. An edition title
+/// that is the label of another work of the author gives way to the work's own.
 fn localize(job: &Job, entries: &mut [Entry]) {
     let code = LANGUAGES[job.language];
+    let key = |book: &Book, title: &str| {
+        (book.authors.first().copied(), catalog::title_key(title, &[]))
+    };
+    let mut owners: HashMap<_, u32> = HashMap::new();
+    for entry in entries.iter() {
+        let book = &job.books[entry.book];
+        let linked = job.enrichment.wikidata.works.get(&book.work);
+        if let Some(label) = linked.and_then(|linked| label(linked, code)) {
+            owners.entry(key(book, catalog::label_name(label))).or_insert(book.work);
+        }
+    }
     for entry in entries {
         let book = &job.books[entry.book];
         let Some(linked) = job.enrichment.wikidata.works.get(&book.work) else {
             continue;
         };
-        let series = linked.series.iter().find(|series| series.language == code);
-        if let Some(series) = series.filter(|_| entry.series.is_empty()) {
-            entry.series = series.name.clone();
-            entry.series_position = series.position;
-        }
-        let label = linked.labels.iter().find(|(language, _)| language == code);
-        let Some((_, label)) = label else {
+        take_series(entry, &linked.series, code);
+        let Some(own) = label(linked, code) else {
             continue;
         };
-        if let Some(title) = catalog::localized_title(&entry.title, label, job.language) {
-            entry.alternate = std::mem::replace(&mut entry.title, title);
+        let owner = owners.get(&key(book, &entry.title));
+        let is_taken = owner.is_some_and(|&owner| owner != book.work);
+        let votes = if is_taken { 0 } else { entry.votes };
+        let english = label(linked, "en").unwrap_or(&book.title);
+        let title =
+            catalog::localized_title(&entry.title, own, english, votes, job.language);
+        if let Some(title) = title {
+            let replaced = std::mem::replace(&mut entry.title, title);
+            entry.alternate = if is_taken { String::new() } else { replaced };
         }
     }
 }
@@ -317,7 +357,8 @@ fn build_language(job: &Job) -> Language {
     eprintln!("{code}: {} candidates, {} duplicates merged", entries.len(), merged.len());
     catalog::number_volumes(&mut entries, job.books);
     let aliases = libraries::with_merges(job.aliases, &merged);
-    let job = &Job { aliases: &aliases, ..*job };
+    let merged_ids = merged_open_library_ids(&aliases);
+    let job = &Job { aliases: &aliases, merged_ids: &merged_ids, ..*job };
     let selection = release::select(&entries, job.books);
     let placed = placed_works(job, &selection);
     language_books(job, &selection, &placed)
@@ -328,10 +369,19 @@ fn language_code(code: &str) -> String {
     known.map_or_else(|| code.to_string(), |index| LANGUAGES[index].to_string())
 }
 
+/// The Open Library ids that became aliases, per work.
+fn merged_open_library_ids(aliases: &[(u32, u32)]) -> HashMap<u32, Vec<u32>> {
+    let mut merged: HashMap<u32, Vec<u32>> = HashMap::new();
+    for &(from, to) in aliases.iter().filter(|&&(from, _)| is_open_library(from)) {
+        merged.entry(to).or_default().push(from);
+    }
+    merged
+}
+
 fn open_library_ids(job: &Job, work: u32) -> Vec<u32> {
-    let aliased = job.aliases.iter().filter(|&&(_, to)| to == work);
-    let ids = std::iter::once(work).chain(aliased.map(|&(from, _)| from));
-    ids.filter(|&id| is_open_library(id)).collect()
+    let merged = job.merged_ids.get(&work).into_iter().flatten().copied();
+    let own = Some(work).filter(|&id| is_open_library(id));
+    own.into_iter().chain(merged).collect()
 }
 
 fn original_title(job: &Job, work: u32, details: Option<&Details>) -> String {
@@ -627,6 +677,7 @@ fn build_catalogue(
         isbns: &group.isbns,
         translations: &translations_of(options, language),
         aliases: &aliases,
+        merged_ids: &HashMap::new(),
         titles: &group.titles,
         enrichment: &base.enrichment,
         details: &group.details,
@@ -656,6 +707,7 @@ fn scan_group(
         shapes: &base.shapes,
         titles: &titles,
         library: &library,
+        works: &base.enrichment.wikidata.works,
         built: &built,
     };
     let replay = options.work.join(REPLAY);
@@ -664,6 +716,9 @@ fn scan_group(
     let unlisted = |book: &mut Book| !book.eligible.contains(&true);
     let claimants: Vec<Book> = books.extract_if(.., unlisted).collect();
     books.shrink_to_fit();
+    let kept = books.iter().chain(&claimants).map(|book| book.work).collect();
+    titles.keep_only(&kept);
+    isbns.keep_only(&kept);
     eprintln!("dumps of {}, {} books", works.month, books.len());
     base.enrichment.wikidata.unlink_strangers(&books);
     base.enrichment.wikidata.drop_unpublished(&mut books, &base.facts);
@@ -692,14 +747,7 @@ fn scan_group(
     if !library.is_empty() {
         let authors = &mut base.authors;
         let outcome = timed("extend with libraries", || {
-            library.extend(
-                &mut books,
-                claimants,
-                &mut titles,
-                &mut isbns,
-                authors,
-                &HashSet::new(),
-            )
+            library.extend(&mut books, claimants, &mut titles, &mut isbns, authors)
         });
         (details, renamed) = (outcome.details, outcome.aliases);
         tags::fill_author_tags(&mut books);
@@ -802,6 +850,34 @@ pub fn build(options: &Options) -> Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_open_library_ids_are_kept_as_merged_ids() {
+        let merged = merged_open_library_ids(&[(3, 7), (5, 7), (libraries::EXTENDED, 7)]);
+        assert_eq!(merged, HashMap::from([(7, vec![3, 5])]));
+    }
+
+    #[test]
+    fn wikidata_numbers_the_series_an_entry_names() {
+        let series = |name: &str, position| WikidataSeries {
+            language: "en".to_string(),
+            name: name.to_string(),
+            position,
+        };
+        let known = [series("City Watch", 3), series("Discworld", 19)];
+        let numbered = |name: &str, position| {
+            let mut entry = Entry {
+                series: name.to_string(),
+                series_position: position,
+                ..Entry::default()
+            };
+            take_series(&mut entry, &known, "en");
+            (entry.series, entry.series_position)
+        };
+        assert_eq!(numbered("Discworld", 17), ("Discworld".to_string(), 19));
+        assert_eq!(numbered("", 0), ("City Watch".to_string(), 3));
+        assert_eq!(numbered("Corgi Books", 5), ("Corgi Books".to_string(), 5));
+    }
 
     #[test]
     fn people_take_only_the_ids_of_records_naming_them() {

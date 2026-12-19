@@ -1,13 +1,14 @@
 use crate::catalog::{
-    Entry, MAX_SERIES_MEMBERS, is_mostly_arabic, is_mostly_cyrillic,
-    is_mostly_devanagari, is_mostly_greek, is_mostly_hebrew, is_mostly_japanese,
-    is_mostly_latin, is_mostly_telugu, series_key, title_key, tokenize,
+    Entry, is_mostly_arabic, is_mostly_cyrillic, is_mostly_devanagari, is_mostly_greek,
+    is_mostly_hebrew, is_mostly_japanese, is_mostly_latin, is_mostly_telugu, series_key,
+    title_key, tokenize,
 };
 use crate::dumps::Book;
 use crate::{search, tags};
 use std::collections::HashSet;
 
 const MIN_SERIES_MEMBERS: usize = 2;
+const MAX_SERIES_MEMBERS: usize = 400;
 const MIN_SERIES_NAME: usize = 4;
 const MAX_SERIES_NAME: usize = 80;
 
@@ -48,6 +49,10 @@ const GENERIC_SERIES: &[&str] = &[
 ];
 
 const IMPRINT_ENDINGS: [&str; 3] = ["文庫", "新書", "box set"];
+
+const PAPERBACK_LINES: [&str; 5] =
+    ["folio junior", "paperbacks", "poche", "taschenbuch", "taschenbücher"];
+const PAPERBACK_SERIES: &str = "lustiges taschenbuch";
 
 const IMPRINT_WORDS: &[&str] = &[
     "biblioteca",
@@ -140,13 +145,18 @@ fn without_open_bracket(mut name: &str) -> &str {
     name
 }
 
+fn is_paperback_line(lowered: &str) -> bool {
+    !lowered.contains(PAPERBACK_SERIES)
+        && PAPERBACK_LINES.iter().any(|line| lowered.ends_with(line))
+}
+
 fn clean_series_name(raw: &str) -> Option<String> {
     let unbracketed = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let name = tidy(without_dashes(tidy(unbracketed)));
     let name = tidy(strip_marked_number(strip_volume_suffix(without_open_bracket(name))));
     let name = name.strip_suffix("-sarja").unwrap_or(name);
     let name = name.trim_end_matches('-').trim_end();
-    let lowered = name.to_ascii_lowercase();
+    let lowered = name.to_lowercase();
     let plain = (MIN_SERIES_NAME..=MAX_SERIES_NAME).contains(&name.len())
         && [
             is_mostly_latin,
@@ -165,6 +175,7 @@ fn clean_series_name(raw: &str) -> Option<String> {
         && !name.contains(" / ")
         && !lowered.contains("bestseller")
         && !GENERIC_SERIES.contains(&lowered.as_str())
+        && !is_paperback_line(&lowered)
         && !IMPRINT_ENDINGS.iter().any(|ending| lowered.ends_with(ending))
         && !lowered.split(' ').next().is_some_and(|word| IMPRINT_WORDS.contains(&word));
     plain.then(|| name.to_string())

@@ -42,7 +42,7 @@ const LNB_LV_SLOT: u32 = 5_000_000;
 const BNE_SEQUENCE_START: u64 = 1_000_000_000;
 const JUVENILE_AUDIENCES: &str = "abcj";
 const BNF_JUVENILE: &str = "abcd";
-const BNF_LITERATURE: &str = "abcdefghiz";
+const BNF_THESES: &str = "mv";
 const BKL_TEXTS: [&str; 2] = ["17.97", "17.98"];
 const BKL_PHILOLOGY: [&str; 2] = ["17.", "18."];
 const HEADING_WORDS: usize = 3;
@@ -55,10 +55,11 @@ pub struct Profile {
     classes: &'static [(&'static str, u16, u16)],
     forms: &'static [(&'static str, &'static str)],
     literature: &'static [&'static str],
-    skipped: &'static [&'static str],
-    subjects: &'static [(&'static str, &'static str)],
-    kids: &'static [&'static str],
-    teens: &'static [&'static str],
+    nonfiction: &'static [&'static str],
+    pub skipped: &'static [&'static str],
+    pub subjects: &'static [(&'static str, &'static str)],
+    pub kids: &'static [&'static str],
+    pub teens: &'static [&'static str],
 }
 
 pub const PLAIN: Profile = Profile {
@@ -66,6 +67,7 @@ pub const PLAIN: Profile = Profile {
     classes: &[],
     forms: &[],
     literature: &[],
+    nonfiction: &[],
     skipped: &[],
     subjects: &[],
     kids: &[],
@@ -100,8 +102,6 @@ pub const ERB: Profile = Profile {
         "kalendrid",
         "laulikud",
         "lauluraamatud",
-        "kokaraamatud",
-        "toiduretseptid",
     ],
     subjects: &[
         ("romaanid", "fiction"),
@@ -155,8 +155,6 @@ pub const BNP: Profile = Profile {
         "łamigłówk",
         "kalendarz",
         "śpiewnik",
-        "książka kucharska",
-        "przepisy kulinarne",
     ],
     subjects: &[
         ("powieść", "fiction"),
@@ -246,7 +244,6 @@ pub const FENNICA: Profile = Profile {
         "tehtäväkirjat",
         "kalenterit",
         "laulukirjat",
-        "keittokirjat",
     ],
     subjects: &[
         ("romaanit", "fiction"),
@@ -282,7 +279,6 @@ pub const NB: Profile = Profile {
         "arbeidsbøker",
         "fargeleggingsbøker",
         "aktivitetsbøker",
-        "kokebøker",
         "kalendere",
         "sangbøker",
         "avhandlinger",
@@ -329,7 +325,6 @@ pub const BNE: Profile = Profile {
         "cuadernos de ejercicios",
         "libros para colorear",
         "libros de actividades",
-        "libros de cocina",
         "calendarios",
         "cancioneros",
         "guías didácticas",
@@ -416,7 +411,6 @@ pub const LNB_LV: Profile = Profile {
         "uzziņu līdzekļi",
         "gadagrāmatas",
         "kalendāri",
-        "pavārgrāmatas",
         "dziesm",
     ],
     subjects: &[
@@ -451,7 +445,8 @@ pub const LNB_LV: Profile = Profile {
 
 pub const LOC: Profile = Profile {
     literature: &["fiction", "novels", "short stories", "poetry", "drama"],
-    skipped: &["coloring books", "textbooks", "cookbooks", "readers (", "exercises"],
+    nonfiction: &["cookbooks"],
+    skipped: &["coloring books", "textbooks", "readers (", "exercises"],
     subjects: &[
         ("detective and mystery", "fiction / mystery & detective"),
         ("science fiction", "fiction / science fiction"),
@@ -556,32 +551,33 @@ pub const UNION: Profile = Profile {
     joins: true,
     forms: FORM_WORDS,
     literature: &["fiktionale darstellung", "erzählende literatur", "theaterstück"],
-    skipped: &[
+    nonfiction: &[
         "aufsatzsammlung",
-        "hochschulschrift",
-        "konferenzschrift",
         "biografie",
         "interview",
-        "ausstellungskatalog",
-        "bibliografie",
         "sachbilderbuch",
         "sachbuch",
-        "schulbuch",
         "lehrbuch",
-        "lehrmittel",
         "briefsammlung",
         "wörterbuch",
-        "katalog",
         "quelle",
-        "festschrift",
         "bildband",
         "einführung",
         "kommentar",
-        "verzeichnis",
         "ratgeber",
         "führer",
         "erlebnisbericht",
         "reisebericht",
+    ],
+    skipped: &[
+        "hochschulschrift",
+        "konferenzschrift",
+        "bibliografie",
+        "schulbuch",
+        "lehrmittel",
+        "katalog",
+        "festschrift",
+        "verzeichnis",
     ],
     subjects: &[
         ("fiktionale darstellung", "fiction"),
@@ -916,7 +912,7 @@ fn isbn_keys<'a>(values: impl Iterator<Item = &'a str>) -> Vec<u32> {
     keys
 }
 
-fn heading_name(heading: &str) -> String {
+pub fn heading_name(heading: &str) -> String {
     let parts = heading.split([',', '،']).map(str::trim);
     let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
     normalized_name(&parts.join(", "))
@@ -981,6 +977,11 @@ fn titled(main: &str, part: &str, number: &str, series: (String, u16)) -> Option
 
 type Titled = (String, String, u16);
 
+/// Theses and conference proceedings.
+fn is_academic(marc: &Marc, fixed: &[char]) -> bool {
+    marc.fields("502").next().is_some() || fixed.get(29) == Some(&'1')
+}
+
 fn in_classes(marc: &Marc, classes: &[(&str, u16, u16)]) -> bool {
     let calls = marc.values("050", 'a').chain(marc.values("090", 'a'));
     calls.into_iter().any(|call| {
@@ -1000,7 +1001,8 @@ fn is_text_class(classes: Vec<&str>) -> bool {
 
 fn class_topic(marc: &Marc) -> Option<u8> {
     let dewey = marc.values("082", 'a').find_map(tags::dewey_topic);
-    dewey.or_else(|| udc_codes(marc).find_map(tags::udc_topic))
+    let udc = || udc_codes(marc).find_map(tags::udc_topic);
+    dewey.or_else(udc).or_else(|| marc.values("050", 'a').find_map(tags::lc_topic))
 }
 
 fn udc_codes<'a>(marc: &'a Marc) -> impl Iterator<Item = &'a str> {
@@ -1165,7 +1167,7 @@ fn contributors(marc: &Marc) -> Vec<(&'static str, String)> {
     found
 }
 
-fn translators(contributors: &[(&'static str, String)]) -> Vec<String> {
+pub fn translators(contributors: &[(&'static str, String)]) -> Vec<String> {
     let translating = contributors.iter().filter(|(role, _)| *role == "translator");
     translating.map(|(_, name)| name.clone()).collect()
 }
@@ -1272,9 +1274,13 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
         || has(profile.literature)
         || has(profile.kids)
         || has(profile.teens);
-    let literary = literary && !has(profile.skipped);
-    if !literary && !profile.joins {
+    let skipped = has(profile.skipped) || is_academic(marc, &fixed);
+    if skipped && !profile.joins {
         return None;
+    }
+    let literary = literary && !skipped && !has(profile.nonfiction);
+    if !literary {
+        subjects.retain(|&subject| subject == BIOGRAPHY);
     }
     let isbns = isbn_keys(marc.values("020", 'a'));
     if isbns.is_empty() {
@@ -1342,7 +1348,7 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
         themes: themes(marc, &MARC21_HEADINGS),
         digar: digar(marc),
         compilation: main.trim_end().ends_with(';') || main.contains(" ; "),
-        joins_only: !literary,
+        joins_only: skipped,
         links: Vec::new(),
     })
 }
@@ -1460,7 +1466,12 @@ pub fn unimarc_record(marc: &Marc, profile: &Unimarc) -> Option<Record> {
         return None;
     }
     let life_story = is_unimarc_life_story(marc);
-    if !BNF_LITERATURE.contains(literature) && forms.is_empty() && !life_story {
+    let contents: Vec<char> = marc.first("105", 'a').chars().skip(4).take(5).collect();
+    let (forms_of_contents, conference) =
+        contents.split_at_checked(4).unwrap_or_default();
+    if forms_of_contents.iter().any(|form| BNF_THESES.contains(*form))
+        || conference == ['1']
+    {
         return None;
     }
     let isbns = unimarc_isbns(marc);

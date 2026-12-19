@@ -1,4 +1,4 @@
-//! One pass over the union catalogue dumps (B3Kat, K10plus, Harvard, Columbia).
+//! One pass over the union catalogue dumps (B3Kat, K10plus, Harvard, Columbia, Yale).
 //! Every dump file keeps its monographs with an ISBN in a shared language, split into one
 //! file per source and language for `catalogue extract`.
 
@@ -31,11 +31,12 @@ const fn american(name: &'static str) -> Union {
     Union { name, agency: None, start: b"<record", end: b"</record>" }
 }
 
-pub const UNIONS: [Union; 4] = [
+pub const UNIONS: [Union; 5] = [
     german("b3kat", b"DE-604"),
     german("k10plus", b"DE-627"),
     american("harvard"),
     american("columbia"),
+    american("yale"),
 ];
 
 type Writer = GzEncoder<BufWriter<File>>;

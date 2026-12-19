@@ -45,6 +45,8 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Swiss Book | `swiss` | open | static (OAI-PMH harvest) |
 | B3Kat Germany | `b3kat` | CC0 | bib-bvb.de |
 | K10plus Germany | `k10plus` | CC0 | swblod.bsz-bw.de |
+| Yale University Library | `yale` | CC0, WorldCat parts ODC-By 1.0 (OCLC) | metadata.library.yale.edu |
+| hbz North Rhine-Westphalia (lobid) | `hbz` | CC0 | lobid.org |
 | Harvard Library | `harvard` | CC0 | static (2022) |
 | Columbia University Libraries | `columbia` | CC0 | lito.cul.columbia.edu |
 | Hungarian National Museum library | `hnm` | CC0 | static (OAI-PMH harvest) |
@@ -93,11 +95,16 @@ only those languages' libraries and books are in memory.
 
 1. **Books.** Open Library works with their editions, readers, ratings and covers, extended
    by library records: records matched by ISBN or title and author join their work, the
-   others become library-only works.
+   others become library-only works. Non-fiction counts like fiction. Theses, conference
+   papers, reports, school material and the books of essay mills only join known works. An
+   Open Library work too little read to be listed is listed once a library has a book of its
+   own by the same writer.
 2. **Candidates** (`catalog.rs`). Per language the works with an edition, title or
    description in it, scored by readers, ratings, editions and library records.
 3. **Titles.** The title of the language's editions, else a Wikidata label, else the
-   original; the original goes into the alternate title.
+   original; the original goes into the alternate title. The label also replaces a title that
+   is untranslated, romanised, without its accents, followed by a number, on a single edition,
+   or the label of another work of the author.
 4. **Duplicates.** Works with the same title, author and ISBNs merge; the merged ids become
    aliases.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
@@ -106,6 +113,19 @@ only those languages' libraries and books are in memory.
    translation; descriptions of books read too little are left out.
 7. **Extras and people.** Identifiers, editions with publishers, contributors, translators,
    original titles, and author records with bios and authority ids.
+
+## Tags
+
+`tags.json` holds the tags with their labels, the subject words they match in several
+languages and the themes. `tags::confident_tags` weighs for each book:
+
+- its subjects, as BISAC paths or word by word;
+- its classes: Dewey, UDC and Library of Congress numbers name the topic of non-fiction,
+  Dewey literature numbers poetry, drama and, unless a subject says otherwise, fiction;
+- its themes, where neither names a genre or topic: each theme has a `story` tag for
+  fiction (vampires → paranormal) and a `topic` tag for the rest (genetics → science).
+
+Books without tags take the one most books of their author share.
 
 ## Linking languages
 
@@ -120,7 +140,8 @@ The languages are joined into one book layer (`unify.rs`), in this order:
 A link is refused when it would put two works of one language into one book or when
 Wikidata items disagree. Then series are numbered across languages (`books.rs`): a series
 takes the volumes of other languages whose numbering agrees, and is named as most of its
-volumes are named in the language.
+volumes are named in the language. A book has one year in every language: the one most
+languages give, else the earliest.
 
 `authors.rs` joins library author numbers into the Open Library author of the same full
 name when their life dates and authority ids agree. Names of one word never join.
@@ -139,8 +160,8 @@ match the ids of Shelf's old builder:
 | Library author | its source range + a hash of the name key |
 | Book (one work in many languages) | the smallest Open Library id of its works, else the smallest library id |
 
-Merged and redirected ids stay in `ids` and `author_ids` of books.bin, so old links keep
-working.
+Merged and redirected ids stay in `ids` and `author_ids` of books.bin, as do the ids every
+library record of a book would have on its own, so old links keep working.
 
 ## App catalogues
 

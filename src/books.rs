@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 const FORM_WEIGHT: f64 = 0.25;
 const AGREEING_VOLUMES: usize = 2;
 const PLACE_VOTES: usize = 2;
+const AGREEING_LANGUAGES: usize = 3;
 
 /// The books one language selected from the sources, before they are linked across
 /// languages: every edition's `unified` is still its own work.
@@ -122,20 +123,63 @@ fn series(
     let found: Vec<Option<(Listed, u32)>> =
         (0..editions.len()).into_par_iter().map(|number| books.resolve(number)).collect();
 
-    let mut listed = Vec::new();
-    let mut numbered: FxHashMap<(String, Vec<(u32, u32)>), u32> = FxHashMap::default();
-    for (edition, found) in editions.iter_mut().zip(found) {
-        let Some((series, position)) = found else { continue };
-        let volumes: Vec<(u32, u32)> = series.volumes.into_iter().collect();
-        let next = listed.len() as u32;
-        let key = (series.name.clone(), volumes.clone());
-        let number = *numbered.entry(key).or_insert(next);
-        if number == next {
-            listed.push(model::Series { name: series.name, volumes });
+    let size = |number: &usize| found[*number].as_ref().map(|(own, _)| own.volumes.len());
+    let mut order: Vec<usize> = (0..editions.len()).collect();
+    order.retain(|number| found[*number].is_some());
+    order.sort_by_key(|number| Reverse(size(number)));
+    let mut listed: Vec<model::Series> = Vec::new();
+    let mut named: FxHashMap<(u8, &str), Vec<u32>> = FxHashMap::default();
+    for number in order {
+        let Some((own, position)) = &found[number] else { continue };
+        let edition = &mut editions[number];
+        let place = |&series: &u32| {
+            let volumes = &listed[series as usize].volumes;
+            let at = volumes.iter().find(|(_, group)| *group == edition.unified)?.0;
+            Some((series, at))
+        };
+        let known = named.entry((edition.language, &own.name)).or_default();
+        edition.series = known.iter().find_map(place).or_else(|| {
+            let next = listed.len() as u32;
+            known.push(next);
+            Some((next, *position))
+        });
+        if edition.series.is_some_and(|(series, _)| series as usize == listed.len()) {
+            let volumes = own.volumes.iter().map(|(&at, &group)| (at, group)).collect();
+            listed.push(model::Series { name: own.name.clone(), volumes });
         }
-        edition.series = Some((number, position));
     }
     listed
+}
+
+/// The year most languages give a book, when at least `AGREEING_LANGUAGES` do, else the
+/// earliest: the others date a translation.
+fn agreed_year(years: &[u16]) -> u16 {
+    let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+    years.iter().filter(|&&year| year > 0).for_each(|&year| {
+        *counts.entry(year).or_default() += 1;
+    });
+    let most = counts.iter().max_by_key(|&(&year, &count)| (count, Reverse(year)));
+    match most {
+        Some((&year, &count))
+            if count >= AGREEING_LANGUAGES && count * 2 > years.len() =>
+        {
+            year
+        }
+        _ => counts.keys().next().copied().unwrap_or(0),
+    }
+}
+
+/// Gives a book one first year in every language.
+fn agree_on_years(editions: &mut [Edition]) {
+    let mut years: FxHashMap<u32, Vec<u16>> = FxHashMap::default();
+    for edition in editions.iter() {
+        years.entry(edition.unified).or_default().push(edition.year);
+    }
+    let agreed: FxHashMap<u32, u16> =
+        years.into_iter().map(|(book, years)| (book, agreed_year(&years))).collect();
+    for edition in editions {
+        edition.year = agreed[&edition.unified];
+    }
 }
 
 fn tags(index: usize, language: usize, editions: &[Edition]) -> Vec<Tag> {
@@ -370,6 +414,7 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
             credit.author = *author_aliases.get(&credit.author).unwrap_or(&credit.author);
         }
     }
+    agree_on_years(&mut editions);
     tags::fold_rare(&mut editions);
     let groups: FxHashSet<u32> = editions.iter().map(|edition| edition.unified).collect();
     let mut known = listed_series(&languages, &unified, &groups);
@@ -457,6 +502,34 @@ mod tests {
         assert!(known[&(2, 0)].volumes.iter().map(|(&at, &group)| (at, group)).eq(usual));
         assert_eq!(known[&(3, 0)].volumes[&6], 11);
         assert_eq!(known[&(0, 0)].volumes[&1], 11);
+    }
+
+    #[test]
+    fn a_book_has_one_year_in_every_language() {
+        assert_eq!(agreed_year(&[1998, 1998, 2000, 1998, 0]), 1998);
+        assert_eq!(agreed_year(&[1957, 1975, 1975, 1975]), 1975);
+        assert_eq!(agreed_year(&[1910, 1899]), 1899);
+        assert_eq!(agreed_year(&[0, 0]), 0);
+    }
+
+    #[test]
+    fn volumes_of_one_series_share_its_longest_list() {
+        let mut editions: Vec<Edition> = (1..=3)
+            .map(|work| Edition { work, unified: work, ..Edition::default() })
+            .collect();
+        let listed = |volumes: &[(u32, u32)]| Listed {
+            name: "Lantern".to_string(),
+            volumes: volumes.iter().copied().collect(),
+        };
+        let known = FxHashMap::from_iter([
+            ((0, 0), listed(&[(1, 1), (2, 2), (3, 3)])),
+            ((0, 1), listed(&[(1, 3), (2, 2)])),
+        ]);
+        let keys = [Some((0, 0)), Some((0, 1)), Some((0, 0))];
+        let series = series(&mut editions, &keys, known);
+        assert_eq!(series.len(), 1);
+        let places = editions.iter().map(|edition| edition.series);
+        assert_eq!(places.collect::<Vec<_>>(), [(0, 1), (0, 2), (0, 3)].map(Some));
     }
 
     #[test]

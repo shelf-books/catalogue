@@ -1,4 +1,4 @@
-use crate::catalog::tokenize;
+use crate::catalog::{is_mostly_japanese, is_mostly_latin, tokenize};
 use crate::libraries::{is_open_library, name_key};
 use crate::model::{Author, Catalogue};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -6,6 +6,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 const YEAR_SLACK: u32 = 1;
 const MIN_NAME_WORDS: usize = 2;
 const MIN_TYPO_LETTERS: usize = 6;
+/// Unspaced names as long as `東野圭吾`: shorter ones are often shared.
+const MIN_UNSPACED_LETTERS: usize = 4;
 
 /// Joins the authors that libraries numbered on their own into the one Open Library
 /// author of the same name, or library authors of one name into the smallest number.
@@ -174,9 +176,14 @@ fn keys(name: &str) -> Vec<String> {
     if let Some((outer, inner)) = inner {
         keys.extend([name_key(outer), name_key(inner)]);
     }
-    keys.retain(|key| key.split(' ').count() >= MIN_NAME_WORDS);
+    keys.retain(|key| key.split(' ').count() >= MIN_NAME_WORDS || is_unspaced_name(key));
     keys.dedup();
     keys
+}
+
+fn is_unspaced_name(key: &str) -> bool {
+    let is_east_asian = is_mostly_japanese(key) && !is_mostly_latin(key);
+    is_east_asian && key.chars().count() >= MIN_UNSPACED_LETTERS
 }
 
 fn agree(left: Option<&Author>, right: Option<&Author>) -> bool {
@@ -231,6 +238,13 @@ fn absorb(kept: &mut Author, merged: Author) {
 mod tests {
     use super::*;
     use crate::model::{Credit, Edition, Person};
+
+    #[test]
+    fn unspaced_names_are_keys_when_long_enough() {
+        assert_eq!(keys("東野圭吾").len(), 1);
+        assert!(keys("余華").is_empty());
+        assert!(keys("Homer").is_empty());
+    }
 
     const OPEN: u32 = 4_021;
     const LIBRARY: u32 = 671_088_674;

@@ -32,7 +32,7 @@ jobs:
       matrix:
         source: [bnb, loc, bne, cinii, lnb, fennica, ncl, ndl, hnm, nb, onb, swiss,
           lnb_lt, harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
-          banq, bnf, b3kat, k10plus, columbia]
+          banq, bnf, b3kat, k10plus, columbia, hbz, yale]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -152,6 +152,7 @@ jobs:
               swiss) names="swiss_de swiss_fr swiss_it" ;;
               lnb) names="lnb_lv lnb_ru" ;;
               lnb_lt) names="lnb_lt lnb_lt_ru" ;;
+              hbz) names="hbz_de hbz_fr" ;;
               *-electronic) names=${name%-electronic} ;;
               *) names=$name ;;
             esac

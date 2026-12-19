@@ -38,7 +38,26 @@
         "he": "סיפורת",
         "lt": "Grožinė literatūra"
       },
-      "include": ["fiction", "novel", "stories", "tales"],
+      "include": [
+        "fiction",
+        "novel",
+        "stories",
+        "tales",
+        "novela",
+        "novelas",
+        "ficción",
+        "romane",
+        "erzählung",
+        "erzählungen",
+        "belletristik",
+        "romanzi",
+        "narrativa",
+        "ficção",
+        "romaner",
+        "skönlitteratur",
+        "powieść",
+        "powieści"
+      ],
       "exclude": [
         "history and criticism",
         "criticism and interpretation",
@@ -128,7 +147,18 @@
         "he": "רומנים רומנטיים",
         "lt": "Meilės romanai"
       },
-      "include": ["romance", "love stories", "man-woman relationship", "chick lit"],
+      "include": [
+        "romance",
+        "love stories",
+        "man-woman relationship",
+        "chick lit",
+        "novela romántica",
+        "novela rosa",
+        "liebesroman",
+        "liebesromane",
+        "romance fiction",
+        "romans sentimentaux"
+      ],
       "exclude": [
         "history and criticism",
         "criticism and interpretation",
@@ -303,7 +333,14 @@
         "he": "פנטזיה",
         "lt": "Fantastika"
       },
-      "include": ["fantasy", "sword and sorcery", "magic fiction"],
+      "include": [
+        "fantasy",
+        "sword and sorcery",
+        "magic fiction",
+        "fantasía",
+        "fantastique",
+        "fantasyroman"
+      ],
       "motifs": [
         "magic",
         "dragons",
@@ -490,7 +527,13 @@
         "he": "מדע בדיוני",
         "lt": "Mokslinė fantastika"
       },
-      "include": ["science fiction", "sci-fi"],
+      "include": [
+        "science fiction",
+        "sci-fi",
+        "ciencia ficción",
+        "ciencia-ficción",
+        "fantascienza"
+      ],
       "motifs": [
         "space flight",
         "interplanetary voyages",
@@ -633,7 +676,14 @@
         "detective",
         "whodunit",
         "sleuth",
-        "private investigators"
+        "private investigators",
+        "krimi",
+        "kriminalroman",
+        "kriminalromane",
+        "novela policíaca",
+        "roman policier",
+        "romans policiers",
+        "policiaca"
       ],
       "exclude": ["film", "motion picture", "television", "video game"]
     },
@@ -717,7 +767,12 @@
         "he": "מותחנים",
         "lt": "Trileriai"
       },
-      "include": ["thriller", "suspense", "spy stories"],
+      "include": [
+        "thriller",
+        "suspense",
+        "spy stories",
+        "suspenso"
+      ],
       "motifs": [
         "espionage",
         "spies",
@@ -849,7 +904,12 @@
         "he": "אימה",
         "lt": "Siaubo literatūra"
       },
-      "include": ["horror", "ghost stories"],
+      "include": [
+        "horror",
+        "ghost stories",
+        "horreur",
+        "horror tales"
+      ],
       "motifs": ["monsters", "zombies", "haunted houses"],
       "exclude": ["film", "motion picture", "television", "video game"]
     },
@@ -891,7 +951,16 @@
         "he": "רומנים היסטוריים",
         "lt": "Istoriniai romanai"
       },
-      "include": ["fiction, historical", "historical fiction", "biographical fiction"],
+      "include": [
+        "fiction, historical",
+        "historical fiction",
+        "biographical fiction",
+        "novela histórica",
+        "historischer roman",
+        "historische romane",
+        "roman historique",
+        "romans historiques"
+      ],
       "motifs": ["history", "middle ages", "kings and rulers", "knights and knighthood"],
       "exclude": ["history and criticism", "criticism and interpretation"]
     },
@@ -982,7 +1051,12 @@
         "he": "הרפתקאות",
         "lt": "Nuotykiai"
       },
-      "include": ["adventure", "sea stories"],
+      "include": [
+        "adventure",
+        "sea stories",
+        "abenteuerroman",
+        "aventuras"
+      ],
       "motifs": [
         "survival",
         "pirates",
@@ -1127,7 +1201,11 @@
         "satire",
         "wit and humor",
         "humorous stories",
-        "humorous fiction"
+        "humorous fiction",
+        "humorismo",
+        "witze",
+        "jokes",
+        "caricatures and cartoons"
       ],
       "exclude": ["film", "motion picture", "television", "video game"]
     },
@@ -1169,7 +1247,17 @@
         "he": "קומיקס",
         "lt": "Grafiniai romanai"
       },
-      "include": ["comic books", "graphic novel", "manga", "cartoons"],
+      "include": [
+        "comic books",
+        "graphic novel",
+        "manga",
+        "cartoons",
+        "bande dessinée",
+        "bandes dessinées",
+        "historietas",
+        "tebeos",
+        "fumetti"
+      ],
       "exclude": []
     },
     {
@@ -1210,7 +1298,18 @@
         "he": "שירה",
         "lt": "Poezija"
       },
-      "include": ["poetry", "poems", "verse"],
+      "include": [
+        "poetry",
+        "poems",
+        "verse",
+        "poesía",
+        "poésie",
+        "poesia",
+        "lyrik",
+        "gedichte",
+        "gedichten",
+        "poezja"
+      ],
       "exclude": [
         "history and criticism",
         "criticism and interpretation",
@@ -1259,7 +1358,16 @@
         "he": "מחזות",
         "lt": "Drama ir pjesės"
       },
-      "include": ["drama", "plays", "tragedies", "comedies"],
+      "include": [
+        "drama",
+        "plays",
+        "tragedies",
+        "comedies",
+        "théâtre",
+        "teatro",
+        "theaterstück",
+        "theaterstücke"
+      ],
       "exclude": ["film", "motion picture", "television", "video game"]
     },
     {
@@ -1300,7 +1408,14 @@
         "he": "סיפורים קצרים",
         "lt": "Apsakymai"
       },
-      "include": ["short stories", "fiction, short stories", "anthologies"],
+      "include": [
+        "short stories",
+        "fiction, short stories",
+        "anthologies",
+        "cuentos",
+        "nouvelles",
+        "kurzgeschichten"
+      ],
       "exclude": []
     },
     {
@@ -1382,7 +1497,20 @@
         "he": "ספרי ילדים",
         "lt": "Vaikų knygos"
       },
-      "include": ["juvenile", "children's", "childrens", "for children", "easy reader"],
+      "include": [
+        "juvenile",
+        "children's",
+        "childrens",
+        "for children",
+        "easy reader",
+        "kinderbuch",
+        "kinderbücher",
+        "kinderliteratur",
+        "literatura infantil",
+        "littérature de jeunesse",
+        "livres pour enfants",
+        "infantil"
+      ],
       "exclude": ["juvenile delinquency", "juvenile justice", "juvenile courts"]
     },
     {
@@ -1516,7 +1644,22 @@
         "he": "ביוגרפיות",
         "lt": "Biografijos"
       },
-      "include": ["biography", "autobiography", "memoir", "personal narratives"],
+      "include": [
+        "biography",
+        "autobiography",
+        "memoir",
+        "personal narratives",
+        "biografía",
+        "biografías",
+        "biographie",
+        "biographies",
+        "biografie",
+        "biografia",
+        "autobiografía",
+        "autobiographie",
+        "diaries",
+        "genealogy"
+      ],
       "exclude": []
     },
     {
@@ -1557,7 +1700,19 @@
         "he": "היסטוריה",
         "lt": "Istorija"
       },
-      "include": ["history", "historiography", "antiquities", "civilization", "histoire"],
+      "include": [
+        "history",
+        "historiography",
+        "antiquities",
+        "civilization",
+        "histoire",
+        "historia",
+        "geschichte",
+        "storia",
+        "história",
+        "archaeology",
+        "discovery and exploration"
+      ],
       "exclude": [
         "history and criticism",
         "criticism and interpretation",
@@ -1607,7 +1762,17 @@
         "he": "היסטוריה צבאית",
         "lt": "Karo istorija"
       },
-      "include": ["world war", "military history", "civil war", "battles"],
+      "include": [
+        "world war",
+        "military history",
+        "civil war",
+        "battles",
+        "naval history",
+        "armed forces",
+        "weltkrieg",
+        "guerre mondiale",
+        "guerra mundial"
+      ],
       "exclude": []
     },
     {
@@ -1658,7 +1823,22 @@
         "geology",
         "botany",
         "paleontology",
-        "zoology"
+        "zoology",
+        "geography",
+        "meteorology",
+        "microbiology",
+        "biochemistry",
+        "oceanography",
+        "ciencia",
+        "ciencias",
+        "naturwissenschaften",
+        "wissenschaft",
+        "physik",
+        "chemie",
+        "biologie",
+        "física",
+        "química",
+        "biología"
       ],
       "exclude": ["science fiction", "history and criticism", "study and teaching"]
     },
@@ -1712,7 +1892,20 @@
         "forests and forestry",
         "trees",
         "flowers",
-        "wildlife"
+        "wildlife",
+        "agriculture",
+        "soils",
+        "pollution",
+        "fishes",
+        "groundwater",
+        "water-supply",
+        "climatic changes",
+        "conservation of natural resources",
+        "environmental",
+        "nursery stock",
+        "naturaleza",
+        "mammals",
+        "reptiles"
       ],
       "exclude": []
     },
@@ -1754,7 +1947,22 @@
         "he": "מתמטיקה",
         "lt": "Matematika"
       },
-      "include": ["mathematics", "algebra", "geometry", "calculus", "statistics"],
+      "include": [
+        "mathematics",
+        "algebra",
+        "geometry",
+        "calculus",
+        "statistics",
+        "mathematik",
+        "mathématiques",
+        "matemáticas",
+        "probabilities",
+        "differential equations",
+        "numerical analysis",
+        "topology",
+        "number theory",
+        "mathematical statistics"
+      ],
       "exclude": []
     },
     {
@@ -1802,7 +2010,21 @@
         "internet",
         "software",
         "data processing",
-        "technological innovations"
+        "technological innovations",
+        "aeronautics",
+        "automobiles",
+        "bridges",
+        "electronics",
+        "telecommunication",
+        "robotics",
+        "informatik",
+        "informatique",
+        "informática",
+        "technik",
+        "machinery",
+        "electric power",
+        "materials testing",
+        "mines and mineral resources"
       ],
       "exclude": []
     },
@@ -1844,7 +2066,17 @@
         "he": "פסיכולוגיה",
         "lt": "Psichologija"
       },
-      "include": ["psychology", "psychoanalysis", "mental health", "emotions"],
+      "include": [
+        "psychology",
+        "psychoanalysis",
+        "mental health",
+        "emotions",
+        "psychologie",
+        "psicología",
+        "psicologia",
+        "psychotherapy",
+        "developmental psychology"
+      ],
       "exclude": []
     },
     {
@@ -1885,7 +2117,18 @@
         "he": "פילוסופיה",
         "lt": "Filosofija"
       },
-      "include": ["philosophy", "ethics", "metaphysics", "philosophers"],
+      "include": [
+        "philosophy",
+        "ethics",
+        "metaphysics",
+        "philosophers",
+        "philosophie",
+        "filosofía",
+        "filosofia",
+        "aesthetics",
+        "logic",
+        "phenomenology"
+      ],
       "exclude": []
     },
     {
@@ -1942,7 +2185,25 @@
         "religious aspects",
         "jesus christ",
         "hinduism",
-        "sermons"
+        "sermons",
+        "theologie",
+        "théologie",
+        "teología",
+        "religión",
+        "christentum",
+        "christianisme",
+        "cristianismo",
+        "talmud",
+        "hadith",
+        "qurʼan",
+        "qur'an",
+        "koran",
+        "missions",
+        "jewish law",
+        "islamic law",
+        "monasticism",
+        "papacy",
+        "reformation"
       ],
       "exclude": []
     },
@@ -1984,7 +2245,19 @@
         "he": "רוחניות",
         "lt": "Dvasingumas"
       },
-      "include": ["spiritual", "meditation", "mysticism", "new age"],
+      "include": [
+        "spiritual",
+        "meditation",
+        "mysticism",
+        "new age",
+        "spirituality",
+        "astrology",
+        "occultism",
+        "tarot",
+        "esoterik",
+        "espiritualidad",
+        "parapsychology"
+      ],
       "exclude": []
     },
     {
@@ -2030,7 +2303,12 @@
         "self-actualization",
         "conduct of life",
         "success",
-        "habit"
+        "habit",
+        "motivation",
+        "selbsthilfe",
+        "autoayuda",
+        "développement personnel",
+        "time management"
       ],
       "exclude": []
     },
@@ -2082,7 +2360,25 @@
         "surgery",
         "nursing",
         "cancer",
-        "therapeutics"
+        "therapeutics",
+        "diseases",
+        "physiology",
+        "anatomy",
+        "pharmacology",
+        "toxicology",
+        "hospitals",
+        "medical care",
+        "public health",
+        "psychiatry",
+        "dentistry",
+        "medizin",
+        "médecine",
+        "medicina",
+        "salud",
+        "gesundheit",
+        "diagnosis",
+        "pediatrics",
+        "veterinary medicine"
       ],
       "exclude": []
     },
@@ -2124,7 +2420,19 @@
         "he": "בישול",
         "lt": "Kulinarija"
       },
-      "include": ["cooking", "cookery", "cookbook", "recipes", "baking"],
+      "include": [
+        "cooking",
+        "cookery",
+        "cookbook",
+        "recipes",
+        "baking",
+        "kochbuch",
+        "kochbücher",
+        "cocina",
+        "cuisine",
+        "cucina",
+        "wine and wine making"
+      ],
       "exclude": []
     },
     {
@@ -2165,7 +2473,17 @@
         "he": "טיולים",
         "lt": "Kelionės"
       },
-      "include": ["travel", "description and travel", "voyages", "guidebooks"],
+      "include": [
+        "travel",
+        "description and travel",
+        "voyages",
+        "guidebooks",
+        "tourism",
+        "reiseführer",
+        "viajes",
+        "guides touristiques",
+        "reisebericht"
+      ],
       "exclude": []
     },
     {
@@ -2214,7 +2532,21 @@
         "architecture",
         "drawing",
         "exhibitions",
-        "pictorial works"
+        "pictorial works",
+        "kunst",
+        "peinture",
+        "pintura",
+        "malerei",
+        "arte",
+        "museums",
+        "decoration and ornament",
+        "motion pictures",
+        "theater",
+        "handicraft",
+        "interior decoration",
+        "fotografie",
+        "architektur",
+        "arquitectura"
       ],
       "exclude": [
         "history and criticism",
@@ -2271,7 +2603,12 @@
         "rock music",
         "composers",
         "operas",
-        "librettos"
+        "librettos",
+        "musik",
+        "musique",
+        "música",
+        "musica",
+        "songbooks"
       ],
       "exclude": []
     },
@@ -2313,7 +2650,24 @@
         "he": "עסקים",
         "lt": "Verslas"
       },
-      "include": ["business", "management", "marketing", "entrepreneurship", "finance"],
+      "include": [
+        "business",
+        "management",
+        "marketing",
+        "entrepreneurship",
+        "finance",
+        "accounting",
+        "investments",
+        "corporations",
+        "personnel management",
+        "industrial management",
+        "advertising",
+        "small business",
+        "leadership",
+        "insurance",
+        "wirtschaft",
+        "empresas"
+      ],
       "exclude": []
     },
     {
@@ -2366,7 +2720,18 @@
         "labor unions",
         "wages",
         "economic development",
-        "industries"
+        "industries",
+        "agriculture and state",
+        "labor supply",
+        "tariff",
+        "economic aspects",
+        "land tenure",
+        "income tax",
+        "commercial policy",
+        "monetary policy",
+        "volkswirtschaft",
+        "économie",
+        "economía"
       ],
       "exclude": []
     },
@@ -2421,7 +2786,18 @@
         "local government",
         "national security",
         "government policy",
-        "political activity"
+        "political activity",
+        "public administration",
+        "civil service",
+        "administrative agencies",
+        "citizenship",
+        "nationalism",
+        "politik",
+        "politique",
+        "política",
+        "foreign economic relations",
+        "political parties",
+        "diplomacy"
       ],
       "exclude": []
     },
@@ -2473,7 +2849,27 @@
         "interpersonal relations",
         "manners and customs",
         "feminism",
-        "human rights"
+        "human rights",
+        "ethnology",
+        "city planning",
+        "housing",
+        "population",
+        "social service",
+        "social policy",
+        "social security",
+        "public welfare",
+        "urbanization",
+        "ethnic relations",
+        "mass media",
+        "charities",
+        "working class",
+        "cities and towns",
+        "social problems",
+        "gesellschaft",
+        "sociología",
+        "soziologie",
+        "sociologie",
+        "minorities"
       ],
       "exclude": []
     },
@@ -2515,7 +2911,18 @@
         "he": "פולקלור ומיתולוגיה",
         "lt": "Tautosaka ir mitologija"
       },
-      "include": ["folklore", "fairy tales", "mythology", "legends", "folk literature"],
+      "include": [
+        "folklore",
+        "fairy tales",
+        "mythology",
+        "legends",
+        "folk literature",
+        "märchen",
+        "sagen",
+        "contes",
+        "cuentos de hadas",
+        "leyendas"
+      ],
       "exclude": []
     },
     {
@@ -2619,7 +3026,24 @@
         "corporation law",
         "civil procedure",
         "criminal procedure",
-        "trials, litigation"
+        "trials, litigation",
+        "private bills",
+        "bills, private",
+        "labor laws and legislation",
+        "administrative law",
+        "real property",
+        "contracts",
+        "bankruptcy",
+        "conflict of laws",
+        "domestic relations",
+        "patents",
+        "administration of justice",
+        "recht",
+        "derecho",
+        "droit",
+        "diritto",
+        "copyright",
+        "law reports, digests, etc."
       ],
       "exclude": []
     },
@@ -2661,7 +3085,16 @@
         "he": "ספרי עיון ויעץ",
         "lt": "Žinynai"
       },
-      "include": ["dictionaries", "handbooks, manuals", "encyclopedias", "atlases"],
+      "include": [
+        "dictionaries",
+        "handbooks, manuals",
+        "encyclopedias",
+        "atlases",
+        "reference books",
+        "wörterbuch",
+        "dictionnaires",
+        "diccionarios"
+      ],
       "exclude": []
     },
     {
@@ -2708,7 +3141,14 @@
         "textbooks",
         "universities and colleges",
         "teachers",
-        "vocational guidance"
+        "vocational guidance",
+        "pädagogik",
+        "erziehung",
+        "educación",
+        "éducation",
+        "higher education",
+        "early childhood education",
+        "curriculum planning"
       ],
       "exclude": []
     },
@@ -2750,7 +3190,16 @@
         "he": "הורות",
         "lt": "Tėvystė"
       },
-      "include": ["parenting", "child rearing", "pregnancy", "motherhood"],
+      "include": [
+        "parenting",
+        "child rearing",
+        "pregnancy",
+        "motherhood",
+        "child care",
+        "infants",
+        "breastfeeding",
+        "elternratgeber"
+      ],
       "exclude": []
     },
     {
@@ -2791,7 +3240,26 @@
         "he": "ספורט",
         "lt": "Sportas"
       },
-      "include": ["sports", "baseball", "football", "basketball", "olympics"],
+      "include": [
+        "sports",
+        "baseball",
+        "football",
+        "basketball",
+        "olympics",
+        "sport",
+        "soccer",
+        "golf",
+        "tennis",
+        "swimming",
+        "hunting",
+        "fishing",
+        "cycling",
+        "mountaineering",
+        "martial arts",
+        "recreation",
+        "deportes",
+        "chess"
+      ],
       "exclude": []
     },
     {
@@ -2837,7 +3305,24 @@
         "grammar",
         "etymology",
         "english language",
-        "vocabulary"
+        "vocabulary",
+        "dialects",
+        "language and languages",
+        "phonetics",
+        "readers",
+        "semantics",
+        "french language",
+        "german language",
+        "spanish language",
+        "chinese language",
+        "russian language",
+        "italian language",
+        "japanese language",
+        "latin language",
+        "arabic language",
+        "sprache",
+        "idiomas",
+        "translating and interpreting"
       ],
       "exclude": []
     },
@@ -2879,7 +3364,13 @@
         "he": "ביקורת ספרות",
         "lt": "Literatūros kritika"
       },
-      "include": ["history and criticism", "criticism and interpretation"],
+      "include": [
+        "history and criticism",
+        "criticism and interpretation",
+        "criticism, interpretation",
+        "literaturwissenschaft",
+        "literary theory"
+      ],
       "exclude": []
     },
     {
@@ -2969,6 +3460,7 @@
     {
       "slug": "vampires",
       "category": "theme",
+      "story": "paranormal",
       "labels": {
         "en": "Vampires",
         "de": "Vampire",
@@ -3029,6 +3521,7 @@
     {
       "slug": "werewolves",
       "category": "theme",
+      "story": "paranormal",
       "labels": {
         "en": "Werewolves",
         "de": "Werwölfe",
@@ -3105,6 +3598,7 @@
     {
       "slug": "shapeshifters",
       "category": "theme",
+      "story": "paranormal",
       "labels": {
         "en": "Shapeshifters",
         "de": "Gestaltwandler",
@@ -3180,6 +3674,7 @@
     {
       "slug": "dragons",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Dragons",
         "de": "Drachen",
@@ -3248,6 +3743,7 @@
     {
       "slug": "witches",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Witches",
         "de": "Hexen",
@@ -3315,6 +3811,7 @@
     {
       "slug": "wizards",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Wizards & Magic",
         "de": "Zauberer & Magie",
@@ -3410,6 +3907,7 @@
     {
       "slug": "ghosts",
       "category": "theme",
+      "story": "horror",
       "labels": {
         "en": "Ghosts",
         "de": "Gespenster",
@@ -3493,6 +3991,7 @@
     {
       "slug": "demons",
       "category": "theme",
+      "story": "horror",
       "labels": {
         "en": "Demons",
         "de": "Dämonen",
@@ -3567,6 +4066,8 @@
     {
       "slug": "angels",
       "category": "theme",
+      "story": "fantasy",
+      "topic": "spirituality",
       "labels": {
         "en": "Angels",
         "de": "Engel",
@@ -3642,6 +4143,7 @@
     {
       "slug": "fairies",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Fairies",
         "de": "Feen",
@@ -3713,6 +4215,7 @@
     {
       "slug": "mermaids",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Mermaids",
         "de": "Meerjungfrauen",
@@ -3783,6 +4286,7 @@
     {
       "slug": "unicorns",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Unicorns",
         "de": "Einhörner",
@@ -3852,6 +4356,7 @@
     {
       "slug": "zombies",
       "category": "theme",
+      "story": "horror",
       "labels": {
         "en": "Zombies",
         "de": "Zombies",
@@ -3907,6 +4412,7 @@
     {
       "slug": "monsters",
       "category": "theme",
+      "story": "horror",
       "labels": {
         "en": "Monsters",
         "de": "Monster",
@@ -3966,6 +4472,8 @@
     {
       "slug": "mythical-creatures",
       "category": "theme",
+      "story": "fantasy",
+      "topic": "folklore",
       "labels": {
         "en": "Mythical Creatures",
         "de": "Fabelwesen",
@@ -4033,6 +4541,7 @@
     {
       "slug": "superheroes",
       "category": "theme",
+      "story": "adventure",
       "labels": {
         "en": "Superheroes",
         "de": "Superhelden",
@@ -4096,6 +4605,7 @@
     {
       "slug": "aliens",
       "category": "theme",
+      "story": "science-fiction",
       "labels": {
         "en": "Aliens",
         "de": "Außerirdische",
@@ -4160,6 +4670,8 @@
     {
       "slug": "robots",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "technology",
       "labels": {
         "en": "Robots",
         "de": "Roboter",
@@ -4220,6 +4732,8 @@
     {
       "slug": "artificial-intelligence",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "technology",
       "labels": {
         "en": "Artificial Intelligence",
         "de": "Künstliche Intelligenz",
@@ -4282,6 +4796,7 @@
     {
       "slug": "time-travel",
       "category": "theme",
+      "story": "science-fiction",
       "labels": {
         "en": "Time Travel",
         "de": "Zeitreisen",
@@ -4346,6 +4861,8 @@
     {
       "slug": "space-exploration",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "science",
       "labels": {
         "en": "Space Exploration",
         "de": "Raumfahrt",
@@ -4419,6 +4936,7 @@
     {
       "slug": "parallel-worlds",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Parallel Worlds",
         "de": "Parallelwelten",
@@ -4480,6 +4998,7 @@
     {
       "slug": "alternate-history",
       "category": "theme",
+      "story": "science-fiction",
       "labels": {
         "en": "Alternate History",
         "de": "Alternativweltgeschichte",
@@ -4540,6 +5059,7 @@
     {
       "slug": "apocalypse",
       "category": "theme",
+      "story": "dystopian",
       "labels": {
         "en": "Post-Apocalyptic",
         "de": "Postapokalypse",
@@ -4606,6 +5126,8 @@
     {
       "slug": "pandemics",
       "category": "theme",
+      "story": "dystopian",
+      "topic": "health",
       "labels": {
         "en": "Pandemics",
         "de": "Pandemien",
@@ -4674,6 +5196,8 @@
     {
       "slug": "virtual-reality",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "technology",
       "labels": {
         "en": "Virtual Reality",
         "de": "Virtuelle Realität",
@@ -4735,6 +5259,8 @@
     {
       "slug": "genetic-engineering",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "science",
       "labels": {
         "en": "Genetic Engineering",
         "de": "Gentechnik",
@@ -4798,6 +5324,8 @@
     {
       "slug": "psychic-powers",
       "category": "theme",
+      "story": "paranormal",
+      "topic": "spirituality",
       "labels": {
         "en": "Psychic Powers",
         "de": "Übersinnliche Kräfte",
@@ -4866,6 +5394,7 @@
     {
       "slug": "immortality",
       "category": "theme",
+      "story": "fantasy",
       "labels": {
         "en": "Immortality",
         "de": "Unsterblichkeit",
@@ -4924,6 +5453,8 @@
     {
       "slug": "reincarnation",
       "category": "theme",
+      "story": "fantasy",
+      "topic": "spirituality",
       "labels": {
         "en": "Reincarnation",
         "de": "Wiedergeburt",
@@ -4983,6 +5514,7 @@
     {
       "slug": "private-investigators",
       "category": "theme",
+      "story": "mystery",
       "labels": {
         "en": "Private Investigators",
         "de": "Privatdetektive",
@@ -5045,6 +5577,7 @@
     {
       "slug": "police",
       "category": "theme",
+      "story": "crime",
       "labels": {
         "en": "Police",
         "de": "Polizei",
@@ -5113,6 +5646,8 @@
     {
       "slug": "spies",
       "category": "theme",
+      "story": "thriller",
+      "topic": "politics",
       "labels": {
         "en": "Spies & Espionage",
         "de": "Spionage",
@@ -5190,6 +5725,8 @@
     {
       "slug": "pirates",
       "category": "theme",
+      "story": "adventure",
+      "topic": "history",
       "labels": {
         "en": "Pirates",
         "de": "Piraten",
@@ -5260,6 +5797,8 @@
     {
       "slug": "knights",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Knights",
         "de": "Ritter",
@@ -5323,6 +5862,8 @@
     {
       "slug": "samurai",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Samurai & Ninjas",
         "de": "Samurai & Ninjas",
@@ -5384,6 +5925,8 @@
     {
       "slug": "vikings",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Vikings",
         "de": "Wikinger",
@@ -5449,6 +5992,8 @@
     {
       "slug": "cowboys",
       "category": "theme",
+      "story": "western",
+      "topic": "history",
       "labels": {
         "en": "Cowboys",
         "de": "Cowboys",
@@ -5515,6 +6060,7 @@
     {
       "slug": "assassins",
       "category": "theme",
+      "story": "thriller",
       "labels": {
         "en": "Assassins",
         "de": "Auftragsmörder",
@@ -5577,6 +6123,7 @@
     {
       "slug": "heists",
       "category": "theme",
+      "story": "crime",
       "labels": {
         "en": "Heists & Thieves",
         "de": "Diebe & Raubzüge",
@@ -5657,6 +6204,8 @@
     {
       "slug": "serial-killers",
       "category": "theme",
+      "story": "thriller",
+      "topic": "true-crime",
       "labels": {
         "en": "Serial Killers",
         "de": "Serienmörder",
@@ -5719,6 +6268,8 @@
     {
       "slug": "mafia",
       "category": "theme",
+      "story": "crime",
+      "topic": "true-crime",
       "labels": {
         "en": "Mafia & Organized Crime",
         "de": "Mafia",
@@ -5780,6 +6331,8 @@
     {
       "slug": "royalty",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Royalty",
         "de": "Königshäuser",
@@ -6102,6 +6655,7 @@
     {
       "slug": "fathers",
       "category": "theme",
+      "topic": "parenting",
       "labels": {
         "en": "Fathers",
         "de": "Väter",
@@ -6187,6 +6741,7 @@
     {
       "slug": "mothers",
       "category": "theme",
+      "topic": "parenting",
       "labels": {
         "en": "Mothers",
         "de": "Mütter",
@@ -6348,6 +6903,7 @@
     {
       "slug": "adoption",
       "category": "theme",
+      "topic": "parenting",
       "labels": {
         "en": "Adoption",
         "de": "Adoption",
@@ -6490,6 +7046,7 @@
     {
       "slug": "divorce",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Divorce",
         "de": "Scheidung",
@@ -6552,6 +7109,7 @@
     {
       "slug": "marriage",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Marriage",
         "de": "Ehe",
@@ -6771,6 +7329,7 @@
     {
       "slug": "physicians",
       "category": "theme",
+      "topic": "health",
       "labels": {
         "en": "Doctors & Medicine",
         "de": "Ärzte",
@@ -6850,6 +7409,8 @@
     {
       "slug": "lawyers",
       "category": "theme",
+      "story": "thriller",
+      "topic": "law",
       "labels": {
         "en": "Lawyers & Trials",
         "de": "Anwälte & Prozesse",
@@ -7411,6 +7972,7 @@
     {
       "slug": "refugees",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Refugees",
         "de": "Flüchtlinge",
@@ -7483,6 +8045,7 @@
     {
       "slug": "immigrants",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Immigrants",
         "de": "Einwanderer",
@@ -7570,6 +8133,8 @@
     {
       "slug": "slavery",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Slavery",
         "de": "Sklaverei",
@@ -7640,6 +8205,8 @@
     {
       "slug": "holocaust",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Holocaust",
         "de": "Holocaust",
@@ -7703,6 +8270,7 @@
     {
       "slug": "racism",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Racism",
         "de": "Rassismus",
@@ -7770,6 +8338,7 @@
     {
       "slug": "feminism",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Feminism",
         "de": "Feminismus",
@@ -7835,6 +8404,7 @@
     {
       "slug": "lgbtq",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "LGBTQ+",
         "de": "LGBTQ+",
@@ -7905,6 +8475,7 @@
     {
       "slug": "disability",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Disability",
         "de": "Behinderung",
@@ -7979,6 +8550,7 @@
     {
       "slug": "autism",
       "category": "theme",
+      "topic": "psychology",
       "labels": {
         "en": "Autism",
         "de": "Autismus",
@@ -8036,6 +8608,7 @@
     {
       "slug": "mental-illness",
       "category": "theme",
+      "topic": "psychology",
       "labels": {
         "en": "Mental Illness",
         "de": "Psychische Erkrankungen",
@@ -8121,6 +8694,7 @@
     {
       "slug": "addiction",
       "category": "theme",
+      "topic": "psychology",
       "labels": {
         "en": "Addiction",
         "de": "Sucht",
@@ -8194,6 +8768,7 @@
     {
       "slug": "suicide",
       "category": "theme",
+      "topic": "psychology",
       "labels": {
         "en": "Suicide",
         "de": "Suizid",
@@ -8252,6 +8827,7 @@
     {
       "slug": "abuse",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Abuse & Violence",
         "de": "Missbrauch & Gewalt",
@@ -8332,6 +8908,7 @@
     {
       "slug": "bullying",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Bullying",
         "de": "Mobbing",
@@ -8391,6 +8968,7 @@
     {
       "slug": "grief",
       "category": "theme",
+      "topic": "self-help",
       "labels": {
         "en": "Grief & Loss",
         "de": "Trauer",
@@ -8524,6 +9102,7 @@
     {
       "slug": "cancer",
       "category": "theme",
+      "topic": "health",
       "labels": {
         "en": "Cancer",
         "de": "Krebs",
@@ -8594,6 +9173,7 @@
     {
       "slug": "dementia",
       "category": "theme",
+      "topic": "health",
       "labels": {
         "en": "Dementia",
         "de": "Demenz",
@@ -8654,6 +9234,7 @@
     {
       "slug": "aging",
       "category": "theme",
+      "topic": "society",
       "labels": {
         "en": "Aging & Old Age",
         "de": "Altern",
@@ -8726,6 +9307,7 @@
     {
       "slug": "pregnancy",
       "category": "theme",
+      "topic": "parenting",
       "labels": {
         "en": "Pregnancy & Birth",
         "de": "Schwangerschaft & Geburt",
@@ -8794,6 +9376,7 @@
     {
       "slug": "coming-of-age",
       "category": "theme",
+      "story": "literary-fiction",
       "labels": {
         "en": "Coming of Age",
         "de": "Erwachsenwerden",
@@ -9002,6 +9585,7 @@
     {
       "slug": "revenge",
       "category": "theme",
+      "story": "thriller",
       "labels": {
         "en": "Revenge",
         "de": "Rache",
@@ -9063,6 +9647,7 @@
     {
       "slug": "survival",
       "category": "theme",
+      "story": "adventure",
       "labels": {
         "en": "Survival",
         "de": "Überleben",
@@ -9136,6 +9721,7 @@
     {
       "slug": "kidnapping",
       "category": "theme",
+      "story": "thriller",
       "labels": {
         "en": "Kidnapping",
         "de": "Entführung",
@@ -9207,6 +9793,7 @@
     {
       "slug": "missing-persons",
       "category": "theme",
+      "story": "mystery",
       "labels": {
         "en": "Missing Persons",
         "de": "Vermisste",
@@ -9270,6 +9857,8 @@
     {
       "slug": "conspiracies",
       "category": "theme",
+      "story": "thriller",
+      "topic": "politics",
       "labels": {
         "en": "Conspiracies",
         "de": "Verschwörungen",
@@ -9335,6 +9924,8 @@
     {
       "slug": "secret-societies",
       "category": "theme",
+      "story": "thriller",
+      "topic": "society",
       "labels": {
         "en": "Secret Societies",
         "de": "Geheimbünde",
@@ -9402,6 +9993,7 @@
     {
       "slug": "cults",
       "category": "theme",
+      "topic": "religion",
       "labels": {
         "en": "Cults & Sects",
         "de": "Sekten",
@@ -9470,6 +10062,8 @@
     {
       "slug": "terrorism",
       "category": "theme",
+      "story": "thriller",
+      "topic": "politics",
       "labels": {
         "en": "Terrorism",
         "de": "Terrorismus",
@@ -9528,6 +10122,8 @@
     {
       "slug": "revolutions",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Revolutions",
         "de": "Revolutionen",
@@ -9605,6 +10201,8 @@
     {
       "slug": "prisons",
       "category": "theme",
+      "story": "crime",
+      "topic": "society",
       "labels": {
         "en": "Prisons",
         "de": "Gefängnisse",
@@ -9823,6 +10421,8 @@
     {
       "slug": "world-war-1",
       "category": "theme",
+      "story": "war-fiction",
+      "topic": "war-history",
       "labels": {
         "en": "World War I",
         "de": "Erster Weltkrieg",
@@ -9889,6 +10489,8 @@
     {
       "slug": "world-war-2",
       "category": "theme",
+      "story": "war-fiction",
+      "topic": "war-history",
       "labels": {
         "en": "World War II",
         "de": "Zweiter Weltkrieg",
@@ -9955,6 +10557,8 @@
     {
       "slug": "civil-war-us",
       "category": "theme",
+      "story": "war-fiction",
+      "topic": "war-history",
       "labels": {
         "en": "American Civil War",
         "de": "Amerikanischer Bürgerkrieg",
@@ -10014,6 +10618,8 @@
     {
       "slug": "cold-war",
       "category": "theme",
+      "story": "thriller",
+      "topic": "history",
       "labels": {
         "en": "Cold War",
         "de": "Kalter Krieg",
@@ -10071,6 +10677,8 @@
     {
       "slug": "vietnam-war",
       "category": "theme",
+      "story": "war-fiction",
+      "topic": "war-history",
       "labels": {
         "en": "Vietnam War",
         "de": "Vietnamkrieg",
@@ -10131,6 +10739,8 @@
     {
       "slug": "middle-ages",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Middle Ages",
         "de": "Mittelalter",
@@ -10192,6 +10802,8 @@
     {
       "slug": "ancient-world",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Ancient World",
         "de": "Antike",
@@ -10262,6 +10874,8 @@
     {
       "slug": "renaissance",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Renaissance",
         "de": "Renaissance",
@@ -10318,6 +10932,8 @@
     {
       "slug": "victorian",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Victorian Era",
         "de": "Viktorianisches Zeitalter",
@@ -10378,6 +10994,8 @@
     {
       "slug": "tudors",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Tudor England",
         "de": "Tudorzeit",
@@ -10440,6 +11058,8 @@
     {
       "slug": "french-revolution",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "French Revolution",
         "de": "Französische Revolution",
@@ -10500,6 +11120,8 @@
     {
       "slug": "american-revolution",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "American Revolution",
         "de": "Amerikanische Revolution",
@@ -10559,6 +11181,8 @@
     {
       "slug": "pioneers",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Pioneers & Frontier",
         "de": "Pioniere",
@@ -10619,6 +11243,8 @@
     {
       "slug": "great-depression",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Great Depression",
         "de": "Weltwirtschaftskrise",
@@ -10678,6 +11304,8 @@
     {
       "slug": "colonialism",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Colonialism",
         "de": "Kolonialismus",
@@ -10750,6 +11378,7 @@
     {
       "slug": "jewish-life",
       "category": "theme",
+      "topic": "religion",
       "labels": {
         "en": "Jewish Life",
         "de": "Jüdisches Leben",
@@ -11243,6 +11872,7 @@
     {
       "slug": "emotions",
       "category": "theme",
+      "topic": "psychology",
       "labels": {
         "en": "Feelings & Emotions",
         "de": "Gefühle",
@@ -11316,6 +11946,7 @@
     {
       "slug": "dogs",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Dogs",
         "de": "Hunde",
@@ -11389,6 +12020,7 @@
     {
       "slug": "cats",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Cats",
         "de": "Katzen",
@@ -11453,6 +12085,7 @@
     {
       "slug": "horses",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Horses",
         "de": "Pferde",
@@ -11536,6 +12169,7 @@
     {
       "slug": "wolves",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Wolves",
         "de": "Wölfe",
@@ -11606,6 +12240,7 @@
     {
       "slug": "bears",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Bears",
         "de": "Bären",
@@ -11680,6 +12315,7 @@
     {
       "slug": "foxes",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Foxes",
         "de": "Füchse",
@@ -11751,6 +12387,7 @@
     {
       "slug": "rabbits",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Rabbits",
         "de": "Kaninchen",
@@ -11820,6 +12457,7 @@
     {
       "slug": "mice",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Mice & Rats",
         "de": "Mäuse",
@@ -11896,6 +12534,7 @@
     {
       "slug": "birds",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Birds",
         "de": "Vögel",
@@ -11964,6 +12603,7 @@
     {
       "slug": "big-cats",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Big Cats",
         "de": "Großkatzen",
@@ -12042,6 +12682,7 @@
     {
       "slug": "whales",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Whales & Dolphins",
         "de": "Wale & Delfine",
@@ -12109,6 +12750,7 @@
     {
       "slug": "sharks",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Sharks",
         "de": "Haie",
@@ -12169,6 +12811,7 @@
     {
       "slug": "elephants",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Elephants",
         "de": "Elefanten",
@@ -12229,6 +12872,7 @@
     {
       "slug": "insects",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Insects & Bugs",
         "de": "Insekten",
@@ -12307,6 +12951,7 @@
     {
       "slug": "dinosaurs",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Dinosaurs",
         "de": "Dinosaurier",
@@ -12369,6 +13014,7 @@
     {
       "slug": "pets",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Pets",
         "de": "Haustiere",
@@ -12433,6 +13079,8 @@
     {
       "slug": "sea",
       "category": "theme",
+      "story": "adventure",
+      "topic": "nature",
       "labels": {
         "en": "Sea & Ocean",
         "de": "Meer & Ozean",
@@ -12526,6 +13174,8 @@
     {
       "slug": "shipwrecks",
       "category": "theme",
+      "story": "adventure",
+      "topic": "history",
       "labels": {
         "en": "Shipwrecks",
         "de": "Schiffbruch",
@@ -12591,6 +13241,7 @@
     {
       "slug": "islands",
       "category": "theme",
+      "story": "adventure",
       "labels": {
         "en": "Islands",
         "de": "Inseln",
@@ -12656,6 +13307,8 @@
     {
       "slug": "mountains",
       "category": "theme",
+      "story": "adventure",
+      "topic": "nature",
       "labels": {
         "en": "Mountains",
         "de": "Berge",
@@ -12727,6 +13380,8 @@
     {
       "slug": "polar",
       "category": "theme",
+      "story": "adventure",
+      "topic": "travel",
       "labels": {
         "en": "Arctic & Antarctic",
         "de": "Arktis & Antarktis",
@@ -12795,6 +13450,8 @@
     {
       "slug": "deserts",
       "category": "theme",
+      "story": "adventure",
+      "topic": "travel",
       "labels": {
         "en": "Deserts",
         "de": "Wüsten",
@@ -12870,6 +13527,8 @@
     {
       "slug": "jungles",
       "category": "theme",
+      "story": "adventure",
+      "topic": "nature",
       "labels": {
         "en": "Jungles & Rainforests",
         "de": "Dschungel & Regenwald",
@@ -12939,6 +13598,7 @@
     {
       "slug": "forests",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Forests & Woods",
         "de": "Wald",
@@ -13012,6 +13672,7 @@
     {
       "slug": "farm-life",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Farm Life",
         "de": "Bauernhof",
@@ -13083,6 +13744,8 @@
     {
       "slug": "road-trips",
       "category": "theme",
+      "story": "adventure",
+      "topic": "travel",
       "labels": {
         "en": "Road Trips",
         "de": "Roadtrips",
@@ -13144,6 +13807,7 @@
     {
       "slug": "trains",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Trains & Railways",
         "de": "Züge & Eisenbahn",
@@ -13217,6 +13881,7 @@
     {
       "slug": "aviation",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Aviation & Flight",
         "de": "Luftfahrt",
@@ -13299,6 +13964,7 @@
     {
       "slug": "cars",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Cars & Racing",
         "de": "Autos & Rennsport",
@@ -13372,6 +14038,7 @@
     {
       "slug": "vehicles",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Vehicles",
         "de": "Fahrzeuge",
@@ -13450,6 +14117,7 @@
     {
       "slug": "soccer",
       "category": "theme",
+      "topic": "sports",
       "labels": {
         "en": "Soccer",
         "de": "Fußball",
@@ -13508,6 +14176,7 @@
     {
       "slug": "martial-arts",
       "category": "theme",
+      "topic": "sports",
       "labels": {
         "en": "Martial Arts",
         "de": "Kampfsport",
@@ -13575,6 +14244,7 @@
     {
       "slug": "chess",
       "category": "theme",
+      "topic": "sports",
       "labels": {
         "en": "Chess",
         "de": "Schach",
@@ -13639,6 +14309,7 @@
     {
       "slug": "dance",
       "category": "theme",
+      "topic": "music",
       "labels": {
         "en": "Dance & Ballet",
         "de": "Tanz & Ballett",
@@ -13715,6 +14386,7 @@
     {
       "slug": "theater",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Theater",
         "de": "Theater",
@@ -13778,6 +14450,7 @@
     {
       "slug": "film",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Film & Hollywood",
         "de": "Film & Hollywood",
@@ -13848,6 +14521,7 @@
     {
       "slug": "fashion",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Fashion",
         "de": "Mode",
@@ -13906,6 +14580,7 @@
     {
       "slug": "gardens",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Gardens",
         "de": "Gärten",
@@ -14060,6 +14735,7 @@
     {
       "slug": "treasure",
       "category": "theme",
+      "story": "adventure",
       "labels": {
         "en": "Treasure Hunts",
         "de": "Schatzsuche",
@@ -14128,6 +14804,7 @@
     {
       "slug": "vacations",
       "category": "theme",
+      "topic": "travel",
       "labels": {
         "en": "Vacations",
         "de": "Ferien",
@@ -14189,6 +14866,7 @@
     {
       "slug": "hiking",
       "category": "theme",
+      "topic": "travel",
       "labels": {
         "en": "Hiking & Camping",
         "de": "Wandern & Camping",
@@ -14255,6 +14933,7 @@
     {
       "slug": "fishing-hunting",
       "category": "theme",
+      "topic": "sports",
       "labels": {
         "en": "Fishing & Hunting",
         "de": "Angeln & Jagd",
@@ -14338,6 +15017,7 @@
     {
       "slug": "crafts",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Crafts & Handiwork",
         "de": "Basteln & Handarbeit",
@@ -14415,6 +15095,7 @@
     {
       "slug": "evolution",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Evolution",
         "de": "Evolution",
@@ -14479,6 +15160,7 @@
     {
       "slug": "genetics",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Genetics & DNA",
         "de": "Genetik",
@@ -14542,6 +15224,7 @@
     {
       "slug": "brain",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Brain & Neuroscience",
         "de": "Gehirn & Neurowissenschaft",
@@ -14613,6 +15296,7 @@
     {
       "slug": "physics",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Physics",
         "de": "Physik",
@@ -14686,6 +15370,7 @@
     {
       "slug": "astronomy",
       "category": "theme",
+      "topic": "science",
       "labels": {
         "en": "Astronomy & Space",
         "de": "Astronomie",
@@ -14755,6 +15440,7 @@
     {
       "slug": "plants",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Plants & Trees",
         "de": "Pflanzen & Bäume",
@@ -14847,6 +15533,7 @@
     {
       "slug": "climate-change",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Climate Change",
         "de": "Klimawandel",
@@ -14913,6 +15600,7 @@
     {
       "slug": "environmentalism",
       "category": "theme",
+      "topic": "nature",
       "labels": {
         "en": "Environmentalism",
         "de": "Umweltschutz",
@@ -14982,6 +15670,8 @@
     {
       "slug": "natural-disasters",
       "category": "theme",
+      "story": "adventure",
+      "topic": "nature",
       "labels": {
         "en": "Natural Disasters",
         "de": "Naturkatastrophen",
@@ -15058,6 +15748,7 @@
     {
       "slug": "nutrition",
       "category": "theme",
+      "topic": "health",
       "labels": {
         "en": "Nutrition & Diet",
         "de": "Ernährung",
@@ -15137,6 +15828,7 @@
     {
       "slug": "fitness",
       "category": "theme",
+      "topic": "health",
       "labels": {
         "en": "Fitness & Exercise",
         "de": "Fitness",
@@ -15213,6 +15905,7 @@
     {
       "slug": "mindfulness",
       "category": "theme",
+      "topic": "spirituality",
       "labels": {
         "en": "Mindfulness & Meditation",
         "de": "Achtsamkeit & Meditation",
@@ -15275,6 +15968,7 @@
     {
       "slug": "productivity",
       "category": "theme",
+      "topic": "self-help",
       "labels": {
         "en": "Productivity & Habits",
         "de": "Produktivität",
@@ -15355,6 +16049,7 @@
     {
       "slug": "leadership",
       "category": "theme",
+      "topic": "business",
       "labels": {
         "en": "Leadership",
         "de": "Führung",
@@ -15413,6 +16108,7 @@
     {
       "slug": "entrepreneurship",
       "category": "theme",
+      "topic": "business",
       "labels": {
         "en": "Entrepreneurship & Startups",
         "de": "Unternehmertum & Start-ups",
@@ -15483,6 +16179,7 @@
     {
       "slug": "investing",
       "category": "theme",
+      "topic": "business",
       "labels": {
         "en": "Investing & Personal Finance",
         "de": "Geldanlage & Finanzen",
@@ -15557,6 +16254,7 @@
     {
       "slug": "marketing",
       "category": "theme",
+      "topic": "business",
       "labels": {
         "en": "Marketing & Sales",
         "de": "Marketing",
@@ -15617,6 +16315,7 @@
     {
       "slug": "programming",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Programming & Software",
         "de": "Programmierung",
@@ -15698,6 +16397,7 @@
     {
       "slug": "internet",
       "category": "theme",
+      "topic": "technology",
       "labels": {
         "en": "Internet & Social Media",
         "de": "Internet & soziale Medien",
@@ -15764,6 +16464,7 @@
     {
       "slug": "photography",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Photography",
         "de": "Fotografie",
@@ -15825,6 +16526,7 @@
     {
       "slug": "architecture",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Architecture",
         "de": "Architektur",
@@ -15895,6 +16597,7 @@
     {
       "slug": "painting",
       "category": "theme",
+      "topic": "art",
       "labels": {
         "en": "Painting",
         "de": "Malerei",
@@ -15959,6 +16662,7 @@
     {
       "slug": "archaeology",
       "category": "theme",
+      "topic": "history",
       "labels": {
         "en": "Archaeology",
         "de": "Archäologie",
@@ -16022,6 +16726,7 @@
     {
       "slug": "stoicism",
       "category": "theme",
+      "topic": "philosophy",
       "labels": {
         "en": "Stoicism",
         "de": "Stoizismus",
@@ -16081,6 +16786,8 @@
     {
       "slug": "existentialism",
       "category": "theme",
+      "story": "literary-fiction",
+      "topic": "philosophy",
       "labels": {
         "en": "Existentialism",
         "de": "Existenzialismus",
@@ -16141,6 +16848,8 @@
     {
       "slug": "arthurian",
       "category": "theme",
+      "story": "fantasy",
+      "topic": "folklore",
       "labels": {
         "en": "Arthurian Legends",
         "de": "Artussage",
@@ -16207,6 +16916,7 @@
     {
       "slug": "cyberpunk",
       "category": "theme",
+      "story": "science-fiction",
       "labels": {
         "en": "Cyberpunk",
         "de": "Cyberpunk",
@@ -16257,6 +16967,7 @@
     {
       "slug": "steampunk",
       "category": "theme",
+      "story": "science-fiction",
       "labels": {
         "en": "Steampunk",
         "de": "Steampunk",
@@ -16307,6 +17018,7 @@
     {
       "slug": "gothic",
       "category": "theme",
+      "story": "horror",
       "labels": {
         "en": "Gothic Fiction",
         "de": "Schauerroman",
@@ -16369,6 +17081,7 @@
     {
       "slug": "psychological",
       "category": "theme",
+      "story": "literary-fiction",
       "labels": {
         "en": "Psychological Fiction",
         "de": "Psychologischer Roman",
@@ -16434,6 +17147,7 @@
     {
       "slug": "family-saga",
       "category": "theme",
+      "story": "literary-fiction",
       "labels": {
         "en": "Family Sagas",
         "de": "Familiensaga",
@@ -16500,6 +17214,7 @@
     {
       "slug": "political-fiction",
       "category": "theme",
+      "story": "literary-fiction",
       "labels": {
         "en": "Political Fiction",
         "de": "Politischer Roman",
@@ -16620,6 +17335,8 @@
     {
       "slug": "utopias",
       "category": "theme",
+      "story": "science-fiction",
+      "topic": "politics",
       "labels": {
         "en": "Utopias",
         "de": "Utopien",
@@ -16676,6 +17393,7 @@
     {
       "slug": "letters-diaries",
       "category": "theme",
+      "topic": "biography",
       "labels": {
         "en": "Letters & Diaries",
         "de": "Briefe & Tagebücher",
@@ -16744,6 +17462,8 @@
     {
       "slug": "fairy-tales",
       "category": "theme",
+      "story": "folklore",
+      "topic": "folklore",
       "labels": {
         "en": "Fairy Tales",
         "de": "Märchen",
@@ -16805,6 +17525,8 @@
     {
       "slug": "mythology",
       "category": "theme",
+      "story": "fantasy",
+      "topic": "folklore",
       "labels": {
         "en": "Mythology",
         "de": "Mythologie",
@@ -16880,6 +17602,8 @@
     {
       "slug": "aristocracy",
       "category": "theme",
+      "story": "historical-fiction",
+      "topic": "history",
       "labels": {
         "en": "Aristocracy",
         "de": "Adel",

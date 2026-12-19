@@ -46,6 +46,11 @@ pub struct Rule {
     fiction: bool,
     #[serde(default)]
     broader: String,
+    /// The tag a theme gives stories, and the one it gives other books.
+    #[serde(default)]
+    story: String,
+    #[serde(default)]
+    topic: String,
 }
 
 #[derive(Deserialize)]
@@ -191,6 +196,87 @@ const UDC_TOPICS: &[(&str, &str)] = &[
     ("93", "history"),
     ("94", "history"),
 ];
+
+/// Library of Congress classes. Literature is left out: it holds novels and studies alike.
+const LC_TOPICS: &[(&str, &str)] = &[
+    ("ae", "reference"),
+    ("ag", "reference"),
+    ("b", "philosophy"),
+    ("bf", "psychology"),
+    ("bl", "religion"),
+    ("bm", "religion"),
+    ("bp", "religion"),
+    ("bq", "religion"),
+    ("br", "religion"),
+    ("bs", "religion"),
+    ("bt", "religion"),
+    ("bv", "religion"),
+    ("bx", "religion"),
+    ("c", "history"),
+    ("ct", "biography"),
+    ("d", "history"),
+    ("e", "history"),
+    ("f", "history"),
+    ("g", "travel"),
+    ("gb", "science"),
+    ("gc", "science"),
+    ("ge", "nature"),
+    ("gf", "society"),
+    ("gn", "society"),
+    ("gr", "folklore"),
+    ("gt", "society"),
+    ("gv", "sports"),
+    ("h", "economics"),
+    ("hf5", "business"),
+    ("hg", "business"),
+    ("hm", "society"),
+    ("hn", "society"),
+    ("hq", "society"),
+    ("hs", "society"),
+    ("ht", "society"),
+    ("hv", "society"),
+    ("hx", "politics"),
+    ("j", "politics"),
+    ("k", "law"),
+    ("l", "education"),
+    ("m", "music"),
+    ("n", "art"),
+    ("p", "language"),
+    ("pa", ""),
+    ("pg", ""),
+    ("ph", ""),
+    ("pj", ""),
+    ("pk", ""),
+    ("pl", ""),
+    ("pm", ""),
+    ("pn", ""),
+    ("pq", ""),
+    ("pr", ""),
+    ("ps", ""),
+    ("pt", ""),
+    ("pz", ""),
+    ("q", "science"),
+    ("qa", "mathematics"),
+    ("qa76", "technology"),
+    ("qh", "nature"),
+    ("qk", "nature"),
+    ("ql", "nature"),
+    ("qm", "health"),
+    ("qp", "health"),
+    ("r", "health"),
+    ("s", "nature"),
+    ("t", "technology"),
+    ("tr", "art"),
+    ("tt", "art"),
+    ("tx", ""),
+    ("tx6", "cooking"),
+    ("tx7", "cooking"),
+    ("tx8", "cooking"),
+    ("u", "war-history"),
+    ("v", "war-history"),
+    ("z", "reference"),
+];
+const LC_LETTERS: usize = 3;
 
 const BAD_SUBJECTS: &[&str] = &[
     "periodicals",
@@ -503,6 +589,8 @@ pub struct Classes {
     pub teen: u16,
     pub young_picture: u16,
     #[serde(default)]
+    pub fiction: u16,
+    #[serde(default)]
     pub topic: Option<u8>,
 }
 
@@ -517,6 +605,7 @@ impl Classes {
         self.kid = self.kid.saturating_add(other.kid);
         self.teen = self.teen.saturating_add(other.teen);
         self.young_picture = self.young_picture.saturating_add(other.young_picture);
+        self.fiction = self.fiction.saturating_add(other.fiction);
         self.topic = self.topic.or(other.topic);
     }
 
@@ -545,6 +634,12 @@ fn class_number(code: &str, prefix: &str) -> Option<u32> {
     rest[..digits].parse().ok()
 }
 
+fn longest_prefix(code: &str, topics: &[(&str, &str)]) -> Option<u8> {
+    let matching = topics.iter().filter(|(prefix, _)| code.starts_with(prefix));
+    let longest = matching.max_by_key(|(prefix, _)| prefix.len());
+    longest.filter(|(_, slug)| !slug.is_empty()).map(|&(_, slug)| tag(slug))
+}
+
 fn class_topic(code: &str, topics: &[(&str, &str)]) -> Option<u8> {
     let code = code.trim().trim_start_matches(['[', '(']);
     let digits: String = code
@@ -555,9 +650,25 @@ fn class_topic(code: &str, topics: &[(&str, &str)]) -> Option<u8> {
     if !code.starts_with(|character: char| character.is_ascii_digit()) {
         return None;
     }
-    let matching = topics.iter().filter(|(prefix, _)| digits.starts_with(prefix));
-    let longest = matching.max_by_key(|(prefix, _)| prefix.len());
-    longest.filter(|(_, slug)| !slug.is_empty()).map(|&(_, slug)| tag(slug))
+    longest_prefix(&digits, topics)
+}
+
+/// The topic of a call number like `QA76.73 .P98`.
+pub fn lc_topic(code: &str) -> Option<u8> {
+    let code = code.trim().to_ascii_lowercase().replace(' ', "");
+    let letters = code.bytes().take_while(u8::is_ascii_lowercase).count();
+    let is_numbered = code.as_bytes().get(letters).is_some_and(u8::is_ascii_digit);
+    let is_class = (1..=LC_LETTERS).contains(&letters) && is_numbered;
+    is_class.then(|| longest_prefix(&code, LC_TOPICS)).flatten()
+}
+
+/// Whether a Dewey number like `813.54` is literature of `form`: 1 poetry, 2 drama,
+/// 3 fiction. General studies have `09` further on, those of one author do not.
+fn is_dewey_literature(code: &str, form: char) -> bool {
+    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
+    let is_literature =
+        code.starts_with('8') && matches!(digits.chars().nth(1), Some('1'..='8'));
+    is_literature && digits.chars().nth(2) == Some(form) && !digits[3..].contains("09")
 }
 
 pub fn dewey_topic(code: &str) -> Option<u8> {
@@ -576,11 +687,13 @@ pub fn classes_of(edition: &Value) -> Classes {
         classes.picture += u16::from(code == "[e]" || code == "e");
         classes.juvenile += u16::from(code == "[fic]" || code.starts_with('j'));
         classes.comics += u16::from(code.starts_with("741.5"));
-        classes.poetry += u16::from(code.starts_with("811") || code.starts_with("821"));
-        classes.drama += u16::from(code.starts_with("812") || code.starts_with("822"));
+        classes.poetry += u16::from(is_dewey_literature(&code, '1'));
+        classes.drama += u16::from(is_dewey_literature(&code, '2'));
+        classes.fiction += u16::from(is_dewey_literature(&code, '3'));
     }
     for code in lowercase_strings(edition, "lc_classifications") {
         classes.classified += 1;
+        classes.topic = classes.topic.or(lc_topic(&code));
         classes.juvenile +=
             u16::from(class_number(&code, "pz").is_some_and(|number| number >= 5));
         let comics = class_number(&code, "pn")
@@ -611,7 +724,7 @@ fn contains_word(haystack: &str, needle: &str) -> bool {
         if opens && closes {
             return true;
         }
-        from = start + 1;
+        from = start + needle.len();
     }
     false
 }
@@ -845,15 +958,26 @@ fn select_supported(mut support: Vec<(u8, u16)>, fiction: u16, rich: bool) -> Ve
     support.iter().take(fill).map(|&(found, _)| found).collect()
 }
 
+/// What the strongest themes say of a book whose subjects name no genre or topic.
+fn implied_tags(themes: &[(u16, u8)], is_story: bool) -> impl Iterator<Item = u8> {
+    let rules = themes
+        .iter()
+        .take(MAX_THEMES)
+        .map(|&(theme, _)| &self::themes()[usize::from(theme)]);
+    let slugs = rules.map(move |rule| if is_story { &rule.story } else { &rule.topic });
+    slugs.filter(|slug| !slug.is_empty()).map(|slug| tag(slug))
+}
+
 pub fn confident_tags<'a>(
     subjects: impl Iterator<Item = &'a str>,
+    themes: &[(u16, u8)],
     classes: &Classes,
     editions: u16,
 ) -> Vec<u8> {
     let mut support = Support::default();
     let mut seen: Vec<String> = Vec::new();
     for subject in subjects {
-        let normalized = subject.trim().trim_matches('"').to_ascii_lowercase();
+        let normalized = subject.trim().trim_matches('"').to_lowercase();
         if seen.contains(&normalized) {
             continue;
         }
@@ -877,8 +1001,24 @@ pub fn confident_tags<'a>(
         fitting.for_each(|found| support.add(found, MOTIF_WEIGHT));
     }
     class_tags(classes).into_iter().for_each(|found| support.add(found, CLASS_WEIGHT));
+    let is_studied = support
+        .0
+        .iter()
+        .any(|&(found, _)| category(found) == Topic || slug(found) == "nonfiction");
+    if !is_studied && classes.share(classes.fiction) >= CLASS_SHARE {
+        support.add(tag("fiction"), CLASS_WEIGHT);
+    }
     if support.of("fiction") == 0 {
         classes.topic.into_iter().for_each(|found| support.add(found, CLASS_WEIGHT));
+    }
+    let is_subject = |found: u8| matches!(category(found), Genre | Topic);
+    let is_story = support.of("fiction") > 0;
+    let is_unclear = young && !is_story && support.of("nonfiction") == 0;
+    if !is_unclear && !support.0.iter().any(|&(found, _)| is_subject(found)) {
+        let implied = implied_tags(themes, is_story);
+        let fitting =
+            implied.filter(|&found| !young || !ADULT_ONLY_TAGS.contains(&slug(found)));
+        fitting.for_each(|found| support.add(found, MOTIF_WEIGHT));
     }
     for found in reader_tags(classes, &reader) {
         support.add(found, BAND_WEIGHT);
@@ -1051,14 +1191,50 @@ mod tests {
     #[test]
     fn class_topics_tag_only_nonfiction() {
         let classes = Classes { topic: dewey_topic("944.04"), ..Classes::default() };
-        let history = confident_tags(["France"].into_iter(), &classes, 1);
+        let history = confident_tags(["France"].into_iter(), &[], &classes, 1);
         assert!(history.contains(&tag("history")));
-        let novel = confident_tags(["France -- Fiction"].into_iter(), &classes, 1);
+        let novel = confident_tags(["France -- Fiction"].into_iter(), &[], &classes, 1);
         assert!(!novel.contains(&tag("history")));
         assert_eq!(dewey_topic("641.5945").map(slug), Some("cooking"));
         assert_eq!(dewey_topic("Fic"), None);
         assert_eq!(dewey_topic("793.932"), None);
         assert_eq!(udc_topic("-053.2"), None);
+        assert_eq!(lc_topic("QA76.73 .P98").map(slug), Some("technology"));
+        assert_eq!(lc_topic("QA 273").map(slug), Some("mathematics"));
+        assert_eq!(lc_topic("PS3552.A33"), None);
+        assert_eq!(lc_topic("MLCS 92/1234"), None);
+    }
+
+    #[test]
+    fn dewey_literature_is_fiction_and_its_studies_are_not() {
+        for code in ["813/.54", "843.914", "823"] {
+            assert!(is_dewey_literature(code, '3'), "{code}");
+        }
+        for code in ["813.5409", "823/.912/09", "810", "641.3"] {
+            assert!(!is_dewey_literature(code, '3'), "{code}");
+        }
+    }
+
+    #[test]
+    fn lives_of_writers_classed_with_their_novels_are_not_fiction() {
+        let classes = Classes { classified: 1, fiction: 1, ..Classes::default() };
+        let tags = |subject| confident_tags([subject].into_iter(), &[], &classes, 1);
+        assert!(tags("Large type books").contains(&tag("fiction")));
+        assert!(!tags("Biography").contains(&tag("fiction")));
+    }
+
+    #[test]
+    fn themes_name_the_genre_or_topic_subjects_leave_open() {
+        let tags = |subjects: &[&str]| -> Vec<&str> {
+            let themes = theme_support(subjects.iter().copied(), &[]);
+            let found =
+                confident_tags(subjects.iter().copied(), &themes, &Classes::default(), 1);
+            found.into_iter().map(slug).collect()
+        };
+        assert!(tags(&["Vampiros", "Ficción"]).contains(&"paranormal"));
+        assert!(tags(&["Quantenphysik"]).contains(&"science"));
+        assert!(tags(&["Rééducation", "Éducation"]).contains(&"education"));
+        assert!(!tags(&["Kinderbuch", "Bären"]).contains(&"nature"));
     }
 
     #[test]
@@ -1140,10 +1316,14 @@ mod tests {
     fn monster_picture_books_are_not_horror() {
         let subjects = ["Monsters -- Juvenile fiction", "Picture books for children"];
         let horror = tag("horror");
-        let young = confident_tags(subjects.into_iter(), &Classes::default(), 1);
+        let young = confident_tags(subjects.into_iter(), &[], &Classes::default(), 1);
         assert!(!young.contains(&horror));
-        let grown =
-            confident_tags(["Monsters -- Fiction"].into_iter(), &Classes::default(), 1);
+        let grown = confident_tags(
+            ["Monsters -- Fiction"].into_iter(),
+            &[],
+            &Classes::default(),
+            1,
+        );
         assert!(grown.contains(&horror));
     }
 
@@ -1160,7 +1340,7 @@ mod tests {
     }
 
     fn slugs_of(subjects: &[&str]) -> Vec<&'static str> {
-        let found = confident_tags(subjects.iter().copied(), &Classes::default(), 1);
+        let found = confident_tags(subjects.iter().copied(), &[], &Classes::default(), 1);
         found.into_iter().map(slug).collect()
     }
 

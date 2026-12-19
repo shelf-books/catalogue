@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
 pub const DESCRIPTION_MIN_SCORE: f32 = 400.0;
-pub const MAX_SERIES_MEMBERS: usize = 40;
+const MAX_VOLUMES: u16 = 40;
 pub const SUBTITLE_SEPARATOR: char = '\u{1f}';
 pub const OTHER_LANGUAGE: u64 = 1 << 63;
 
@@ -81,6 +81,22 @@ const LOW_CONTENT_PREFIXES: &[&str] = &[
     "password log",
     "blank lined",
 ];
+const LOW_CONTENT_MARKERS: &[&str] = &[
+    "blank lined",
+    "college ruled",
+    "composition notebook",
+    "dot grid",
+    "dot-grid",
+    "lined journal",
+    "lined notebook",
+    "lined pages",
+    "log book",
+    "logbook for",
+    "wide ruled",
+];
+const BLANK_BOOKS: [&str; 6] =
+    ["journal", "notebook", "planner", "notizbuch", "carnet", "cuaderno"];
+const PAGE_WORDS: [&str; 4] = ["pages", "seiten", "páginas", "sheets"];
 const LOW_CONTENT_TITLES: &[&str] =
     &["notebook", "planner", "carnet", "cuaderno", "notizbuch"];
 const JUNK_TITLES: &[&str] =
@@ -471,6 +487,31 @@ const COLLECTION_MARKERS: &[&str] = &[
     "oeuvres completes",
 ];
 
+/// Publishers that print theses, term papers and Wikipedia articles.
+const ESSAY_MILLS: [&str; 21] = [
+    "grin verl",
+    "grin publishing",
+    "diplom.de",
+    "diplomarbeiten",
+    "diplomica",
+    "bachelor + master",
+    "examicus",
+    "science factory",
+    "vdm verl",
+    "vdm, müller",
+    "lap lambert",
+    "akademikerverl",
+    "für hochschulschriften",
+    "betascript",
+    "alphascript",
+    "fastbook publishing",
+    "universitaires européennes",
+    "académiques francophones",
+    "académica española",
+    "edições acadêmicas",
+    "scholars' press",
+];
+
 const PRINT_ON_DEMAND: &[&str] = &[
     "book on demand",
     "books on demand",
@@ -787,10 +828,28 @@ pub fn edition_title(title: &str, subtitle: &str) -> String {
     if fits { labelled } else { title.to_string() }
 }
 
+const ABBREVIATED_LETTERS: usize = 4;
+
+/// `Routledge.` → `Routledge`, but `Kohlhammer Verl.` and `Wiley & Co.` stay.
+fn without_full_stop(name: &str) -> &str {
+    let Some(head) = name.strip_suffix('.') else {
+        return name;
+    };
+    let last = head.rsplit(|letter: char| !letter.is_alphabetic()).next();
+    let letters = last.map_or(0, |word| word.chars().count());
+    if letters > ABBREVIATED_LETTERS { head } else { name }
+}
+
 pub fn publisher_name(text: &str) -> String {
     let name = text.trim().trim_end_matches([',', ':', ';', '/', ' ']);
+    let name = without_full_stop(name);
     let unknown = name.starts_with('[') || name.eq_ignore_ascii_case("s.n.");
     if unknown { String::new() } else { name.to_string() }
+}
+
+pub fn is_essay_mill(publisher: &str) -> bool {
+    let publisher = publisher.to_lowercase();
+    ESSAY_MILLS.iter().any(|mill| publisher.contains(mill))
 }
 
 pub fn is_reprinter(publisher: &str) -> bool {
@@ -858,9 +917,22 @@ fn is_address_or_number(title: &str) -> bool {
     title.starts_with("www.") || title.starts_with("http") || numeric && digits >= 9
 }
 
+/// `Notebook: 120 Pages`, but not `Pages from a Notebook`.
+fn is_blank_book(lowered: &str) -> bool {
+    let words: Vec<&str> =
+        lowered.split(|letter: char| !letter.is_alphanumeric()).collect();
+    let counted = words.windows(2).any(|pair| {
+        pair[0].parse::<u16>().is_ok_and(|count| count > 0)
+            && PAGE_WORDS.contains(&pair[1])
+    });
+    LOW_CONTENT_MARKERS.iter().any(|marker| lowered.contains(marker))
+        || counted && words.iter().any(|word| BLANK_BOOKS.contains(word))
+}
+
 pub fn is_bad_title(title: &str) -> bool {
     let lowered = title.trim().to_ascii_lowercase();
-    let low_content = LOW_CONTENT_TITLES.contains(&lowered.as_str())
+    let low_content = is_blank_book(&lowered)
+        || LOW_CONTENT_TITLES.contains(&lowered.as_str())
         || LOW_CONTENT_PREFIXES.iter().any(|prefix| lowered.starts_with(prefix));
     if JUNK_TITLES.contains(&lowered.as_str())
         || low_content
@@ -883,9 +955,7 @@ fn is_volume_range(token: &str) -> bool {
         return false;
     };
     let bounds = first.parse::<u16>().ok().zip(last.parse::<u16>().ok());
-    bounds.is_some_and(|(first, last)| {
-        first >= 1 && last > first && last <= MAX_SERIES_MEMBERS as u16
-    })
+    bounds.is_some_and(|(first, last)| first >= 1 && last > first && last <= MAX_VOLUMES)
 }
 
 fn has_volume_range(title: &str) -> bool {
@@ -1312,19 +1382,51 @@ pub fn is_foreign_title(title: &str, language: usize) -> bool {
         && words.iter().any(is_foreign)
 }
 
-/// A Wikidata label in the catalogue's language for a title that is still English
-/// (`The Hobbit` → `Le Hobbit`) or, where the language has a script of its own, still
-/// in another script (`ha-Aḥim Ḳaramazov` → `האחים קרמזוב`), without a trailing `(…)`.
-pub fn localized_title(title: &str, label: &str, language: usize) -> Option<String> {
-    let english = crate::language_index("en");
-    let disambiguated = label.ends_with(')').then(|| label.rsplit_once(" (")).flatten();
-    let label = disambiguated.map_or(label, |(head, _)| head).trim();
-    let translated = language != english
-        && detect_language(title) == Some(english)
-        && detect_language(label) != Some(english);
-    let written = lacks_own_script(title, language) && !lacks_own_script(label, language);
-    let same = title_key(label, &[]) == title_key(title, &[]);
-    (!label.is_empty() && (translated || written) && !same).then(|| label.to_string())
+fn accents(text: &str) -> usize {
+    text.chars().filter(|letter| letter.is_alphabetic() && !letter.is_ascii()).count()
+}
+
+/// The name of a Wikidata label, without a trailing `(…)`.
+pub fn label_name(label: &str) -> &str {
+    let named = label.ends_with(')').then(|| label.rsplit_once(" (")).flatten();
+    named.map_or(label, |(name, _)| name).trim()
+}
+
+/// A Wikidata label in the catalogue's language for a title that is
+/// - still English (`The Hobbit` → `Le Hobbit`) or the `english` label,
+/// - in another script, where the language has its own (`Khamlet` → `Хамлет`),
+/// - the label without its accents (`Wladca Much`) or with a number (`La peste 42`),
+/// - unlike the label and on fewer than two editions (`votes`).
+pub fn localized_title(
+    title: &str,
+    label: &str,
+    english: &str,
+    votes: usize,
+    language: usize,
+) -> Option<String> {
+    let english_language = crate::language_index("en");
+    let label = label_name(label);
+    let [key, label_key, english_key] =
+        [title, label, label_name(english)].map(|name| title_key(name, &[]));
+    if label_key.is_empty() || lacks_own_script(label, language) {
+        return None;
+    }
+    if key == label_key {
+        return (accents(label) > accents(title)).then(|| label.to_string());
+    }
+    let is_number =
+        |rest: &str| rest.chars().all(|letter| letter == ' ' || letter.is_ascii_digit());
+    let extra = key.strip_prefix(&label_key);
+    let numbered = extra.is_some_and(is_number);
+    let translates = language != english_language
+        && label_key != english_key
+        && detect_language(label) != Some(english_language);
+    let untranslated =
+        key == english_key || detect_language(title) == Some(english_language);
+    let doubtful = votes < 2 && extra.is_none();
+    let written = lacks_own_script(title, language);
+    (written || numbered || translates && (untranslated || doubtful))
+        .then(|| label.to_string())
 }
 
 /// Whether too many words have a letter that `letters`, the ones a language adds to
@@ -1778,10 +1880,8 @@ fn tail_series(title: &str) -> Option<(String, u16)> {
         }
         None => return None,
     };
-    let number: u16 = number
-        .parse()
-        .ok()
-        .filter(|&number| (1..=MAX_SERIES_MEMBERS as u16).contains(&number))?;
+    let number: u16 =
+        number.parse().ok().filter(|&number| (1..=MAX_VOLUMES).contains(&number))?;
     let name = name.trim_end_matches(',').trim();
     (name.len() >= 4).then(|| (name.to_string(), number))
 }
@@ -1790,10 +1890,8 @@ fn listed_series(alternate: &str, title: &str) -> Option<(String, u16)> {
     let listed = alternate.rsplit(';').next()?.trim();
     let (name, rest) = listed.split_once(". ")?;
     let (name, number) = name.rsplit_once(' ')?;
-    let number: u16 = number
-        .parse()
-        .ok()
-        .filter(|&number| (1..=MAX_SERIES_MEMBERS as u16).contains(&number))?;
+    let number: u16 =
+        number.parse().ok().filter(|&number| (1..=MAX_VOLUMES).contains(&number))?;
     let named = name.trim().len() >= 4 && title_key(rest, &[]) == title_key(title, &[]);
     named.then(|| (name.trim().to_string(), number))
 }
@@ -1911,7 +2009,8 @@ fn series_title(entry: &Entry) -> Option<String> {
 /// copies of one volume. Library records number a title like its series themselves.
 pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
     let key = |entry: &Entry| {
-        (title_key(&entry.title, &[]), books[entry.book].authors.first().copied())
+        let author = books[entry.book].authors.first().copied();
+        (title_key(&entry.title, &[]), series_key(&entry.series), author)
     };
     let mut volumes: HashMap<_, HashSet<u16>> = HashMap::new();
     for entry in entries.iter() {
@@ -1990,6 +2089,7 @@ pub struct Entry {
     pub series_position: u16,
     pub score: f32,
     pub local_title: bool,
+    pub votes: usize,
 }
 
 struct Resolver<'a> {
@@ -2217,6 +2317,8 @@ impl<'a> Resolver<'a> {
         {
             alternate.clear();
         }
+        let is_vote = |record: &&&TitleRecord| title_key(self.title(record), &[]) == key;
+        let votes = local.iter().filter(is_vote).count();
         let unnamed = !key.contains(&series_key(&series));
         let touched =
             book.library_cover.is_some_and(|cover| cover.language == self.language);
@@ -2250,8 +2352,36 @@ impl<'a> Resolver<'a> {
             series_position,
             score: book.scores[self.language],
             local_title: !local.is_empty(),
+            votes,
         }
     }
+}
+
+/// `Orwell` beside `George Orwell` on one title: the only full name there is meant.
+fn written_out_writers(
+    entries: &[Entry],
+    writers: &[String],
+    is_bare: impl Fn(&Entry) -> bool,
+) -> HashMap<usize, String> {
+    let key = |entry: &Entry, writer: &str| {
+        let surname = writer.split(' ').next().unwrap_or_default();
+        (libraries::match_key(&entry.title), surname.to_string())
+    };
+    let (bare, full): (Vec<_>, Vec<_>) =
+        entries.iter().zip(writers).partition(|(entry, _)| is_bare(entry));
+    let mut known: HashMap<_, HashSet<&String>> =
+        bare.iter().map(|(entry, writer)| (key(entry, writer), HashSet::new())).collect();
+    for (entry, writer) in full {
+        if let Some(names) = known.get_mut(&key(entry, writer)) {
+            names.insert(writer);
+        }
+    }
+    let written_out = bare.iter().filter_map(|(entry, writer)| {
+        let names = &known[&key(entry, writer)];
+        let name = names.iter().next().filter(|_| names.len() == 1)?;
+        Some((entry.book, name.to_string()))
+    });
+    written_out.collect()
 }
 
 pub fn candidates(
@@ -2274,12 +2404,17 @@ pub fn candidates(
         entry.local_title.then_some(entry)
     });
     let mut entries: Vec<Entry> = resolved.into_iter().flatten().collect();
-    let writer = |entry: &Entry| {
+    let first_author = |entry: &Entry| {
         let author = books[entry.book].authors.first().and_then(|&id| authors.get(id));
-        author.map_or(String::new(), |author| libraries::writer_key(author.name))
+        author.map_or("", |author| author.name)
     };
-    let writers: Vec<String> = entries.iter().map(writer).collect();
+    let writers: Vec<String> =
+        entries.iter().map(|entry| libraries::writer_key(first_author(entry))).collect();
     adopt_series(&mut entries, &writers);
+    let written_out = written_out_writers(&entries, &writers, |entry| {
+        let name = first_author(entry);
+        !name.is_empty() && name.chars().all(char::is_alphabetic)
+    });
     entries.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.book.cmp(&b.book)));
     let mut seen: HashMap<_, Vec<u16>> = HashMap::new();
     let touched = |entry: &Entry| {
@@ -2296,7 +2431,9 @@ pub fn candidates(
             .filter_map(|&id| authors.get(id))
             .map(|author| author.name)
             .collect();
-        let writer = names.first().map(|name| libraries::writer_key(name));
+        let writer = written_out.get(&entry.book).cloned();
+        let writer =
+            writer.or_else(|| names.first().map(|name| libraries::writer_key(name)));
         let author = writer.clone().or_else(|| book.authors.first().map(u32::to_string));
         let position = entry.series_position;
         let positions =
@@ -2429,7 +2566,8 @@ mod tests {
         let french = crate::language_index("fr");
         let polish = crate::language_index("pl");
         let english = crate::language_index("en");
-        let localized = |title, label, language| localized_title(title, label, language);
+        let localized =
+            |title, label, language| localized_title(title, label, "", 2, language);
         assert_eq!(
             localized("The Hobbit", "Le Hobbit", french).as_deref(),
             Some("Le Hobbit")
@@ -2444,9 +2582,30 @@ mod tests {
     }
 
     #[test]
+    fn doubtful_titles_take_the_label() {
+        let polish = crate::language_index("pl");
+        let localized = |title, label, votes| {
+            localized_title(title, label, "Lord of the Flies", votes, polish)
+        };
+        let label = "Władca much";
+        for (title, votes) in [
+            ("Wladca Much", 5),
+            ("Władca much 74", 5),
+            ("Lord of the Flies", 5),
+            ("Dziedzictwo", 1),
+        ] {
+            assert_eq!(localized(title, label, votes).as_deref(), Some(label), "{title}");
+        }
+        assert_eq!(localized("Dziedzictwo", label, 2), None);
+        assert_eq!(localized("Władca much. Powieść", label, 1), None);
+        assert_eq!(localized("Dziedzictwo", "Lord of the Flies", 1), None);
+    }
+
+    #[test]
     fn romanised_titles_take_the_label_in_the_catalogues_script() {
         let code = |code: &str| crate::language_index(code);
-        let localized = |title, label, language| localized_title(title, label, language);
+        let localized =
+            |title, label, language| localized_title(title, label, "", 2, language);
         let cases = [
             ("ha-Aḥim Ḳaramazov", "האחים קרמזוב", "he"),
             ("I ha-maṭmon", "אי המטמון", "he"),
@@ -2544,8 +2703,21 @@ mod tests {
     }
 
     #[test]
+    fn blank_books_are_bad_titles() {
+        assert!(is_bad_title("Cat Lover Notebook: 120 Pages, 6x9"));
+        assert!(is_bad_title("Fishing Log Book"));
+        assert!(!is_bad_title("Pages from a Black radical's notebook"));
+        assert!(!is_bad_title("The Golden Notebook"));
+    }
+
+    #[test]
     fn publisher_placeholders_dropped() {
         assert_eq!(publisher_name(" Carlsen, "), "Carlsen");
+        assert_eq!(publisher_name("Routledge."), "Routledge");
+        assert_eq!(
+            publisher_name("Fischer-Taschenbuch-Verl."),
+            "Fischer-Taschenbuch-Verl."
+        );
         assert_eq!(publisher_name("[Verlag nicht ermittelbar]"), "");
         assert_eq!(publisher_name("S.n."), "");
     }
