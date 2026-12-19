@@ -84,7 +84,7 @@ book layer, authors are joined, translations are added and the database is writt
 of 256 MiB. The steps are described in [docs/pipeline.md](docs/pipeline.md), the file in
 [docs/format.md](docs/format.md).
 
-A translations directory may hold files written by Shelf's `tooling/translate.py`:
+A translations directory may hold files written by `scripts/translate.py`:
 
 | File | Holds |
 | --- | --- |
@@ -115,7 +115,7 @@ prints what it holds.
 
 | Workflow | Runs | Does |
 | --- | --- | --- |
-| `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` |
+| `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, the test of `scripts/translate.py` |
 | `build` | by hand | one job per source runs `scripts/extract.sh`; alongside, `scripts/openlibrary.sh` downloads the Open Library dumps in parallel ranges and `scripts/wikidata.sh` queries Wikidata on QLever (the static `wikidata.tar.gz` if that fails); one job takes those, Gutenberg, the translations and all extracts, builds and checks books.bin, writes the app catalogues and publishes both as the release `catalogue-<date>`: `books.bin` in parts of 256 MiB with `books.json`, the app catalogues with `manifest.json`. tn1 mirrors it to `dl.shlf.bid/catalogue-<date>/` |
 
 A source whose extract job fails is left out of that build; the others go on.
@@ -139,6 +139,8 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/enrichment.rs` | Wikidata and Gutenberg |
 | `tags.json` | the tag taxonomy and its labels in every language |
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/lnb.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
+| `scripts/harvard.py`, `scripts/ncl.py`, `scripts/ndl.py` | run by hand to renew the static files of Harvard, Taiwan and NDL |
+| `scripts/translate.py` | machine translations of descriptions, titles and bios, run by hand |
 | `scripts/openlibrary.sh`, `scripts/wikidata.sh`, `scripts/wikidata/` | Open Library dumps and Wikidata TSVs for the build |
 | `docs/` | pipeline and file format |
 

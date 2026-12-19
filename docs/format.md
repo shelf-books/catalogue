@@ -74,3 +74,73 @@ their own. `ids` and `author_ids` lead from public ids to them.
 
 Cover sources: 1 DNB (by ISBN), 2 DIGAR (file id), 3 Open Library by ISBN, 4 BookBites (by
 ISBN), 5 Open Library cover id.
+
+## Example
+
+The most popular books with a word in the title or by an author:
+
+```python
+import json
+import mmap
+import struct
+
+parts = json.load(open("books.json"))["parts"]
+with open("books.bin", "w+b") as file:
+    for part in parts:
+        file.write(open(part, "rb").read())
+    file.flush()
+    data = mmap.mmap(file.fileno(), 0)
+
+sections = {}
+for entry in range(struct.unpack_from("<I", data, 8)[0]):
+    name, offset, length = struct.unpack_from("<24sQQ", data, 12 + 40 * entry)
+    sections[name.rstrip(b"\0").decode()] = offset, length
+
+
+def numbers(section, start, count):
+    return struct.unpack_from(f"<{count}I", data, sections[section][0] + 4 * start)
+
+
+def varint(at):
+    value = shift = 0
+    while True:
+        byte = data[at]
+        value |= (byte & 127) << shift
+        at, shift = at + 1, shift + 7
+        if byte < 128:
+            return value, at
+
+
+def title(edition):
+    at = sections["cards"][0] + numbers("editions", 11 * edition, 3)[2]
+    for extra in (1, 1, 0, 0):
+        count, at = varint(at)
+        for _ in range(count + extra):
+            _, at = varint(at)
+    tags, at = varint(at)
+    length, at = varint(at + tags)
+    return data[at : at + length].decode()
+
+
+def term(number):
+    start, end = numbers("term_starts", number, 2)
+    terms = sections["terms"][0]
+    return data[terms + start : terms + end].decode()
+
+
+def search(word):
+    low, high = 0, sections["term_starts"][1] // 4 - 2
+    while low < high:
+        middle = (low + high) // 2
+        if term(middle).encode() < word.encode():
+            low = middle + 1
+        else:
+            high = middle
+    if term(low) != word:
+        return []
+    start, end = numbers("posting_starts", low, 2)
+    return [title(edition) for edition in numbers("postings", start, min(end - start, 5))]
+
+
+print(search("dune"))
+```
