@@ -1,7 +1,7 @@
 # catalogue
 
 Builds the book data behind [shlf.bid](https://shlf.bid) and the
-[Shelf](https://github.com/tn3w/Shelf) app, from open library data, on GitHub Actions.
+[Shelf](https://github.com/shelf-books/android) app, from open library data, on GitHub Actions.
 
 ```
 book sources + machine translations  ->  books.bin         (website, servers)
