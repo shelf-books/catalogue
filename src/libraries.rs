@@ -668,6 +668,17 @@ pub fn is_open_library(id: u32) -> bool {
 }
 
 impl Record {
+    /// Millions of records are kept at once, most with one entry in each list.
+    fn drop_spare_room(&mut self) {
+        self.isbns.shrink_to_fit();
+        self.links.shrink_to_fit();
+        self.authorities.shrink_to_fit();
+        self.translators.shrink_to_fit();
+        self.contributors.shrink_to_fit();
+        self.subjects.shrink_to_fit();
+        self.themes.shrink_to_fit();
+    }
+
     fn work(&self) -> u32 {
         synthetic(self.id)
     }
@@ -1945,11 +1956,11 @@ impl Rarity {
 }
 
 fn generic_titles(records: &[Record]) -> Generic {
-    let mut sources: HashMap<(u64, usize), HashSet<u64>> = HashMap::new();
+    let mut sources: HashMap<(u64, usize), Vec<u64>> = HashMap::new();
     let mut add = |key: (u64, usize), source: u64| {
         let known = sources.entry(key).or_default();
-        if known.len() < GENERIC_TITLES {
-            known.insert(source);
+        if known.len() < GENERIC_TITLES && !known.contains(&source) {
+            known.push(source);
         }
     };
     for record in records.iter().filter(|record| !record.name.is_empty()) {
@@ -2009,7 +2020,7 @@ fn grouped(records: &[Record], generic: &Generic, rarity: &Rarity) -> Vec<Vec<u3
 struct Holder {
     source: Source,
     volume: u16,
-    titles: HashSet<String>,
+    titles: Vec<u64>,
 }
 
 /// ISBNs of sets: one library prints them on unrelated titles, or two on other volumes.
@@ -2018,7 +2029,7 @@ fn shared_isbns(records: &[Record]) -> HashSet<u32> {
     let mut holders: HashMap<u32, Holder> = HashMap::new();
     let mut shared = HashSet::new();
     for record in records {
-        let titles: HashSet<String> = record.titles().map(match_key).collect();
+        let titles: Vec<u64> = record.titles().map(original_key).collect();
         for &isbn in &record.isbns {
             let holder = holders.entry(isbn).or_insert_with(|| Holder {
                 source: record.source,
@@ -2028,12 +2039,16 @@ fn shared_isbns(records: &[Record]) -> HashSet<u32> {
             let same_library = holder.source == record.source;
             let volumes = [holder.volume, record.volume];
             let other_volume = !volumes.contains(&0) && volumes[0] != volumes[1];
-            if holder.titles.is_disjoint(&titles) && (same_library || other_volume) {
+            let is_other_title =
+                !titles.iter().any(|title| holder.titles.contains(title));
+            if is_other_title && (same_library || other_volume) {
                 shared.insert(isbn);
             }
             if !same_library {
                 holder.source = record.source;
-                holder.titles.extend(titles.iter().cloned());
+                let fresh = titles.iter().filter(|title| !holder.titles.contains(title));
+                let fresh: Vec<u64> = fresh.copied().collect();
+                holder.titles.extend(fresh);
             }
         }
     }
@@ -2219,7 +2234,11 @@ pub fn extract(sources: &[Source], location: &str, output: &Path) -> usize {
 fn read_records(file: &str, sources: &[Source], known: &HashSet<u32>) -> Vec<Record> {
     let mut records = Vec::new();
     let reader = dumps::open_location(file, b"\n");
-    let parse = |line: &[u8]| serde_json::from_slice::<Record>(line).ok();
+    let parse = |line: &[u8]| {
+        let mut record = serde_json::from_slice::<Record>(line).ok()?;
+        record.drop_spare_room();
+        Some(record)
+    };
     let is_repeated = |record: &Record| {
         record.source.is_late() && record.isbns.iter().all(|isbn| known.contains(isbn))
     };

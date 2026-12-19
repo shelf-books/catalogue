@@ -15,7 +15,7 @@ SOURCES=https://dl.shlf.bid/sources
 PRIVATE=https://dl.shlf.bid/${PRIVATE_SOURCES:-}
 
 fetch() {
-  curl --fail --location --retry 5 --retry-delay 30 --retry-all-errors --silent \
+  curl --fail --location --retry 15 --retry-delay 60 --retry-all-errors --silent \
     --show-error --continue-at - \
     --user-agent "shelf-books catalogue" "$@"
 }
