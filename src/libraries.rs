@@ -2356,6 +2356,23 @@ fn per_language<T: PartialEq>(
     kept
 }
 
+/// One edition per ISBN and language, with what all its records know.
+fn merged_editions(
+    editions: impl Iterator<Item = (usize, Edition)>,
+) -> Vec<(usize, Edition)> {
+    let mut places: HashMap<(usize, String), usize> = HashMap::new();
+    let mut merged: Vec<(usize, Edition)> = Vec::new();
+    for (language, edition) in editions {
+        let place =
+            *places.entry((language, edition.isbn.clone())).or_insert(merged.len());
+        match merged.get_mut(place) {
+            Some((_, known)) => known.fill(edition),
+            None => merged.push((language, edition)),
+        }
+    }
+    merged
+}
+
 impl Details {
     fn of(records: &[&Record]) -> Details {
         let compilations = records.iter().filter(|record| record.compilation).count();
@@ -2406,7 +2423,7 @@ impl Details {
                 .map_or_else(Vec::new, |record| record.authorities.clone()),
             translators: per_language(translators, MAX_TRANSLATORS),
             contributors: per_language(contributors, people::MAX_CONTRIBUTORS),
-            editions: per_language(editions, EDITION_CAP),
+            editions: per_language(merged_editions(editions).into_iter(), EDITION_CAP),
             descriptions: best_descriptions(records),
             records: records.len() as u32,
             originals: original_votes(voters),
@@ -5123,6 +5140,22 @@ mod tests {
         assert_eq!(details.translators[1], (ja, "Yuko Matsuoka".to_string()));
         assert_eq!(details.editions.len(), 2);
         assert_eq!(details.editions[1].0, ja);
+    }
+
+    #[test]
+    fn records_of_one_isbn_make_one_edition() {
+        let isbns = vec![catalog::isbn_key("9788498382662").unwrap()];
+        let dated = Record { isbns: isbns.clone(), year: 1997, ..Record::default() };
+        let named = Record {
+            isbns,
+            year: 2004,
+            publisher: "Salamandra".to_string(),
+            ..Record::default()
+        };
+        let editions = Details::of(&[&dated, &named]).editions;
+        assert_eq!(editions.len(), 1);
+        let edition = &editions[0].1;
+        assert_eq!((edition.year, edition.publisher.as_str()), (1997, "Salamandra"));
     }
 
     #[test]

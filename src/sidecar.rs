@@ -68,6 +68,32 @@ pub struct Person {
     pub identifiers: Vec<String>,
 }
 
+impl Edition {
+    /// Takes what another record of the same ISBN knows and this one does not.
+    pub fn fill(&mut self, other: Edition) {
+        let texts = [
+            (&mut self.publisher, other.publisher),
+            (&mut self.identifier, other.identifier),
+            (&mut self.language, other.language),
+            (&mut self.price, other.price),
+        ];
+        for (known, found) in texts {
+            if known.is_empty() {
+                *known = found;
+            }
+        }
+        if self.year == 0 {
+            self.year = other.year;
+        }
+        if self.format == 0 {
+            self.format = other.format;
+        }
+        if self.cover == 0 {
+            self.cover = other.cover;
+        }
+    }
+}
+
 pub fn without_reprints(editions: &mut Vec<Edition>) {
     let reprinted = |edition: &Edition| crate::catalog::is_reprinter(&edition.publisher);
     let better = |edition: &Edition| !edition.publisher.is_empty() && !reprinted(edition);

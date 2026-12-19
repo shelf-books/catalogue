@@ -2,7 +2,7 @@
 //! Library records, and author page data (`people` sidecar) from the Open Library authors.
 
 use crate::dumps::year_of;
-use crate::libraries::normalized_name;
+use crate::libraries::{name_key, normalized_name};
 use crate::sidecar::Person;
 use regex::Regex;
 use serde_json::Value;
@@ -55,8 +55,7 @@ pub fn role_of(text: &str) -> Option<&'static str> {
 }
 
 pub fn same_name(left: &str, right: &str) -> bool {
-    let key = |name: &str| name.to_lowercase().replace('-', " ");
-    key(left) == key(right)
+    left == right || name_key(left) == name_key(right)
 }
 
 pub fn push_unique(found: &mut Vec<Credit>, role: &'static str, name: &str) {
@@ -417,6 +416,8 @@ mod tests {
         assert_eq!(found.last(), Some(&("editor", "Ann Lee".to_string())));
         assert_eq!(found.len(), 4);
         assert!(same_name("Mary Grandpré", "Mary GrandPré"));
+        assert!(same_name("Mary GrandPre", "GrandPré, Mary"));
+        assert!(!same_name("Mary GrandPré", "Mary Grand"));
     }
 
     #[test]

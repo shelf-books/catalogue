@@ -840,9 +840,24 @@ fn without_full_stop(name: &str) -> &str {
     if letters > ABBREVIATED_LETTERS { head } else { name }
 }
 
+const LEGAL_FORMS: [&str; 8] =
+    ["gmbh & co. kg", "gmbh", "inc", "incorporated", "limited", "llc", "ltd", "plc"];
+
+/// `Scholastic, Inc.` → `Scholastic`, `Bloomsbury Publishing PLC` → `Bloomsbury Publishing`.
+fn without_legal_form(name: &str) -> &str {
+    let bare = name.trim_end_matches('.');
+    let shorter = LEGAL_FORMS.iter().find_map(|form| {
+        let start = bare.len().checked_sub(form.len())?;
+        let is_form = bare.get(start..)?.eq_ignore_ascii_case(form);
+        let head = bare[..start].strip_suffix([' ', ','])?;
+        is_form.then(|| head.trim_end_matches([',', ' ']))
+    });
+    shorter.filter(|head| !head.is_empty()).unwrap_or(name)
+}
+
 pub fn publisher_name(text: &str) -> String {
     let name = text.trim().trim_end_matches([',', ':', ';', '/', ' ']);
-    let name = without_full_stop(name);
+    let name = without_full_stop(without_legal_form(name));
     let unknown = name.starts_with('[') || name.eq_ignore_ascii_case("s.n.");
     if unknown { String::new() } else { name.to_string() }
 }
@@ -2714,6 +2729,10 @@ mod tests {
     fn publisher_placeholders_dropped() {
         assert_eq!(publisher_name(" Carlsen, "), "Carlsen");
         assert_eq!(publisher_name("Routledge."), "Routledge");
+        assert_eq!(publisher_name("Scholastic, Incorporated"), "Scholastic");
+        assert_eq!(publisher_name("Bloomsbury Publishing Plc."), "Bloomsbury Publishing");
+        assert_eq!(publisher_name("Kodansha Co., Ltd."), "Kodansha Co.");
+        assert_eq!(publisher_name("Limited"), "Limited");
         assert_eq!(
             publisher_name("Fischer-Taschenbuch-Verl."),
             "Fischer-Taschenbuch-Verl."
