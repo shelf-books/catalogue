@@ -1719,6 +1719,9 @@ pub fn series_key(name: &str) -> String {
     without_article(&tokenize(name))
 }
 
+/// Titles of a volume count when one for every few that only name the series says them.
+const NAMED_SHARE: usize = 4;
+
 struct Vote<'a> {
     key: String,
     count: usize,
@@ -2348,8 +2351,14 @@ impl<'a> Resolver<'a> {
             ballots.retain(native);
         }
         let label = title_key(series, &[]);
-        if ballots.iter().any(|ballot| ballot.0 != label) {
-            ballots.retain(|ballot| ballot.0 != label);
+        if !series.is_empty() {
+            let is_named = |ballot: &&Ballot| ballot.0 != label;
+            let named: Vec<Ballot> = ballots.iter().filter(is_named).cloned().collect();
+            let unnamed = ballots.len() - named.len();
+            let most = tally(named.clone()).map_or(0, |vote| vote.count);
+            if most > 0 && most * NAMED_SHARE >= unnamed {
+                ballots = named;
+            }
         }
         let own_key = title_key(work_title, &[]);
         let own = ballots.iter().filter(|ballot| ballot.0 == own_key).count();
@@ -2496,10 +2505,14 @@ impl<'a> Resolver<'a> {
             let serial = |record: &&&TitleRecord| bare(self.titles.series(record));
             let titles =
                 voters.iter().filter(serial).map(|record| tidy_title(self.title(record)));
-            let named =
-                titles.filter(|candidate| !candidate.is_empty() && !bare(candidate));
-            if let Some(named) = libraries::most_common(named) {
-                alternate = std::mem::replace(&mut title, named);
+            let (unnamed, named): (Vec<String>, Vec<String>) = titles
+                .filter(|candidate| !candidate.is_empty())
+                .partition(|candidate| bare(candidate));
+            let best = libraries::most_common(named.iter().cloned());
+            let votes = named.iter().filter(|name| Some(*name) == best.as_ref()).count();
+            let best = best.filter(|_| votes * NAMED_SHARE >= unnamed.len());
+            if let Some(best) = best {
+                alternate = std::mem::replace(&mut title, best);
             }
         }
         if !series.is_empty() && series_key(&alternate) == series_key(&series) {
@@ -2819,6 +2832,18 @@ mod tests {
             let title = "Harbour Days".to_string();
             resolver.resolve(0, &Book { work: 7, title, ..Book::default() }).title
         };
+        let mut titles = Titles::default();
+        for title in
+            [["Harbour Days"; 5].as_slice(), &["Harbour Days, boxed CDs"]].concat()
+        {
+            titles.add((7, 0), title, ("Harbour Days", 2), 2004);
+        }
+        titles.sort();
+        let resolver = Resolver { titles: &titles, language: 0 };
+        let title = "Harbour Days".to_string();
+        let book = Book { work: 7, title, ..Book::default() };
+        assert_eq!(resolver.resolve(0, &book).title, "Harbour Days");
+
         assert_eq!(resolved(3), "The Long Pier");
         assert_eq!(resolved(1), "Harbour Days");
     }

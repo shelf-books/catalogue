@@ -58,6 +58,7 @@ const ONE_EDIT: usize = 14;
 const TWO_EDITS: usize = 24;
 const BLOCK_LETTERS: usize = 6;
 const MAX_CANDIDATES: usize = 200;
+const KEYED_AUTHORS: usize = 3;
 
 pub struct Title {
     letters: String,
@@ -109,9 +110,10 @@ impl Title {
 
 struct Listed<'a> {
     title: Title,
+    series: String,
     subtitle: String,
     position: u16,
-    author: Option<u32>,
+    authors: &'a [u32],
     name: &'a str,
     birth: u16,
     isbns: &'a [u32],
@@ -133,8 +135,14 @@ fn is_one_person(name: &str, other: &str) -> bool {
 
 impl Listed<'_> {
     fn has_writer_of(&self, other: &Listed) -> bool {
-        if self.author.is_none() || self.author == other.author {
-            return self.author.is_some();
+        let (Some(own), Some(others)) = (self.authors.first(), other.authors.first())
+        else {
+            return false;
+        };
+        let is_long = self.title.letters.chars().count() >= DISTINCT_LETTERS;
+        let is_shared = self.authors.contains(others) || other.authors.contains(own);
+        if own == others || is_long && is_shared {
+            return true;
         }
         let births = [self.birth, other.birth];
         self.title.is_distinct()
@@ -153,8 +161,13 @@ impl Listed<'_> {
         }
         let shares_isbn =
             self.isbns.iter().any(|isbn| other.isbns.binary_search(isbn).is_ok());
-        let is_unnumbered = positions == [0, 0];
-        shares_isbn || !isbn_only && is_unnumbered && self.has_writer_of(other)
+        let is_named = |book: &Listed| {
+            book.position == 0
+                || book.title.is_distinct() && book.series != book.title.letters
+        };
+        let is_certain =
+            positions[0] == positions[1] || is_named(self) && is_named(other);
+        shares_isbn || !isbn_only && is_certain && self.has_writer_of(other)
     }
 
     /// Two books can only be twins when they have one of these in common.
@@ -165,12 +178,14 @@ impl Listed<'_> {
         let last: String = letters.iter().rev().take(BLOCK_LETTERS).collect();
         let mut keys: Vec<u64> =
             self.isbns.iter().map(|isbn| hash(&[b"isbn", &isbn.to_le_bytes()])).collect();
-        if let Some(author) = self.author {
+        for author in self.authors.iter().take(KEYED_AUTHORS) {
             let author = author.to_le_bytes();
             let blocks = [(b"w", &words), (b"f", &first), (b"l", &last)];
             let blocks =
                 blocks.map(|(kind, text)| hash(&[kind, &author, text.as_bytes()]));
             keys.extend(blocks);
+        }
+        if !self.authors.is_empty() {
             keys.push(hash(&[writer_key(self.name).as_bytes(), words.as_bytes()]));
         }
         keys
@@ -192,9 +207,10 @@ pub fn merge_duplicates(
         let known = author.and_then(|author| authors.get(author));
         let listed = Listed {
             title: Title::of(&entry.title),
+            series: Title::of(&entry.series).letters,
             subtitle: match_key(&book.subtitle),
             position: entry.series_position,
-            author,
+            authors: &book.authors,
             name: known.as_ref().map_or("", |author| author.name),
             birth: known.as_ref().map_or(0, |author| author.birth),
             isbns: isbns.of(book.work, language),
@@ -289,6 +305,31 @@ mod tests {
         let aliases = merge_duplicates(&mut entries, &works, &isbns, &authors, language);
         assert_eq!(entries.len() + aliases.len(), books.len());
         aliases
+    }
+
+    #[test]
+    fn a_writer_beside_an_adapter_is_the_same_writer() {
+        let listed =
+            |title: &str, authors: &'static [u32], series: &str, position| Listed {
+                title: Title::of(title),
+                series: Title::of(series).letters,
+                subtitle: String::new(),
+                position,
+                authors,
+                name: ["Mara Vell", "Ilo Brand", "Edda Moor"][authors[0] as usize - 7],
+                birth: 0,
+                isbns: &[],
+            };
+        let is_twin = |left: &Listed, right: &Listed| left.is_twin_of(right, false);
+        let book = listed("The Quiet Harbour", &[7], "", 0);
+        assert!(is_twin(&listed("Quiet Harbour", &[9, 7], "", 0), &book));
+        assert!(is_twin(&listed("Quiet Harbour", &[7], "Coast Tales", 3), &book));
+        assert!(!is_twin(&listed("Quiet Harbour", &[7], "Quiet Harbour", 3), &book));
+        let volumes =
+            [3, 3, 4].map(|at| listed("Quiet Harbour", &[7], "Quiet Harbour", at));
+        assert!(is_twin(&volumes[0], &volumes[1]) && !is_twin(&volumes[0], &volumes[2]));
+        let yearly = listed("Best Harbour Stories", &[8, 7], "", 0);
+        assert!(!is_twin(&listed("Best Harbour Stories", &[9, 7], "", 0), &yearly));
     }
 
     #[test]

@@ -3039,6 +3039,7 @@ impl Library {
             claim: None,
             library_cover: self.cover(group),
             main_language: Some(language),
+            series: None,
         })
     }
 
@@ -4075,6 +4076,7 @@ mod tests {
             claim: None,
             library_cover: None,
             main_language: None,
+            series: None,
         }
     }
 

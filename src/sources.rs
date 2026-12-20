@@ -350,6 +350,38 @@ fn localize(job: &Job, entries: &mut [Entry]) {
     }
 }
 
+/// `Days of the Harbour Pier` without the series it names, unless that is a short word.
+fn without_series_name<'a>(title: &'a str, series: &str) -> &'a str {
+    let rest = title.get(..series.len()).filter(|start| {
+        start.eq_ignore_ascii_case(series) && series.split(' ').count() > 2
+    });
+    let rest = rest.and_then(|start| title[start.len()..].strip_prefix(' '));
+    rest.filter(|rest| rest.starts_with(char::is_uppercase)).unwrap_or(title)
+}
+
+/// Gives the volumes of an Open Library series the name most of its volumes have here.
+fn number_stated_volumes(entries: &mut [Entry], books: &[Book]) {
+    let mut names: HashMap<u32, Vec<String>> = HashMap::new();
+    for entry in entries.iter().filter(|entry| !entry.series.is_empty()) {
+        if let Some((series, _)) = books[entry.book].series {
+            names.entry(series).or_default().push(entry.series.clone());
+        }
+    }
+    let named = names.into_iter().filter_map(|(series, names)| {
+        Some((series, libraries::most_common(names.into_iter())?))
+    });
+    let named: HashMap<u32, String> = named.collect();
+    for entry in entries {
+        let Some((series, volume)) = books[entry.book].series else { continue };
+        let Some(name) = named.get(&series) else { continue };
+        let is_same = catalog::series_key(&entry.series) == catalog::series_key(name);
+        if entry.series.is_empty() || is_same {
+            entry.title = without_series_name(&entry.title, name).to_string();
+            (entry.series, entry.series_position) = (name.clone(), volume);
+        }
+    }
+}
+
 /// The books one language selects from the sources.
 fn build_language(job: &Job) -> Language {
     let code = LANGUAGES[job.language];
@@ -357,6 +389,7 @@ fn build_language(job: &Job) -> Language {
         catalog::candidates(job.books, job.titles, job.authors, job.language)
     });
     localize(job, &mut entries);
+    number_stated_volumes(&mut entries, job.books);
     let mut merged = duplicates::merge_duplicates(
         &mut entries,
         job.books,
@@ -910,6 +943,44 @@ pub fn build(options: &Options) -> Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volumes_take_the_name_and_number_of_their_stated_series() {
+        let book = |series| Book { series, ..Book::default() };
+        let books = [
+            book(Some((5, 1))),
+            book(Some((5, 2))),
+            book(Some((5, 3))),
+            book(None),
+            book(Some((5, 4))),
+        ];
+        let entry = |book, series: &str| Entry {
+            book,
+            series: series.to_string(),
+            ..Entry::default()
+        };
+        let mut entries = vec![
+            entry(0, "Harbour"),
+            entry(1, ""),
+            entry(2, "Classics"),
+            entry(3, ""),
+            entry(4, "Harbour"),
+        ];
+        number_stated_volumes(&mut entries, &books);
+        let found = entries.iter().map(|entry| (&*entry.series, entry.series_position));
+        let expected =
+            [("Harbour", 1), ("Harbour", 2), ("Classics", 0), ("", 0), ("Harbour", 4)];
+        assert_eq!(found.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn long_series_names_are_cut_from_the_titles_of_volumes() {
+        let cut = |title: &'static str, series| without_series_name(title, series);
+        assert_eq!(cut("Days of the Harbour Pier", "Days of the Harbour"), "Pier");
+        let title = "Days of the Harbour and the Pier";
+        assert_eq!(cut(title, "Days of the Harbour"), title);
+        assert_eq!(cut("Harbour Lights", "Harbour"), "Harbour Lights");
+    }
 
     #[test]
     fn merged_ids_are_kept_per_work() {

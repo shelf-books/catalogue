@@ -28,11 +28,12 @@ const MAX_AUTHORS: usize = 4;
 const MIN_COVER_WIDTH: u16 = 250;
 const BOOK_SHAPES: std::ops::RangeInclusive<f32> = 0.58..=0.72;
 const MAX_WORK_COVERS: usize = 8;
-const WORK_FIELDS: [&str; 7] = [
+const WORK_FIELDS: [&str; 8] = [
     "authors",
     "covers",
     "description",
     "first_publish_date",
+    "series",
     "subjects",
     "subtitle",
     "title",
@@ -1839,6 +1840,8 @@ pub struct Book {
     pub claim: Option<Box<Claim>>,
     pub library_cover: Option<LibraryCover>,
     pub main_language: Option<usize>,
+    /// The Open Library series the work states and its volume.
+    pub series: Option<(u32, u16)>,
 }
 
 impl Default for Book {
@@ -1863,6 +1866,7 @@ impl Default for Book {
             claim: None,
             library_cover: None,
             main_language: None,
+            series: None,
         }
     }
 }
@@ -2062,6 +2066,15 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
         claim,
         library_cover: None,
         main_language: main_language(&facts),
+        series: numbered_series(work),
+    })
+}
+
+fn numbered_series(work: &Value) -> Option<(u32, u16)> {
+    array(work, "series").find_map(|entry| {
+        let series = ol_id(text(&entry["series"], "key").as_bytes())?;
+        let volume = text(entry, "position").parse().ok()?;
+        (volume > 0).then_some((series, volume))
     })
 }
 

@@ -110,11 +110,13 @@ only those languages' libraries and books are in memory.
    Cartons and displays for bookshops are no books.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
-   titles, a typo, and when they share an ISBN or, both without a volume number, the author.
+   titles, a typo, and when they share an ISBN or an author. Their volume numbers must not
+   differ, and a numbered volume joins an unnumbered copy only by a distinct title.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
    stay, and the works also merge in the other languages that have both.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
-   volume numbers. Imprints, box sets and generic names are no series.
+   volume numbers. Imprints, box sets and generic names are no series. The volumes of an Open
+   Library series take its number and the name most of them have.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
    translation.
 7. **Extras and people.** Identifiers, editions with publishers written one way per book,
