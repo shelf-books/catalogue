@@ -89,6 +89,21 @@ impl Mapping {
         }
     }
 
+    /// Asks for all pages of the ranges at once instead of one read after another.
+    fn prefetch(&self, ranges: impl Iterator<Item = Range<usize>>) {
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+        let mut pages: Vec<usize> = ranges
+            .flat_map(|range| range.start / page..range.end.div_ceil(page))
+            .filter(|number| number * page < self.length)
+            .collect();
+        pages.sort_unstable();
+        pages.dedup();
+        for run in pages.chunk_by(|one, next| one + 1 == *next) {
+            let start = unsafe { self.start.add(run[0] * page) };
+            unsafe { libc::madvise(start.cast(), run.len() * page, libc::MADV_WILLNEED) };
+        }
+    }
+
     pub fn release(&self) {
         unsafe { libc::madvise(self.start.cast(), self.length, libc::MADV_DONTNEED) };
     }
@@ -135,6 +150,10 @@ impl Database {
         let broken = || io::Error::other(format!("{}: not a books.bin", path.display()));
         let sections = read_sections(&bytes).ok_or_else(broken)?;
         Ok(Database { bytes, sections })
+    }
+
+    fn prefetch(&self, ranges: impl Iterator<Item = Range<usize>>) {
+        self.bytes.prefetch(ranges);
     }
 
     pub fn release_memory(&self) {

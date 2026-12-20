@@ -8,6 +8,7 @@ const GROWTH: usize = 5;
 const FEW_MATCHES: usize = 24;
 
 const LOOKUPS: usize = 10_000;
+const BATCH: usize = 512;
 const CARD_LOOKUPS: usize = 6;
 const MAX_WORDS: usize = 16;
 const LONG_QUERY: usize = 5;
@@ -116,6 +117,47 @@ fn next_of(lists: &mut [Steps], edition: u32) -> Option<u32> {
     heads.min()
 }
 
+/// Walks the lists of several words for the editions that have all of them.
+struct Shared<'a, 'w> {
+    words: Vec<&'w Word<'a>>,
+    lists: Vec<Vec<Steps<'w>>>,
+    next: u32,
+    lookups: usize,
+}
+
+impl Shared<'_, '_> {
+    /// The next editions, with the completions their card must still be checked for.
+    fn batch(&mut self) -> Vec<(u32, Option<Range<u32>>)> {
+        let per_edition: usize = self.lists.iter().map(|lists| lists.len().max(1)).sum();
+        let mut batch = Vec::new();
+        while batch.len() < BATCH && self.lookups > 0 {
+            self.lookups = self.lookups.saturating_sub(per_edition);
+            let Some(number) = next_of(&mut self.lists[0], self.next) else {
+                break;
+            };
+            let mut completions = None;
+            self.next = number;
+            for (word, lists) in self.words.iter().zip(&mut self.lists).skip(1) {
+                let listed = next_of(lists, number);
+                if listed != Some(number) && !word.completions.is_empty() {
+                    completions = Some(word.completions.clone());
+                } else {
+                    self.next = self.next.max(listed.unwrap_or(u32::MAX));
+                }
+            }
+            if self.next > number {
+                continue;
+            }
+            self.next = number + 1;
+            if completions.is_some() {
+                self.lookups = self.lookups.saturating_sub(CARD_LOOKUPS);
+            }
+            batch.push((number, completions));
+        }
+        batch
+    }
+}
+
 impl<'a> Query<'a> {
     pub fn new(books: &'a Books, text: &str) -> Query<'a> {
         let mut texts = tokenize(text);
@@ -186,10 +228,29 @@ impl<'a> Query<'a> {
         accepts: &impl Fn(u32, &Edition) -> bool,
     ) -> Vec<u32> {
         let title: Vec<&str> = self.words.iter().map(|word| word.text.as_str()).collect();
-        let titled = self.books.titled(&title).take(LOOKUPS);
-        let accepted =
-            titled.filter(|&number| accepts(number, self.books.edition(number)));
-        accepted.take(wanted).collect()
+        let titled: Vec<u32> = self.books.titled(&title).take(LOOKUPS).collect();
+        self.accepted(&titled, wanted, accepts)
+    }
+
+    fn accepted(
+        &self,
+        numbers: &[u32],
+        wanted: usize,
+        accepts: &impl Fn(u32, &Edition) -> bool,
+    ) -> Vec<u32> {
+        let mut found = Vec::new();
+        for batch in numbers.chunks(BATCH) {
+            if found.len() >= wanted {
+                break;
+            }
+            self.books.load_editions(batch);
+            let fitting = batch
+                .iter()
+                .copied()
+                .filter(|&number| accepts(number, self.books.edition(number)));
+            found.extend(fitting.take(wanted - found.len()));
+        }
+        found
     }
 
     fn all_words(&self) -> Vec<&Word<'a>> {
@@ -217,10 +278,8 @@ impl<'a> Query<'a> {
         let lookups = LOOKUPS / self.words.len();
         let mut found = Vec::new();
         let mut add = |list: &[u32], share: usize| {
-            let checked = list.iter().copied().take(lookups / share);
-            let accepted =
-                checked.filter(|&number| accepts(number, self.books.edition(number)));
-            found.extend(accepted.take(wanted / share));
+            let checked = &list[..list.len().min(lookups / share)];
+            found.extend(self.accepted(checked, wanted / share, accepts));
         };
         add(word.most_popular_completed(), 1);
         for (index, list) in word.lists().iter().enumerate() {
@@ -235,7 +294,7 @@ impl<'a> Query<'a> {
         &self,
         words: &[&Word],
         wanted: usize,
-        mut lookups: usize,
+        lookups: usize,
         accepts: &impl Fn(u32, &Edition) -> bool,
     ) -> Vec<u32> {
         if let [word] = words {
@@ -245,47 +304,35 @@ impl<'a> Query<'a> {
         words.sort_by_key(|word| word.uses);
         let mut lists: Vec<Vec<Steps>> = words.iter().map(|word| word.lists()).collect();
         lists[0].push(Steps(words[0].completed()));
-        let per_edition = lists.iter().map(|lists| lists.len().max(1)).sum();
-
+        let mut shared = Shared { words, lists, next: 0, lookups };
         let mut found = Vec::new();
         let mut card = CardWords::default();
-        let mut next = 0;
-        while found.len() < wanted && lookups > 0 {
-            lookups = lookups.saturating_sub(per_edition);
-            let Some(number) = next_of(&mut lists[0], next) else {
+        while found.len() < wanted {
+            let batch = shared.batch();
+            if batch.is_empty() {
                 break;
-            };
-            let mut completions = None;
-            next = number;
-            for (word, lists) in words.iter().zip(&mut lists).skip(1) {
-                let listed = next_of(lists, number);
-                if listed != Some(number) && !word.completions.is_empty() {
-                    completions = Some(&word.completions);
-                } else {
-                    next = next.max(listed.unwrap_or(u32::MAX));
+            }
+            let numbers: Vec<u32> = batch.iter().map(|&(number, _)| number).collect();
+            self.books.load_editions(&numbers);
+            let unsure = batch.iter().filter(|(_, completions)| completions.is_some());
+            let unsure: Vec<u32> = unsure.map(|&(number, _)| number).collect();
+            self.books.load_words(&unsure);
+
+            let fitting = batch.into_iter().filter_map(|(number, completions)| {
+                let edition = self.books.edition(number);
+                if let Some(completions) = completions {
+                    self.books.read_words(edition, &mut card);
+                    card.all().find(|term| completions.contains(term))?;
                 }
-            }
-            if next > number {
-                continue;
-            }
-            next = number + 1;
-            let edition = self.books.edition(number);
-            if let Some(completions) = completions {
-                lookups = lookups.saturating_sub(CARD_LOOKUPS);
-                self.books.read_words(edition, &mut card);
-                if !card.all().any(|term| completions.contains(term)) {
-                    continue;
-                }
-            }
-            if accepts(number, edition) {
-                found.push(number);
-            }
+                accepts(number, edition).then_some(number)
+            });
+            found.extend(fitting.take(wanted - found.len()));
         }
         found
     }
 
     fn ranked(&self, candidates: &[u32]) -> Vec<Hit> {
-        self.books.load_cards(candidates);
+        self.books.load_words(candidates);
         let mut scorer = Scorer::new(self);
         let scored = candidates.iter().filter_map(|&number| scorer.scored(number));
         let mut scored: Vec<Scored> = scored.collect();

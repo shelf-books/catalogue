@@ -11,6 +11,7 @@ use zstd::zstd_safe::{DCtx, DDict, get_frame_content_size};
 pub const TITLE_END: u32 = u32::MAX - 1;
 pub const COVERED: u16 = 1 << 15;
 pub const POPULAR: usize = 2500;
+const CARD_BYTES: usize = 128;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -453,8 +454,10 @@ impl Books {
     pub fn popular(&self, language: u8) -> &[Popular] {
         let own = &self.languages[usize::from(language)];
         own.popular.get_or_init(|| {
-            let listed = self.listed(language).iter().take(POPULAR);
-            let popular = listed.map(|&number| {
+            let listed = self.listed(language);
+            let listed = &listed[..listed.len().min(POPULAR)];
+            self.load_cards(listed);
+            let popular = listed.iter().map(|&number| {
                 let edition = self.edition(number);
                 let tags = self.card(edition).tags.to_vec();
                 let norm: f32 = tags.iter().map(|&tag| own.importance(tag)).sum();
@@ -494,11 +497,53 @@ impl Books {
         Card { credits, tags, title: bytes.text(), subtitle: bytes.text() }
     }
 
+    pub fn load_editions(&self, numbers: &[u32]) {
+        let size = size_of::<Edition>();
+        self.database.prefetch(numbers.iter().map(|&number| {
+            let start = self.editions.start + number as usize * size;
+            start..start + size
+        }));
+    }
+
     pub fn load_cards(&self, numbers: &[u32]) {
-        let cards: &[u8] = self.rows(&self.cards);
-        let touched =
-            numbers.iter().map(|&number| cards[self.edition(number).card as usize]);
-        std::hint::black_box(touched.fold(0, |all, byte| all ^ byte));
+        self.load_editions(numbers);
+        self.database.prefetch(numbers.iter().map(|&number| {
+            let start = self.cards.start + self.edition(number).card as usize;
+            start..start + CARD_BYTES
+        }));
+    }
+
+    /// Everything `read_words` reads.
+    pub fn load_words(&self, numbers: &[u32]) {
+        self.load_cards(numbers);
+        let editions = || numbers.iter().map(|&number| self.edition(number));
+        let credits: Vec<u32> =
+            editions().flat_map(|edition| self.card(edition).credits).collect();
+        let groups: Vec<u32> = editions().map(|edition| edition.group).collect();
+        self.load_lists(&[
+            (&self.credits, 1, &credits),
+            (&self.credit_names, 4, &credits),
+            (&self.foreign_titles, 4, &groups),
+        ]);
+    }
+
+    /// The lists at the given places, with the size of their items.
+    fn load_lists(&self, lists: &[(&Part, usize, &[u32])]) {
+        let lists = || lists.iter().filter(|(part, _, _)| !part.starts.is_empty());
+        self.database.prefetch(lists().flat_map(|(part, _, places)| {
+            places.iter().map(|&place| {
+                let start = part.starts.start + place as usize * 4;
+                start..start + 8
+            })
+        }));
+        self.database.prefetch(lists().flat_map(|(part, size, places)| {
+            let starts: &[u32] = self.rows(&part.starts);
+            places.iter().map(move |&place| {
+                let [start, end] =
+                    [place, place + 1].map(|place| starts[place as usize] as usize);
+                part.items.start + start * size..part.items.start + end * size
+            })
+        }));
     }
 
     pub fn read_words(&self, edition: &Edition, words: &mut CardWords) {
