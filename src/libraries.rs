@@ -163,6 +163,8 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "cart",
             "leder",
             "iesiets",
+            "kötött",
+            "keménytábla",
             "vázáno",
         ],
     ),
@@ -186,6 +188,8 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "brožováno",
             "brochado",
             "brošēts",
+            "fűzött",
+            "tűzött",
             "nidottu",
             "pehmeäkantinen",
             "brosz",
@@ -5078,6 +5082,8 @@ mod tests {
         };
         let terms = stated("  \u{1f}a9788308081235\u{1f}ckart. : DM 9.80");
         assert_eq!(terms, (PAPERBACK, "DM 9.80".to_string()));
+        let hungarian = stated("  \u{1f}a9788308081235\u{1f}qkötött\u{1f}c39,- Ft");
+        assert_eq!(hungarian.0, HARDCOVER);
         let note = stated("  \u{1f}a9788308081235\u{1f}qPp. : DM 12.80");
         assert_eq!(note, (HARDCOVER, "DM 12.80".to_string()));
         let both =
