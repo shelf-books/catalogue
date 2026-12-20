@@ -1818,6 +1818,61 @@ pub fn editions(
     (facts, shapes, (titles, isbns))
 }
 
+/// Languages as one bit each, as millions of books hold some.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LanguageSet(u64);
+
+impl LanguageSet {
+    pub fn contains(self, language: usize) -> bool {
+        self.0 & 1 << language != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn insert(&mut self, language: usize) {
+        self.0 |= 1 << language;
+    }
+}
+
+impl FromIterator<usize> for LanguageSet {
+    fn from_iter<T: IntoIterator<Item = usize>>(languages: T) -> LanguageSet {
+        let mut set = LanguageSet::default();
+        languages.into_iter().for_each(|language| set.insert(language));
+        set
+    }
+}
+
+/// The scores of a book in the few languages being built.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scores(Vec<(usize, f32)>);
+
+impl Scores {
+    pub fn of(&self, language: usize) -> f32 {
+        let known = self.0.iter().find(|(known, _)| *known == language);
+        known.map_or(0.0, |&(_, score)| score)
+    }
+
+    pub fn set(&mut self, language: usize, score: f32) {
+        match self.0.iter_mut().find(|(known, _)| *known == language) {
+            Some((_, known)) => *known = score,
+            None => {
+                self.0.reserve_exact(1);
+                self.0.push((language, score));
+            }
+        }
+    }
+}
+
+impl FromIterator<(usize, f32)> for Scores {
+    fn from_iter<T: IntoIterator<Item = (usize, f32)>>(scores: T) -> Scores {
+        let mut scores: Vec<(usize, f32)> = scores.into_iter().collect();
+        scores.shrink_to_fit();
+        Scores(scores)
+    }
+}
+
 pub struct Book {
     pub work: u32,
     pub title: String,
@@ -1835,8 +1890,8 @@ pub struct Book {
     pub first_editions: [u16; FIRST_EDITIONS],
     pub editions: u16,
     pub signal: Signal,
-    pub scores: [f32; LANGUAGE_COUNT],
-    pub eligible: [bool; LANGUAGE_COUNT],
+    pub scores: Scores,
+    pub eligible: LanguageSet,
     pub claim: Option<Box<Claim>>,
     pub library_cover: Option<LibraryCover>,
     pub main_language: Option<usize>,
@@ -1861,8 +1916,8 @@ impl Default for Book {
             first_editions: [0; FIRST_EDITIONS],
             editions: 0,
             signal: Signal::default(),
-            scores: [0.0; LANGUAGE_COUNT],
-            eligible: [false; LANGUAGE_COUNT],
+            scores: Scores::default(),
+            eligible: LanguageSet::default(),
             claim: None,
             library_cover: None,
             main_language: None,
@@ -1880,10 +1935,10 @@ pub struct LibraryCover {
 
 pub struct Claim {
     pub groups: Vec<u32>,
-    pub scores: [f32; LANGUAGE_COUNT],
-    pub eligible: [bool; LANGUAGE_COUNT],
+    pub scores: Scores,
+    pub eligible: LanguageSet,
     /// Eligible by its readers and editions, not only because a library has the book.
-    pub read: [bool; LANGUAGE_COUNT],
+    pub read: LanguageSet,
     pub tags: Vec<u8>,
     pub themes: Vec<(u16, u8)>,
     pub editions: u16,
@@ -1935,14 +1990,14 @@ fn judged(
     facts: &Facts,
     signal: &Signal,
     built: &Built,
-) -> ([f32; LANGUAGE_COUNT], [bool; LANGUAGE_COUNT]) {
-    let mut scores = [0.0; LANGUAGE_COUNT];
-    let mut eligible = [false; LANGUAGE_COUNT];
-    for language in (0..LANGUAGE_COUNT).filter(|&language| built[language]) {
-        scores[language] = catalog::score(traits, facts, signal, language);
-        eligible[language] = catalog::is_eligible(traits, facts, signal, language);
-    }
-    (scores, eligible)
+) -> (Scores, LanguageSet) {
+    let languages = (0..LANGUAGE_COUNT).filter(|&language| built[language]);
+    let scored = languages
+        .clone()
+        .map(|language| (language, catalog::score(traits, facts, signal, language)));
+    let is_eligible =
+        |&language: &usize| catalog::is_eligible(traits, facts, signal, language);
+    (scored.collect(), languages.filter(is_eligible).collect())
 }
 
 fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
@@ -1973,8 +2028,8 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
     let own = writer.filter(|_| book.traits.good_title);
     let own = own.map(|writer| context.library.books_by(&groups, &writer));
     for (language, score) in own.into_iter().flatten() {
-        scores[language] = scores[language].max(score);
-        eligible[language] = true;
+        scores.set(language, scores.of(language).max(score));
+        eligible.insert(language);
     }
     let library = context.library.subjects(&groups);
     let subjects = book.subjects.iter().copied().chain(library);
@@ -2022,8 +2077,8 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     let draft =
         Draft { title, authors: &authors, subjects: &subjects, traits, facts, signal };
     let claim = claim(id, &draft, context);
-    let claimable = claim.as_ref().is_some_and(|claim| claim.eligible.contains(&true));
-    if !eligible.contains(&true) && !claimable {
+    let claimable = claim.as_ref().is_some_and(|claim| !claim.eligible.is_empty());
+    if eligible.is_empty() && !claimable {
         return None;
     }
     let birth = authors.first().and_then(|&author| context.authors.get(author));

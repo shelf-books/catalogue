@@ -1,11 +1,11 @@
 use crate::catalog::{
     Entry, is_mostly_arabic, is_mostly_cyrillic, is_mostly_devanagari, is_mostly_greek,
-    is_mostly_hebrew, is_mostly_japanese, is_mostly_latin, is_mostly_telugu, series_key,
-    title_key, tokenize,
+    is_mostly_hebrew, is_mostly_japanese, is_mostly_latin, is_mostly_telugu,
+    series_family, series_key, title_key, tokenize,
 };
 use crate::dumps::Book;
 use crate::{search, tags};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MIN_SERIES_MEMBERS: usize = 2;
 const MAX_SERIES_MEMBERS: usize = 400;
@@ -151,7 +151,7 @@ fn is_paperback_line(lowered: &str) -> bool {
 }
 
 fn clean_series_name(raw: &str) -> Option<String> {
-    let unbracketed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    let unbracketed = tidy(raw).trim_start_matches('[').trim_end_matches(']');
     let name = tidy(without_dashes(tidy(unbracketed)));
     let name = tidy(strip_marked_number(strip_volume_suffix(without_open_bracket(name))));
     let name = name.strip_suffix("-sarja").unwrap_or(name);
@@ -264,24 +264,38 @@ fn is_single_title(chosen: &[Chosen], members: &[usize], name: &str) -> bool {
     members.iter().all(|&index| title_key(&chosen[index].entry.title, &[]) == key)
 }
 
+/// The books of a series by name and author. An author has a series when most books with
+/// its exact name, or with any variant of it, are theirs.
+fn series_members(chosen: &[Chosen]) -> BTreeMap<(String, u32), Vec<usize>> {
+    let mut members: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    for name in [series_key, series_family] {
+        let mut named: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, item) in chosen.iter().enumerate() {
+            if !item.entry.series.is_empty() {
+                named.entry(name(&item.entry.series)).or_default().push(index);
+            }
+        }
+        for group in named.into_values() {
+            let Some(author) = dominant_author(chosen, &group) else {
+                continue;
+            };
+            let family = series_family(&chosen[group[0]].entry.series);
+            let is_theirs =
+                |index: &usize| chosen[*index].book.authors.first() == Some(&author);
+            let theirs = group.into_iter().filter(is_theirs);
+            members.entry((family, author)).or_default().extend(theirs);
+        }
+    }
+    for indexes in members.values_mut() {
+        indexes.sort_unstable();
+        indexes.dedup();
+    }
+    members
+}
+
 fn group_series(chosen: &mut [Chosen]) -> Vec<Series> {
-    let mut named: Vec<(String, usize)> = chosen
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| !item.entry.series.is_empty())
-        .map(|(index, item)| (series_key(&item.entry.series), index))
-        .collect();
-    named.sort_unstable();
     let mut series = Vec::new();
-    for group in named.chunk_by(|a, b| a.0 == b.0) {
-        let members: Vec<usize> = group.iter().map(|&(_, index)| index).collect();
-        let Some(author) = dominant_author(chosen, &members) else {
-            continue;
-        };
-        let kept: Vec<usize> = members
-            .into_iter()
-            .filter(|&index| chosen[index].book.authors.first() == Some(&author))
-            .collect();
+    for kept in series_members(chosen).into_values() {
         let mut kept = volumes_only(chosen, kept);
         let numbered = |index: &usize| chosen[*index].entry.series_position > 0;
         if kept.iter().filter(|index| numbered(index)).count() * 2 > kept.len() {
@@ -397,8 +411,37 @@ mod tests {
     }
 
     #[test]
+    fn authors_keep_their_series_beside_a_similar_name() {
+        let names = ["Ocean Life", "Ocean Life", "The Ocean Life series"];
+        let names = [names.as_slice(), &["Ocean Life series", "Harbour"]].concat();
+        let authors = [1, 1, 2, 2, 3];
+        let works = [1, 2, 3, 4, 5];
+        let books = works.map(|work| Book {
+            work,
+            authors: vec![authors[work as usize - 1]],
+            ..Book::default()
+        });
+        let entries: Vec<Entry> = names
+            .iter()
+            .enumerate()
+            .map(|(book, name)| Entry {
+                book,
+                title: format!("Title {book}"),
+                series: name.to_string(),
+                series_position: book as u16 % 2 + 1,
+                ..Entry::default()
+            })
+            .collect();
+        let series = select(&entries, &books).series;
+        let members: Vec<&[u32]> = series.iter().map(|one| &one.members[..]).collect();
+        assert_eq!(members, [[1, 2], [3, 4]]);
+    }
+
+    #[test]
     fn series_names_lose_catalogue_brackets() {
         assert_eq!(parse_series(&["[Vell-serien]"]), Some(("Vell-serien".into(), 0)));
+        let ended = parse_series(&["[Harbour tales];", "5"]);
+        assert_eq!(ended, Some(("Harbour tales".into(), 5)));
         let open = parse_series(&["[The Harbour readers. Second book"]);
         assert_eq!(open, Some(("The Harbour readers. Second book".into(), 0)));
         assert_eq!(

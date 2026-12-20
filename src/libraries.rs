@@ -2,7 +2,7 @@ use crate::catalog::{self, MIN_SCORE, TARGET_CODES, tokenize};
 use crate::dumps::{
     self, Authors, Book, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, LibraryCover,
 };
-use crate::dumps::{Facts, Isbns, Signal, Titles};
+use crate::dumps::{Facts, Isbns, LanguageSet, Scores, Signal, Titles};
 use crate::inventaire;
 use crate::linked;
 use crate::marc::{self, Marc};
@@ -2893,9 +2893,17 @@ impl Library {
             let book = &books[index];
             let by_isbn = self.by_work.get(&book.work);
             let by_isbn = by_isbn.is_some_and(|groups| groups.contains(&group));
-            let claimed = book.claim.as_ref().map_or(0.0, |claim| claim.scores[language]);
-            let is_read = book.claim.as_ref().is_some_and(|claim| claim.read[language]);
-            (book.eligible[language], is_read, by_isbn, claimed, Reverse(book.work))
+            let claimed =
+                book.claim.as_ref().map_or(0.0, |claim| claim.scores.of(language));
+            let is_read =
+                book.claim.as_ref().is_some_and(|claim| claim.read.contains(language));
+            (
+                book.eligible.contains(language),
+                is_read,
+                by_isbn,
+                claimed,
+                Reverse(book.work),
+            )
         };
         for (index, book) in books.iter().enumerate() {
             let Some(claim) = &book.claim else { continue };
@@ -2907,7 +2915,7 @@ impl Library {
                         .partial_cmp(&rank(known, group, language));
                     order.is_some_and(|order| order.is_gt())
                 });
-                if better && claim.eligible[language] {
+                if better && claim.eligible.contains(language) {
                     *slot = Some(index);
                 }
             }
@@ -2954,8 +2962,10 @@ impl Library {
             return;
         };
         for language in groups.iter().map(|&group| self.languages[group]) {
-            book.scores[language] = claim.scores[language];
-            book.eligible[language] = claim.eligible[language];
+            book.scores.set(language, claim.scores.of(language));
+            if claim.eligible.contains(language) {
+                book.eligible.insert(language);
+            }
         }
         book.tags = claim.tags;
         book.themes = claim.themes;
@@ -3009,10 +3019,6 @@ impl Library {
         let subjects = self.subjects(&[group as u32]);
         let themes =
             tags::theme_support(std::iter::empty(), &self.themes(&[group as u32]));
-        let mut scores = [0.0; LANGUAGE_COUNT];
-        let mut eligible = [false; LANGUAGE_COUNT];
-        scores[language] = self.score(group);
-        eligible[language] = true;
         let years = self.members(group).map(|record| record.year);
         Some(Book {
             work,
@@ -3034,8 +3040,8 @@ impl Library {
             first_editions: [0; dumps::FIRST_EDITIONS],
             editions: facts.editions,
             signal: Signal::default(),
-            scores,
-            eligible,
+            scores: Scores::from_iter([(language, self.score(group))]),
+            eligible: LanguageSet::from_iter([language]),
             claim: None,
             library_cover: self.cover(group),
             main_language: Some(language),
@@ -3107,9 +3113,7 @@ impl Library {
             placed.push(Placed { work, group });
         }
         books.extend(orphans);
-        books.retain(|book| {
-            !claimed.contains(&book.work) || book.eligible.contains(&true)
-        });
+        books.retain(|book| !claimed.contains(&book.work) || !book.eligible.is_empty());
         books.sort_unstable_by_key(|book| book.work);
         for &Placed { work, group } in &placed {
             let members = self.members(group).map(Record::work);
@@ -4049,12 +4053,6 @@ mod tests {
         assert_eq!(merged, vec![(SYNTHETIC + 5, 42), (SYNTHETIC + 9, 42)]);
     }
 
-    fn per_language<T: Copy + Default>(values: &[(usize, T)]) -> [T; LANGUAGE_COUNT] {
-        let mut all = [T::default(); LANGUAGE_COUNT];
-        values.iter().for_each(|&(language, value)| all[language] = value);
-        all
-    }
-
     fn open_library_book(work: u32, title: &str, author: u32) -> Book {
         Book {
             work,
@@ -4071,8 +4069,8 @@ mod tests {
             first_editions: [0; dumps::FIRST_EDITIONS],
             editions: 1,
             signal: Signal::default(),
-            scores: per_language(&[(0, 200.0)]),
-            eligible: per_language(&[(0, true)]),
+            scores: Scores::from_iter([(0, 200.0)]),
+            eligible: LanguageSet::from_iter([0]),
             claim: None,
             library_cover: None,
             main_language: None,
@@ -4091,9 +4089,9 @@ mod tests {
         if !groups.is_empty() {
             book.claim = Some(Box::new(dumps::Claim {
                 groups,
-                scores: per_language(&[(0, 200.0), (1, 250.0)]),
-                eligible: per_language(&[(0, true), (1, true)]),
-                read: per_language(&[(0, true), (1, true)]),
+                scores: Scores::from_iter([(0, 200.0), (1, 250.0)]),
+                eligible: LanguageSet::from_iter([0, 1]),
+                read: LanguageSet::from_iter([0, 1]),
                 tags: Vec::new(),
                 themes: Vec::new(),
                 editions: 2,
@@ -4177,8 +4175,8 @@ mod tests {
         let prefixed = "Gregs Tagebuch 01 . Von Idioten umzingelt!";
         titles.add((42, 1), prefixed, ("", 0), 2008);
         let mut book = open_library_book(42, "Diary of a Wimpy Kid", 7);
-        book.eligible[1] = true;
-        book.scores[1] = 200.0;
+        book.eligible.insert(1);
+        book.scores.set(1, 200.0);
         let run = titled_run(&library(&[STRAW]), vec![book], titles);
         let entries = catalog::candidates(&run.books, &run.titles, &authors, 1);
         let mut shelved: Vec<(&str, &str, u16)> = entries
@@ -4225,8 +4223,8 @@ mod tests {
         ];
         let mut titles = Titles::default();
         for book in &mut books {
-            book.eligible = per_language(&[(1, true)]);
-            book.scores = per_language(&[(1, 200.0)]);
+            book.eligible = LanguageSet::from_iter([1]);
+            book.scores = Scores::from_iter([(1, 200.0)]);
             titles.add((book.work, 1), &book.title, ("", 0), 2000);
         }
         titles.sort();
@@ -4244,8 +4242,8 @@ mod tests {
         authors.add(7, "J. K. Rowling");
         let mut books = books;
         for book in &mut books {
-            book.eligible = per_language(&[(1, true)]);
-            book.scores = per_language(&[(1, 200.0)]);
+            book.eligible = LanguageSet::from_iter([1]);
+            book.scores = Scores::from_iter([(1, 200.0)]);
         }
         let mut shelf = Titles::default();
         for &(work, language, title, series) in titles {
@@ -4367,8 +4365,8 @@ mod tests {
         ];
         let mut titles = Titles::default();
         for book in &mut books {
-            book.eligible = per_language(&[(1, true)]);
-            book.scores = per_language(&[(1, 200.0)]);
+            book.eligible = LanguageSet::from_iter([1]);
+            book.scores = Scores::from_iter([(1, 200.0)]);
             titles.add((book.work, 1), &book.title, ("", 0), 2000);
         }
         titles.sort();
@@ -4391,8 +4389,8 @@ mod tests {
         assert_eq!(run.books.len(), 1);
         assert_eq!((run.outcome.enriched[1], run.outcome.added[1]), (1, 0));
         let book = &run.books[0];
-        assert!(book.eligible[1] && book.eligible[0]);
-        assert_eq!(book.scores, per_language(&[(0, 200.0), (1, 250.0)]));
+        assert!(book.eligible.contains(1) && book.eligible.contains(0));
+        assert_eq!(book.scores, Scores::from_iter([(0, 200.0), (1, 250.0)]));
         assert_eq!(book.library_cover.map(|cover| cover.key), Some(straw_isbn()));
         assert_eq!(run.isbns.of(42, 1), &[straw_isbn()]);
     }
@@ -4525,7 +4523,7 @@ mod tests {
         let austen = Some(writer(7, "Jane Austen"));
         assert!(library.claim(42, &["Emma"], austen).is_empty());
         let run = run(&library, vec![book]);
-        assert_eq!(run.books[0].scores, per_language(&[(0, 200.0)]));
+        assert_eq!(run.books[0].scores, Scores::from_iter([(0, 200.0)]));
         assert!(run.books[0].library_cover.is_none());
     }
 

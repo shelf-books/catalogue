@@ -107,16 +107,21 @@ only those languages' libraries and books are in memory.
    or the label of another work of the author. Remarks about the edition, its format, its
    series in brackets and credits like `Tr. by …` are cut off. The contents of an omnibus
    in brackets become the subtitle. A later volume named like its series takes its subtitle.
-   Cartons and displays for bookshops are no books.
+   Cartons and displays for bookshops are no books, and credits like `/ hrsg. von …` or
+   labels like `Band 30` no titles.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
    titles, a typo, and when they share an ISBN or an author. Their volume numbers must not
    differ, and a numbered volume joins an unnumbered copy only by a distinct title.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
-   stay, and the works also merge in the other languages that have both.
+   stay, so does their series where the kept work has none, and the works also merge in the
+   other languages that have both.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
    volume numbers. Imprints, box sets and generic names are no series. The volumes of an Open
-   Library series take its number and the name most of them have.
+   Library series take its number and the name most of them have. `Harbour`, `The
+   Harbour series` and `A Harbour mystery` are one series. Of two names stated equally often
+   the one more books of the author state wins, and a series that fewer than one in fifty
+   editions of a book state is left out.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
    translation.
 7. **Extras and people.** Identifiers, editions with publishers written one way per book,

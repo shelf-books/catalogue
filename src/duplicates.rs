@@ -239,6 +239,10 @@ pub fn merge_duplicates(
         if entries[twin].cover == 0 {
             entries[twin].cover = entries[index].cover;
         }
+        if entries[twin].series.is_empty() {
+            entries[twin].series = std::mem::take(&mut entries[index].series);
+            entries[twin].series_position = entries[index].series_position;
+        }
     }
     let mut twins = twins.iter();
     entries.retain(|_| twins.next().is_some_and(Option::is_none));
@@ -330,6 +334,24 @@ mod tests {
         assert!(is_twin(&volumes[0], &volumes[1]) && !is_twin(&volumes[0], &volumes[2]));
         let yearly = listed("Best Harbour Stories", &[8, 7], "", 0);
         assert!(!is_twin(&listed("Best Harbour Stories", &[9, 7], "", 0), &yearly));
+    }
+
+    #[test]
+    fn a_merged_copy_leaves_its_series() {
+        let entry = |book, series: &str, series_position| Entry {
+            book,
+            title: "The Quiet Harbour".to_string(),
+            series: series.to_string(),
+            series_position,
+            ..Entry::default()
+        };
+        let mut entries = vec![entry(0, "", 0), entry(1, "Coast Tales", 3)];
+        let works =
+            [10, 11].map(|work| Book { work, authors: vec![7], ..Book::default() });
+        let isbns = Isbns::from_rows(Vec::new());
+        merge_duplicates(&mut entries, &works, &isbns, &Authors::default(), 0);
+        assert_eq!(entries.len(), 1);
+        assert_eq!((&*entries[0].series, entries[0].series_position), ("Coast Tales", 3));
     }
 
     #[test]

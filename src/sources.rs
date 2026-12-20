@@ -253,11 +253,11 @@ fn listed(selection: &Selection) -> Vec<(String, Vec<(u32, u32)>)> {
 }
 
 fn language_books(job: &Job, selection: &Selection, placed: &[Placed]) -> Language {
-    let best = placed.iter().map(|placed| placed.book.scores[job.language]);
+    let best = placed.iter().map(|placed| placed.book.scores.of(job.language));
     let best = f64::from(best.fold(0.0, f32::max));
     let scale = (1.0 + if best > 0.0 { best } else { 1.0 }).ln();
     let popularity = |placed: &Placed| {
-        ((1.0 + f64::from(placed.book.scores[job.language])).ln() / scale) as f32
+        ((1.0 + f64::from(placed.book.scores.of(job.language))).ln() / scale) as f32
     };
     let editions =
         parallel::map(placed, |placed| edition(job, placed, popularity(placed)));
@@ -299,10 +299,11 @@ fn label<'a>(linked: &'a WikidataWork, code: &str) -> Option<&'a str> {
 /// The series Wikidata has in the language, where an entry has none, and its number where
 /// the entry names the same series.
 fn take_series(entry: &mut Entry, known: &[WikidataSeries], code: &str) {
-    let key = catalog::series_key(&entry.series);
+    let key = catalog::series_family(&entry.series);
     let mut local = known.iter().filter(|series| series.language == code);
     let found = local.find(|series| {
-        key.is_empty() || series.position > 0 && catalog::series_key(&series.name) == key
+        key.is_empty()
+            || series.position > 0 && catalog::series_family(&series.name) == key
     });
     let Some(series) = found else {
         return;
@@ -374,7 +375,8 @@ fn number_stated_volumes(entries: &mut [Entry], books: &[Book]) {
     for entry in entries {
         let Some((series, volume)) = books[entry.book].series else { continue };
         let Some(name) = named.get(&series) else { continue };
-        let is_same = catalog::series_key(&entry.series) == catalog::series_key(name);
+        let is_same =
+            catalog::series_family(&entry.series) == catalog::series_family(name);
         if entry.series.is_empty() || is_same {
             entry.title = without_series_name(&entry.title, name).to_string();
             (entry.series, entry.series_position) = (name.clone(), volume);
@@ -806,7 +808,7 @@ fn scan_group(
     let replay = options.work.join(REPLAY);
     let works = timed("scan works", || dumps::works(&options.source, &replay, &context));
     let mut books = works.books;
-    let unlisted = |book: &mut Book| !book.eligible.contains(&true);
+    let unlisted = |book: &mut Book| book.eligible.is_empty();
     let claimants: Vec<Book> = books.extract_if(.., unlisted).collect();
     books.shrink_to_fit();
     let kept = books.iter().chain(&claimants).map(|book| book.work).collect();

@@ -46,6 +46,10 @@ const COVER_REACH_POINTS: [(u32, i32); 4] =
     [(20_000, 25), (5_000, 20), (1_000, 15), (100, 8)];
 const MODERN_EDITION: u16 = 1975;
 const VOLUME_LABELS: [&str; 6] = ["Band", "Bd.", "Buch", "Teil", "Folge", "Book"];
+const PART_WORDS: [&str; 11] = [
+    "band", "bd", "book", "buch", "folge", "heft", "level", "part", "teil", "vol",
+    "volume",
+];
 const EDITION_TAGS: [&str; 2] = ["(german edition)", "(deutsche ausgabe)"];
 const ABBREVIATIONS: [&str; 5] = ["etc", "ltd", "inc", "usw", "bzw"];
 const COVER_EDITION_POINTS: [(u16, i32); 5] =
@@ -1028,6 +1032,7 @@ pub fn is_bad_title(title: &str) -> bool {
     if JUNK_TITLES.contains(&lowered.as_str())
         || low_content
         || is_trade_pack(&lowered)
+        || lowered.starts_with("/ ")
         || is_address_or_number(&lowered)
     {
         return true;
@@ -1719,6 +1724,34 @@ pub fn series_key(name: &str) -> String {
     without_article(&tokenize(name))
 }
 
+const SERIES_KINDS: [&str; 13] = [
+    "book",
+    "books",
+    "mysteries",
+    "mystery",
+    "novel",
+    "novels",
+    "reihe",
+    "roman",
+    "romane",
+    "saga",
+    "series",
+    "trilogie",
+    "trilogy",
+];
+
+/// One key for `Harbour`, `The Harbour series` and `A Harbour mystery`.
+pub fn series_family(name: &str) -> String {
+    let key = series_key(name);
+    let mut words: Vec<&str> = key.split(' ').collect();
+    while words.len() > 1 && SERIES_KINDS.contains(&words[words.len() - 1]) {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+/// A series counts when one of every so many editions of the book states it.
+const SERIES_SHARE: usize = 50;
 /// Titles of a volume count when one for every few that only name the series says them.
 const NAMED_SHARE: usize = 4;
 
@@ -1733,12 +1766,13 @@ struct Vote<'a> {
 type Ballot<'a> = (String, &'a str, u16);
 
 /// The most common name. Reprints often drop its article, so a share of them keeps it.
-fn tally(mut ballots: Vec<Ballot>) -> Option<Vote> {
+fn tally(mut ballots: Vec<Ballot>, reach: impl Fn(&str) -> u32) -> Option<Vote> {
     ballots.sort_unstable();
     let groups = ballots.chunk_by(|a, b| a.0 == b.0);
     let is_numbered = |group: &[Ballot]| group.iter().any(|ballot| ballot.2 > 0);
     let best = groups.max_by(|a, b| {
-        let rank = |group: &[Ballot]| (group.len(), is_numbered(group));
+        let rank =
+            |group: &[Ballot]| (group.len(), reach(&group[0].0), is_numbered(group));
         rank(a).cmp(&rank(b)).then(b[0].0.cmp(&a[0].0))
     })?;
     let has_article =
@@ -1815,6 +1849,16 @@ fn adopt_series(entries: &mut [Entry], writers: &[String]) {
         }
         (entry.title, entry.series, entry.series_position) = (title, series, volume);
     }
+}
+
+/// `Band 30` or `Part II`, which names no book.
+fn is_part_label(title: &str) -> bool {
+    let is_number = |word: &str| {
+        word.bytes().all(|byte| byte.is_ascii_digit())
+            || word.bytes().all(|byte| b"ivxlc".contains(&byte))
+    };
+    let words = tokenize(title);
+    words.len() == 2 && PART_WORDS.contains(&words[0].as_str()) && is_number(&words[1])
 }
 
 fn is_volume_number(label: &str) -> bool {
@@ -2094,6 +2138,7 @@ fn tidy_title(title: &str) -> String {
             title.replace_range(start..start + tag.len(), "");
         }
     }
+    let title = title.trim_start_matches([':', '=', ';', ' ']);
     let title = without_outer_brackets(title.trim());
     let title = without_credit(without_responsibility(title));
     let title = without_noise(without_repeated_tail(without_format_tail(title)));
@@ -2209,7 +2254,7 @@ pub fn number_volumes(entries: &mut [Entry], books: &[Book]) {
         volumes.entry(key(entry)).or_default().insert(entry.series_position);
     }
     let series = |entry: &Entry| {
-        (series_key(&entry.series), books[entry.book].authors.first().copied())
+        (series_family(&entry.series), books[entry.book].authors.first().copied())
     };
     let mut members: HashMap<_, HashSet<u16>> = HashMap::new();
     for entry in entries.iter().filter(|entry| entry.series_position > 0) {
@@ -2284,12 +2329,33 @@ pub struct Entry {
     pub votes: usize,
 }
 
+fn family_hash(name: &str) -> u64 {
+    libraries::hash(&[series_family(name).as_bytes()])
+}
+
 struct Resolver<'a> {
     titles: &'a Titles,
     language: usize,
+    /// How many books of an author state a series.
+    series_reach: HashMap<(u32, u64), u32>,
 }
 
 impl<'a> Resolver<'a> {
+    fn new(books: &[Book], titles: &'a Titles, language: usize) -> Resolver<'a> {
+        let mut series_reach = HashMap::new();
+        for book in books.iter().filter(|book| !book.authors.is_empty()) {
+            let local = titles.of(book.work).iter();
+            let local = local.filter(|record| usize::from(record.language) == language);
+            let names = local.map(|record| titles.series(record));
+            let names = names.filter(|name| !name.is_empty());
+            let families: HashSet<u64> = names.map(family_hash).collect();
+            for family in families {
+                *series_reach.entry((book.authors[0], family)).or_default() += 1;
+            }
+        }
+        Resolver { titles, language, series_reach }
+    }
+
     fn title(&self, record: &TitleRecord) -> &'a str {
         self.titles.title(record)
     }
@@ -2302,7 +2368,7 @@ impl<'a> Resolver<'a> {
     fn spelling(&self, record: &TitleRecord, series: &str) -> &'a str {
         let title = self.title(record);
         let subtitle = self.titles.subtitle(record);
-        let named = subtitle.chars().next().is_some_and(char::is_uppercase);
+        let named = subtitle.starts_with(char::is_uppercase) && !is_part_label(subtitle);
         let is_label =
             || is_series_label(title, series) || series_key(title) == series_key(series);
         if named && is_label() { subtitle } else { title }
@@ -2355,7 +2421,7 @@ impl<'a> Resolver<'a> {
             let is_named = |ballot: &&Ballot| ballot.0 != label;
             let named: Vec<Ballot> = ballots.iter().filter(is_named).cloned().collect();
             let unnamed = ballots.len() - named.len();
-            let most = tally(named.clone()).map_or(0, |vote| vote.count);
+            let most = tally(named.clone(), |_| 0).map_or(0, |vote| vote.count);
             if most > 0 && most * NAMED_SHARE >= unnamed {
                 ballots = named;
             }
@@ -2363,7 +2429,7 @@ impl<'a> Resolver<'a> {
         let own_key = title_key(work_title, &[]);
         let own = ballots.iter().filter(|ballot| ballot.0 == own_key).count();
         let keep = (work_title.to_string(), String::new());
-        let Some(best) = tally(ballots) else {
+        let Some(best) = tally(ballots, |_| 0) else {
             return keep;
         };
         let retitle = (best.spelling.to_string(), work_title.to_string());
@@ -2395,14 +2461,19 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn choose_series(&self, records: &[&TitleRecord]) -> (String, u16) {
+    fn choose_series(&self, author: u32, records: &[&TitleRecord]) -> (String, u16) {
         let ballots = records
             .iter()
             .map(|record| (self.titles.series(record), record.position))
             .filter(|(name, _)| !name.is_empty())
-            .map(|(name, position)| (series_key(name), name, position))
+            .map(|(name, position)| (series_family(name), name, position))
             .collect();
-        tally(ballots)
+        let reach = |family: &str| {
+            let known = (author, libraries::hash(&[family.as_bytes()]));
+            self.series_reach.get(&known).copied().unwrap_or(0)
+        };
+        tally(ballots, reach)
+            .filter(|vote| vote.count * SERIES_SHARE >= records.len())
             .map_or((String::new(), 0), |vote| (vote.spelling.to_string(), vote.position))
     }
 
@@ -2458,8 +2529,9 @@ impl<'a> Resolver<'a> {
             .collect();
         let local: Vec<&TitleRecord> =
             records.iter().copied().filter(|record| self.is_local(record)).collect();
-        let (series, series_position) = self.choose_series(&local);
-        let (franchise, franchise_position) = self.choose_series(&records);
+        let author = book.authors.first().copied().unwrap_or(0);
+        let (series, series_position) = self.choose_series(author, &local);
+        let (franchise, franchise_position) = self.choose_series(author, &records);
         let voters = if local.is_empty() { &records } else { &local };
         let (mut title, mut alternate) = self.choose_title(&book.title, "", voters);
         let is_later_volume =
@@ -2506,7 +2578,7 @@ impl<'a> Resolver<'a> {
             let titles =
                 voters.iter().filter(serial).map(|record| tidy_title(self.title(record)));
             let (unnamed, named): (Vec<String>, Vec<String>) = titles
-                .filter(|candidate| !candidate.is_empty())
+                .filter(|candidate| !candidate.is_empty() && !is_part_label(candidate))
                 .partition(|candidate| bare(candidate));
             let best = libraries::most_common(named.iter().cloned());
             let votes = named.iter().filter(|name| Some(*name) == best.as_ref()).count();
@@ -2557,7 +2629,7 @@ impl<'a> Resolver<'a> {
             alternate,
             series,
             series_position,
-            score: book.scores[self.language],
+            score: book.scores.of(self.language),
             local_title: !local.is_empty(),
             votes,
         }
@@ -2597,11 +2669,11 @@ pub fn candidates(
     authors: &Authors,
     language: usize,
 ) -> Vec<Entry> {
-    let resolver = Resolver { titles, language };
+    let resolver = Resolver::new(books, titles, language);
     let indexes: Vec<usize> = (0..books.len()).collect();
     let resolved = parallel::map(&indexes, |&index| {
         let book = &books[index];
-        if !book.eligible[language] {
+        if !book.eligible.contains(language) {
             return None;
         }
         let entry = resolver.resolve(index, book);
@@ -2798,7 +2870,7 @@ mod tests {
                 titles.add((7, language as u8), romanised, ("", 0), year);
             }
             titles.sort();
-            let resolver = Resolver { titles: &titles, language };
+            let resolver = Resolver::new(&[], &titles, language);
             let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
             let chosen = |title| resolver.choose_title(title, "", &records).0;
             assert_eq!(chosen(native), native);
@@ -2813,10 +2885,57 @@ mod tests {
         let omnibus = "Соляная дорога ; Дети соляной дороги";
         titles.add((7, language as u8), omnibus, ("", 0), 2004);
         titles.sort();
-        let resolver = Resolver { titles: &titles, language };
+        let resolver = Resolver::new(&[], &titles, language);
         let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
         let (title, _) = resolver.choose_title("The Salt Road", "", &records);
         assert_eq!(title, "Соляная дорога");
+    }
+
+    #[test]
+    fn statements_and_volume_labels_are_no_titles() {
+        assert!(is_bad_title("/ hrsg. von Mara Vell"));
+        assert!(["Band 30", "Part II", "Bd. 4"].into_iter().all(is_part_label));
+        assert!(
+            !["Band of Brothers", "Level", "Teil 3 Ende"].into_iter().any(is_part_label)
+        );
+        assert_eq!(tidy_title(": Literacy & Language"), "Literacy & Language");
+    }
+
+    #[test]
+    fn a_tied_series_takes_the_name_more_books_share() {
+        let mut titles = Titles::default();
+        titles.add((7, 0), "Long Pier", ("Vell and Aro", 1), 2004);
+        titles.add((7, 0), "Long Pier", ("Aro & Vell", 0), 2004);
+        titles.add((8, 0), "Short Pier", ("Aro & Vell", 0), 2005);
+        titles.sort();
+        let books = [7, 8].map(|work| Book { work, authors: vec![5], ..Book::default() });
+        let resolver = Resolver::new(&books, &titles, 0);
+        let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
+        assert_eq!(resolver.choose_series(5, &records).0, "Aro & Vell");
+    }
+
+    #[test]
+    fn a_series_hardly_any_edition_states_is_not_that_of_the_book() {
+        let chosen = |editions: usize| {
+            let mut titles = Titles::default();
+            titles.add((7, 0), "Long Pier", ("Pier Dialects", 6), 2004);
+            (1..editions).for_each(|_| titles.add((7, 0), "Long Pier", ("", 0), 2004));
+            let resolver = Resolver::new(&[], &titles, 0);
+            let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
+            resolver.choose_series(0, &records).0
+        };
+        assert_eq!((chosen(50).as_str(), chosen(51).as_str()), ("Pier Dialects", ""));
+    }
+
+    #[test]
+    fn variants_of_a_series_name_are_one_family() {
+        for name in
+            ["Harbour", "The Harbour series", "A Harbour mystery", "Harbour novels"]
+        {
+            assert_eq!(series_family(name), "harbour");
+        }
+        assert_eq!(series_family("Saga"), "saga");
+        assert_ne!(series_family("Harbour Lights"), "harbour");
     }
 
     #[test]
@@ -2828,7 +2947,7 @@ mod tests {
             }
             titles.add((7, 0), "Harbour Days", ("Harbor Days", 0), 2004);
             titles.sort();
-            let resolver = Resolver { titles: &titles, language: 0 };
+            let resolver = Resolver::new(&[], &titles, 0);
             let title = "Harbour Days".to_string();
             resolver.resolve(0, &Book { work: 7, title, ..Book::default() }).title
         };
@@ -2839,7 +2958,7 @@ mod tests {
             titles.add((7, 0), title, ("Harbour Days", 2), 2004);
         }
         titles.sort();
-        let resolver = Resolver { titles: &titles, language: 0 };
+        let resolver = Resolver::new(&[], &titles, 0);
         let title = "Harbour Days".to_string();
         let book = Book { work: 7, title, ..Book::default() };
         assert_eq!(resolver.resolve(0, &book).title, "Harbour Days");
@@ -3265,7 +3384,7 @@ mod tests {
         titles.add((7, 0), "HARBOUR", ("", 0), 2004);
         titles.add((7, 0), "Harbour", ("", 0), 2006);
         titles.sort();
-        let resolver = Resolver { titles: &titles, language: 0 };
+        let resolver = Resolver::new(&[], &titles, 0);
         let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
         let unshouted = |title: &str| resolver.unshouted(title.into(), &records, "en");
         assert_eq!(unshouted("HARBOUR"), "Harbour");
@@ -3576,7 +3695,7 @@ mod tests {
             ballot("DRAGON ISLAND"),
             ballot("Dragon Island"),
         ];
-        assert_eq!(tally(ballots).unwrap().spelling, "Dragon Island");
+        assert_eq!(tally(ballots, |_| 0).unwrap().spelling, "Dragon Island");
     }
 
     #[test]
@@ -3587,8 +3706,8 @@ mod tests {
             ballots.extend(vec![named("The Harbour"); articles]);
             ballots
         };
-        assert_eq!(tally(ballots(3)).unwrap().spelling, "The Harbour");
-        assert_eq!(tally(ballots(1)).unwrap().spelling, "Harbour");
+        assert_eq!(tally(ballots(3), |_| 0).unwrap().spelling, "The Harbour");
+        assert_eq!(tally(ballots(1), |_| 0).unwrap().spelling, "Harbour");
     }
 
     #[test]
