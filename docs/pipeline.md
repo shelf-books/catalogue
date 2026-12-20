@@ -104,15 +104,21 @@ only those languages' libraries and books are in memory.
 3. **Titles.** The title of the language's editions, else a Wikidata label, else the
    original; the original goes into the alternate title. The label also replaces a title that
    is untranslated, romanised, without its accents, followed by a number, on a single edition,
-   or the label of another work of the author.
-4. **Duplicates.** Works with the same title, author and ISBNs merge; the merged ids become
-   aliases.
+   or the label of another work of the author. Remarks about the edition, its format, its
+   series in brackets and credits like `Tr. by …` are cut off. The contents of an omnibus
+   in brackets become the subtitle.
+4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
+   alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
+   titles, a typo, and when they share an ISBN or, both without a volume number, the author.
+   Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
+   stay, and the works also merge in the other languages that have both.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
    volume numbers. Imprints, box sets and generic names are no series.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
-   translation; descriptions of books read too little are left out.
-7. **Extras and people.** Identifiers, editions with publishers, contributors, translators,
-   original titles, and author records with bios and authority ids.
+   translation.
+7. **Extras and people.** Identifiers, editions with publishers written one way per book,
+   contributors, translators, original titles, and author records with bios and authority
+   ids. Books without an ISBN list their Open Library editions by year and publisher.
 
 ## Tags
 

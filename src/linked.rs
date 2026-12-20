@@ -160,7 +160,13 @@ const JAPANESE_LIFE_STORIES: [&str; 8] =
 const JAPANESE_REPORTS: [&str; 6] =
     ["報告書", "論文集", "研究報告", "紀要", "問題集", "調査報告"];
 const CINII_KIDS: [&str; 4] = ["絵本", "童話", "児童", "こども"];
-const CINII_ROLES: [&str; 14] = [
+const CINII_ROLES: [&str; 20] = [
+    "責任編集",
+    "編集代表",
+    "著者代表",
+    "編集",
+    "執筆",
+    "原案",
     "作・絵",
     "文・絵",
     "監修",
@@ -431,8 +437,10 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
     let main = titles.iter().find(|title| title["@type"] == "Title")?;
     let title = clean(text(&main["mainTitle"]));
     let (series, volume) = libris_series(instance);
-    let qualifiers: String =
-        isbn_entries.iter().map(|entry| text(&entry["qualifier"])).collect();
+    let qualifiers = isbn_entries.iter().flat_map(|entry| texts(&entry["qualifier"]));
+    let qualifiers = qualifiers.collect::<Vec<_>>().join(" ");
+    let terms = isbn_entries.iter().map(|entry| text(&entry["acquisitionTerms"]));
+    let price = terms.map(price_of).find(|price| !price.is_empty()).unwrap_or_default();
     let digital = matches!(text(&instance["@type"]), "Electronic" | "DigitalResource");
     let format = match () {
         _ if digital => EBOOK,
@@ -472,6 +480,7 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
         translators: people::translators(&contributors),
         contributors,
         format,
+        price,
         classes,
         subjects,
         themes: libris_themes(work),
@@ -1526,9 +1535,10 @@ pub fn hbz_record(line: &str, source: Source) -> Option<Record> {
     let media = items(&value["medium"]);
     let is_online = |medium: &&Value| text(&medium["label"]) == "Online-Ressource";
     let control = text(&value["almaMmsId"]);
+    let number = text(&value["hbzId"]).trim_start_matches("HT");
     Some(Record {
         source,
-        id: source.local_id(text(&value["hbzId"]).trim_start_matches("HT")),
+        id: source.local_id(if number.is_empty() { control } else { number }),
         identifier: format!("hbz:{control}"),
         language,
         isbns,
@@ -1733,7 +1743,12 @@ pub mod tests {
                         "agent": {"givenName": "Ilon", "familyName": "Wikland"},
                     }],
                 },
-                "identifiedBy": [{"@type": "ISBN", "value": "9789100123451"}],
+                "identifiedBy": [{
+                    "@type": "ISBN",
+                    "value": "9789100123451",
+                    "qualifier": ["ny utg.", "häftad"],
+                    "acquisitionTerms": ["£4.95 : CIP entry"],
+                }],
                 "hasTitle": [{"@type": "Title", "mainTitle": "Mio, min Mio"}],
                 "publication": [
                     {"year": "1954", "agent": {"label": ["Rabén & Sjögren"]}},
@@ -1745,6 +1760,10 @@ pub mod tests {
         let record = libris_record(line.as_bytes(), &names).expect("libris record");
         assert_eq!(record.publisher, "Rabén & Sjögren");
         assert_eq!(record.year, 1954);
+        assert_eq!(
+            (record.format, record.price.as_str()),
+            (crate::libraries::PAPERBACK, "£4.95")
+        );
         assert_eq!(record.contributors, [("illustrator", "Ilon Wikland".to_string())]);
 
         let korean = concat!(

@@ -1,4 +1,5 @@
 use crate::catalog::{SOURCE_LANGUAGES, detect_language};
+use crate::duplicates::Title;
 use crate::libraries::is_open_library;
 use crate::model::{self, Author, Catalogue, Edition, Tag};
 use crate::sidecar::Person;
@@ -358,13 +359,19 @@ fn drop_known_copies(languages: &mut [Language]) {
     let copies =
         copies.filter(|(from, to)| is_open_library(*from) && is_open_library(*to));
     let copies: FxHashMap<u32, u32> = copies.copied().collect();
+    let ends: FxHashSet<u32> =
+        copies.iter().flat_map(|(&from, &to)| [from, to]).collect();
     for language in languages {
-        let works: FxHashSet<u32> =
-            language.editions.iter().map(|edition| edition.work).collect();
+        let titles: FxHashMap<u32, Title> = language
+            .editions
+            .iter()
+            .filter(|edition| ends.contains(&edition.work))
+            .map(|edition| (edition.work, Title::of(&edition.title)))
+            .collect();
         let kept = |work: u32| {
-            let found = copies.get(&work).copied();
-            let is_end = |to: &u32| works.contains(to) && !copies.contains_key(to);
-            found.filter(|to| works.contains(&work) && is_end(to))
+            let to = *copies.get(&work)?;
+            let is_copy = titles.get(&work)?.is_like(titles.get(&to)?);
+            (is_copy && !copies.contains_key(&to)).then_some(to)
         };
         let is_kept: Vec<bool> = language
             .editions
@@ -378,7 +385,8 @@ fn drop_known_copies(languages: &mut [Language]) {
         for (_, work) in language.isbns.iter_mut().chain(&mut language.aliases) {
             *work = kept(*work).unwrap_or(*work);
         }
-        let dropped = works.iter().filter_map(|&work| Some((work, kept(work)?)));
+        let dropped = titles.keys().filter_map(|&work| Some((work, kept(work)?)));
+        let dropped: Vec<(u32, u32)> = dropped.collect();
         language.aliases.extend(dropped);
     }
 }
@@ -390,7 +398,8 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
         .iter_mut()
         .flat_map(|language| std::mem::take(&mut language.nodes))
         .collect();
-    let (works, stats) = unify::unify(&nodes);
+    let copies = languages.iter().flat_map(|language| language.aliases.iter().copied());
+    let (works, stats) = unify::unify(&nodes, &copies.collect::<Vec<_>>());
     eprint!("{}", unify::summary(&works, &stats));
     drop(nodes);
     let unified: FxHashMap<u32, u32> = works.unified_ids().into_iter().collect();
@@ -537,13 +546,14 @@ mod tests {
         let mut german = language("de", &[(5, "Mondgarten")]);
         german.aliases = vec![(6, 5)];
         let french =
-            language("fr", &[(5, "Jardin de lune"), (6, "Les filles du jardin")]);
+            language("fr", &[(5, "Jardin de lune"), (6, "Le jardin de la lune")]);
         let polish = language("pl", &[(6, "Ogród")]);
-        let catalogue = combine(vec![german, french, polish], "test");
+        let dutch = language("nl", &[(5, "Maantuin"), (6, "De dochters")]);
+        let catalogue = combine(vec![german, french, polish, dutch], "test");
 
         let works =
             catalogue.editions.iter().map(|edition| (edition.language, edition.work));
-        assert_eq!(works.collect::<Vec<_>>(), [(0, 5), (1, 5), (2, 6)]);
+        assert_eq!(works.collect::<Vec<_>>(), [(0, 5), (1, 5), (2, 6), (3, 5), (3, 6)]);
         assert!(catalogue.isbns.contains(&(106, 1, 5)));
     }
 

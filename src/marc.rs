@@ -1029,17 +1029,28 @@ fn literary_class(marc: &Marc) -> (bool, bool) {
 
 fn marc_format(marc: &Marc, source: Source, terms: &[String], comics: bool) -> u8 {
     let bindings = marc.values("920", 'a').filter(|_| source == Source::Bnp);
-    let qualifiers = marc.values("020", 'q').chain(bindings);
-    let qualifiers = qualifiers.collect::<String>().to_lowercase();
+    let notes = marc.values("020", 'a').filter_map(|isbn| isbn.split_once('('));
+    let notes = notes.map(|(_, note)| note);
+    let qualifiers = marc.values("020", 'q').chain(notes).chain(bindings);
+    let qualifiers = qualifiers.collect::<Vec<_>>().join(" ").to_lowercase();
     let online = marc.values("338", 'b').any(|carrier| carrier == "cr");
     let electronic = ELECTRONIC.iter().any(|kind| qualifiers.contains(kind));
     let digital = online || electronic || mentions(terms, &["e-raamat", "e-book"]);
-    match () {
+    let stated = match () {
         _ if comics => COMIC,
         _ if digital => EBOOK,
         _ if BOUND.iter().any(|kind| qualifiers.contains(kind)) => HARDCOVER,
         _ => format_of(&qualifiers),
-    }
+    };
+    let terms = || marc.values("020", 'c').map(format_of).find(|&format| format > 0);
+    if stated > 0 { stated } else { terms().unwrap_or(0) }
+}
+
+/// The price in the terms of an ISBN, or in its note like `: DM 9.80 (kart.)`.
+fn marc_price(marc: &Marc) -> String {
+    let notes = marc.values("020", 'q').filter(|note| note.contains(':'));
+    let prices = marc.values("020", 'c').chain(notes).map(libraries::price_of);
+    prices.into_iter().find(|price| !price.is_empty()).unwrap_or_default()
 }
 
 struct Reader {
@@ -1342,7 +1353,7 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
         description: clean(marc.first("520", 'a')),
         year: dumps::year_of(&year),
         format: marc_format(marc, source, &terms, reader.comics),
-        price: libraries::price_of(marc.first("020", 'c')),
+        price: marc_price(marc),
         classes: Classes { topic: class_topic(marc), ..classes(&reader) },
         subjects: finished(subjects, &reader),
         themes: themes(marc, &MARC21_HEADINGS),

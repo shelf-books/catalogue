@@ -195,7 +195,9 @@ impl Wikidata {
         rows(&directory.join("label.tsv"), |item, text, language| {
             let label = (language.to_string(), clean(text));
             if let Some(linked) = items.get_mut(&item) {
-                linked.labels.push(label);
+                if !linked.labels.iter().any(|(known, _)| *known == label.0) {
+                    linked.labels.push(label);
+                }
             } else if authors.contains_key(&item) {
                 author_labels.entry(item).or_default().push(label);
             }

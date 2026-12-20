@@ -1,7 +1,7 @@
 use crate::dumps::{
     Authors, Book, FLAG_COVER, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, FLAG_SCAN,
 };
-use crate::dumps::{Facts, Isbns, Signal, TitleRecord, Titles};
+use crate::dumps::{Facts, Signal, TitleRecord, Titles};
 use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
 use crate::parallel;
@@ -15,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
-pub const DESCRIPTION_MIN_SCORE: f32 = 400.0;
 const MAX_VOLUMES: u16 = 40;
 pub const SUBTITLE_SEPARATOR: char = '\u{1f}';
 pub const OTHER_LANGUAGE: u64 = 1 << 63;
@@ -137,7 +136,8 @@ const EDITION_REMARKS: &[&str] = &[
 /// also at the end of a compound.
 const EDITION_WORDS: [&str; 7] =
     ["edition", "édition", "edición", "edicion", "edição", "edicao", "edizione"];
-const SERIES_ENDINGS: [&str; 2] = [" novels", " series"];
+const SERIES_ENDINGS: [&str; 5] =
+    [" novels", " series", " mysteries", " trilogy", " saga"];
 const EDITION_ENDINGS: [&str; 4] = ["ausgabe", "utgåva", "utgave", "udgave"];
 const VOLUME_WORDS: &[&str] =
     &["book", "bk", "bk.", "vol", "vol.", "volume", "no.", "part"];
@@ -828,7 +828,23 @@ pub fn edition_title(title: &str, subtitle: &str) -> String {
     if fits { labelled } else { title.to_string() }
 }
 
+/// Splits `Night Tales (Night Shift / Night Shadow)` into the title and its contents.
+pub fn title_and_contents(title: &str) -> (&str, &str) {
+    let parts = title.strip_suffix(')').and_then(|title| title.split_once(" ("));
+    let is_list = |contents: &str| {
+        contents.contains('/')
+            && !contents.contains(|letter: char| letter.is_ascii_digit())
+    };
+    parts.filter(|(_, contents)| is_list(contents)).unwrap_or((title, ""))
+}
+
 const ABBREVIATED_LETTERS: usize = 4;
+const WHOLE_LETTERS: usize = 3;
+const PUBLISHER_ABBREVIATIONS: [&str; 24] = [
+    "assn", "bros", "corp", "dept", "druk", "edit", "educ", "impr", "intl", "izd",
+    "kiad", "libr", "ltda", "nakl", "pty", "pub", "publ", "pubs", "pvt", "tip", "univ",
+    "verl", "wyd", "изд",
+];
 
 /// `Routledge.` → `Routledge`, but `Kohlhammer Verl.` and `Wiley & Co.` stay.
 fn without_full_stop(name: &str) -> &str {
@@ -836,8 +852,12 @@ fn without_full_stop(name: &str) -> &str {
         return name;
     };
     let last = head.rsplit(|letter: char| !letter.is_alphabetic()).next();
-    let letters = last.map_or(0, |word| word.chars().count());
-    if letters > ABBREVIATED_LETTERS { head } else { name }
+    let last = last.unwrap_or_default().to_lowercase();
+    let letters = last.chars().count();
+    let is_whole = letters >= WHOLE_LETTERS
+        && last.contains(['a', 'e', 'i', 'o', 'u'])
+        && !PUBLISHER_ABBREVIATIONS.contains(&last.as_str());
+    if letters > ABBREVIATED_LETTERS || is_whole { head } else { name }
 }
 
 const LEGAL_FORMS: [&str; 8] =
@@ -856,10 +876,37 @@ fn without_legal_form(name: &str) -> &str {
 }
 
 pub fn publisher_name(text: &str) -> String {
-    let name = text.trim().trim_end_matches([',', ':', ';', '/', ' ']);
+    let name = text.trim().trim_end_matches(",.");
+    let name = name.trim_end_matches([',', ':', ';', '/', ' ']);
     let name = without_full_stop(without_legal_form(name));
     let unknown = name.starts_with('[') || name.eq_ignore_ascii_case("s.n.");
     if unknown { String::new() } else { name.to_string() }
+}
+
+const PUBLISHER_WORDS: [&str; 15] = [
+    "and",
+    "book",
+    "books",
+    "co",
+    "company",
+    "press",
+    "pub",
+    "publ",
+    "publications",
+    "publisher",
+    "publishers",
+    "publishing",
+    "pubns",
+    "pubs",
+    "the",
+];
+
+/// One key for `Bantam` and `Bantam Books`, only to compare the printings of one book.
+pub fn publisher_key(name: &str) -> String {
+    let words = tokenize(name);
+    let is_telling = |word: &&String| !PUBLISHER_WORDS.contains(&word.as_str());
+    let telling: String = words.iter().filter(is_telling).map(String::as_str).collect();
+    if telling.is_empty() { words.concat() } else { telling }
 }
 
 pub fn is_essay_mill(publisher: &str) -> bool {
@@ -893,8 +940,12 @@ pub fn isbn13(key: u32) -> String {
     format!("{twelve}{}", (10 - sum % 10) % 10)
 }
 
+/// The key of an ISBN, also of one with a note like `9783833911316 (pbk.)`.
 pub fn isbn_key(isbn: &str) -> Option<u32> {
-    let cleaned: String = isbn.chars().filter(char::is_ascii_alphanumeric).collect();
+    let is_note =
+        |letter: char| letter == '(' || letter.is_ascii_lowercase() && letter != 'x';
+    let number = isbn.split(is_note).next().unwrap_or_default();
+    let cleaned: String = number.chars().filter(char::is_ascii_alphanumeric).collect();
     let twelve = match cleaned.len() {
         10 => format!("978{}", &cleaned[..9]),
         13 if has_valid_check_digit(&cleaned) => cleaned[..12].to_string(),
@@ -904,8 +955,14 @@ pub fn isbn_key(isbn: &str) -> Option<u32> {
     u32::try_from(key).ok().filter(|&key| key < ISBN_KEYS && !is_filler(key))
 }
 
+/// `978-3-16-148410-0`, the ISBN that explains ISBNs.
+const EXAMPLE_ISBN: u32 = 316_148_410;
+
 /// Numbers typed to fill a required field: one digit throughout, or counting up or down.
 fn is_filler(key: u32) -> bool {
+    if key == EXAMPLE_ISBN {
+        return true;
+    }
     let body = format!("{:09}", key % 1_000_000_000);
     let digits: Vec<i8> = body.bytes().map(|byte| (byte - b'0') as i8).collect();
     let steps: Vec<i8> = digits.windows(2).map(|pair| pair[1] - pair[0]).collect();
@@ -1856,6 +1913,98 @@ fn without_responsibility(title: &str) -> &str {
     if head.is_empty() { title } else { head }
 }
 
+const CREDIT_PHRASES: [&str; 16] = [
+    "ed. by ",
+    "ed. and tr. by ",
+    "ed. and transl. by ",
+    "rev. by ",
+    "transl. by ",
+    "tr. by ",
+    "trans. by ",
+    "translated by ",
+    "illustrated by ",
+    "written by ",
+    "edited by ",
+    "retold by ",
+    "adapted by ",
+    "narrated by ",
+    "read by ",
+    "characters created by ",
+];
+const FORMAT_WORDS: [&str; 27] = [
+    "abridged",
+    "audio",
+    "audiobook",
+    "audiobooks",
+    "blanda",
+    "bolsillo",
+    "cassette",
+    "cassettes",
+    "cd",
+    "cds",
+    "compact",
+    "disc",
+    "discs",
+    "dura",
+    "ebook",
+    "gebunden",
+    "hardcover",
+    "hörbuch",
+    "kindle",
+    "large",
+    "mp3",
+    "paperback",
+    "poche",
+    "print",
+    "tapa",
+    "taschenbuch",
+    "unabridged",
+];
+
+/// `Harbour. Tr. by Aro Vale` and `Harbour. by Mara Vell` → `Harbour`.
+fn without_credit(title: &str) -> &str {
+    let cut = title.match_indices(['.', ',', ';']).find(|&(at, _)| {
+        let Some(tail) = title[at + 1..].strip_prefix(' ') else {
+            return false;
+        };
+        if tail.contains(|letter: char| letter.is_ascii_digit()) {
+            return false;
+        }
+        let lowered = tail.to_lowercase();
+        let is_written = tail.strip_prefix("by ").is_some_and(|name| {
+            title[at..].starts_with('.') && name.starts_with(char::is_uppercase)
+        });
+        is_written || CREDIT_PHRASES.iter().any(|phrase| lowered.starts_with(phrase))
+    });
+    cut.filter(|&(at, _)| at > 0).map_or(title, |(at, _)| &title[..at])
+}
+
+/// `Harbour. 2 Audio Cassettes` and `Harbour - Bolsillo` → `Harbour`.
+fn without_format_tail(title: &str) -> &str {
+    let is_number = |word: &&str| word.bytes().all(|byte| byte.is_ascii_digit());
+    let heads = [". ", " - ", " – "].iter().filter_map(|separator| {
+        let (head, tail) = title.rsplit_once(separator)?;
+        let tail = tail.trim_end_matches('.').to_lowercase();
+        let mut words = tail.split(' ').skip_while(is_number).peekable();
+        let is_format =
+            words.peek().is_some() && words.all(|word| FORMAT_WORDS.contains(&word));
+        let is_cut_short =
+            ["inkl", "incl"].iter().any(|word| head.to_lowercase().ends_with(word));
+        (is_format && !is_cut_short && !head.is_empty()).then_some(head)
+    });
+    heads.min_by_key(|head| head.len()).unwrap_or(title)
+}
+
+/// `Quiet Harbour Tales (Quiet Harbour (8x8))` → `Quiet Harbour Tales`.
+fn without_repeated_tail(title: &str) -> &str {
+    let Some((head, tail)) = title.split_once(" (") else {
+        return title;
+    };
+    let name = title_key(tail.split(['(', ')']).next().unwrap_or_default(), &[]);
+    let is_known = name.contains(' ') && title_key(head, &[]).contains(&name);
+    if is_known && tail.ends_with(')') { head.trim_end() } else { title }
+}
+
 fn without_series_prefix<'a>(title: &'a str, series: &str) -> &'a str {
     let head = title.get(..series.len()).unwrap_or_default();
     if series.is_empty() || head.to_lowercase() != series.to_lowercase() {
@@ -1919,7 +2068,8 @@ fn tidy_title(title: &str) -> String {
         }
     }
     let title = without_outer_brackets(title.trim());
-    let title = without_noise(without_responsibility(title));
+    let title = without_credit(without_responsibility(title));
+    let title = without_noise(without_repeated_tail(without_format_tail(title)));
     let title = match title.rsplit_once(" - ") {
         Some((head, tail)) if tail.to_lowercase().ends_with("edition") => {
             head.to_string()
@@ -2521,57 +2671,6 @@ pub fn merge_spellings(entries: &mut Vec<Entry>, books: &[Book]) -> Vec<(u32, u3
     aliases
 }
 
-fn shares_most_isbns(left: &[u32], right: &[u32]) -> bool {
-    let (small, large) =
-        if left.len() <= right.len() { (left, right) } else { (right, left) };
-    let shared = small.iter().filter(|isbn| large.binary_search(isbn).is_ok()).count();
-    shared * 2 > small.len()
-}
-
-pub fn merge_duplicates(
-    entries: &mut Vec<Entry>,
-    books: &[Book],
-    isbns: &Isbns,
-    language: usize,
-) -> Vec<(u32, u32)> {
-    let work = |entry: &Entry| books[entry.book].work;
-    let subtitle = |entry: &Entry| libraries::match_key(&books[entry.book].subtitle);
-    let duplicate = |kept: &Entry, entry: &Entry| {
-        let volumes = [kept.series_position, entry.series_position];
-        let subtitles = [subtitle(kept), subtitle(entry)];
-        let editions = [kept, entry].map(|entry| isbns.of(work(entry), language));
-        (volumes.contains(&0) || volumes[0] == volumes[1])
-            && (subtitles.iter().any(String::is_empty) || subtitles[0] == subtitles[1])
-            && shares_most_isbns(editions[0], editions[1])
-    };
-    let mut groups: HashMap<(String, u32), Vec<usize>> = HashMap::new();
-    let mut aliases = Vec::new();
-    let mut dropped = vec![false; entries.len()];
-    for (index, entry) in entries.iter().enumerate() {
-        let Some(&author) = books[entry.book].authors.first() else {
-            continue;
-        };
-        let title = libraries::spaceless_key(&entry.title);
-        if title.is_empty() {
-            continue;
-        }
-        let kept = groups.entry((title, author)).or_default();
-        match kept.iter().find(|&&other| duplicate(&entries[other], entry)) {
-            Some(&other) => {
-                dropped[index] = true;
-                aliases.push((work(entry), work(&entries[other])));
-            }
-            None => kept.push(index),
-        }
-    }
-    let mut index = 0;
-    entries.retain(|_| {
-        index += 1;
-        !dropped[index - 1]
-    });
-    aliases
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2733,6 +2832,13 @@ mod tests {
         assert_eq!(publisher_name("Bloomsbury Publishing Plc."), "Bloomsbury Publishing");
         assert_eq!(publisher_name("Kodansha Co., Ltd."), "Kodansha Co.");
         assert_eq!(publisher_name("Limited"), "Limited");
+        assert_eq!(publisher_name("Orion,."), "Orion");
+        assert_eq!(publisher_name("Cape."), "Cape");
+        assert_eq!(publisher_name("ISIS."), "ISIS");
+        assert_eq!(publisher_name("Wheeler Pub."), "Wheeler Pub.");
+        assert_eq!(publisher_key("Bantam"), publisher_key("The Bantam Books"));
+        assert_ne!(publisher_key("Bantam"), publisher_key("Bantam Kids"));
+        assert_eq!(publisher_key("The Press"), "thepress");
         assert_eq!(
             publisher_name("Fischer-Taschenbuch-Verl."),
             "Fischer-Taschenbuch-Verl."
@@ -2843,6 +2949,9 @@ mod tests {
     fn isbn_keys_round_trip_and_udc_names_languages() {
         let key = isbn_key("978-3-8339-1131-6").expect("key");
         assert_eq!(isbn13(key), "9783833911316");
+        for written in ["9783833911316 (pbk.)", "9783833911316 :", "3833911310 (v. 2)"] {
+            assert_eq!(isbn_key(written), Some(key), "{written}");
+        }
         assert_eq!(udc_language("821.111-31"), Some("eng"));
         assert_eq!(udc_language("821.112.2-3"), Some("ger"));
         assert_eq!(udc_language("821.172-93"), Some("lit"));
@@ -3460,6 +3569,19 @@ mod tests {
             ("Uncle Ed", "Uncle Ed"),
             ("Rock, Paper, Ed", "Rock, Paper, Ed"),
             ("[Letters from the coast]", "Letters from the coast"),
+            ("Quiet Harbour. by M.J. Vell", "Quiet Harbour"),
+            ("Quiet Harbour. Tr. by A. Vale", "Quiet Harbour"),
+            ("Quiet Harbour. Characters Created by Mara Vell", "Quiet Harbour"),
+            ("Quiet Harbour. Ed. by A. Vale", "Quiet Harbour"),
+            ("Harbour; edited by A. Vale. Part 2", "Harbour; edited by A. Vale. Part 2"),
+            ("Two Towns. by the Sea", "Two Towns. by the Sea"),
+            ("Easy Harbour. inkl. CD", "Easy Harbour. inkl. CD"),
+            ("Harbour, by Design", "Harbour, by Design"),
+            ("Quiet Harbour. 2 Audio Cassettes", "Quiet Harbour"),
+            ("Quiet Harbour - Bolsillo", "Quiet Harbour"),
+            ("Harbour - 1984", "Harbour - 1984"),
+            ("Quiet Harbour Days (Quiet Harbour (8x8))", "Quiet Harbour Days"),
+            ("Quiet Harbour (Harbour Street Mysteries)", "Quiet Harbour"),
             ("[Letters] from [the coast]", "[Letters] from [the coast]"),
         ] {
             assert_eq!(tidy_title(title), expected);
@@ -3561,6 +3683,17 @@ mod tests {
             tidy_title("De engelska språkljuden / av Karl S. Hofsø"),
             "De engelska språkljuden"
         );
+    }
+
+    #[test]
+    fn contents_in_brackets_split_from_the_title() {
+        assert_eq!(
+            title_and_contents("Night Tales (Night Shift/ Night Shadow)"),
+            ("Night Tales", "Night Shift/ Night Shadow")
+        );
+        for title in ["Night Tales (Large Print)", "Report (1998/99)", "Either / Or"] {
+            assert_eq!(title_and_contents(title), (title, ""));
+        }
     }
 
     #[test]
@@ -3677,58 +3810,5 @@ mod tests {
         assert_eq!(tokenize("בְּרֵאשִׁית: סיפור"), ["בראשית", "סיפור"]);
         assert_eq!(tokenize("Її Тіні, ґанок"), ["її", "тіні", "ґанок"]);
         assert_eq!(tokenize("На Дрини ћуприја"), ["на", "дрини", "ћуприја"]);
-    }
-
-    #[test]
-    fn duplicates_sharing_most_isbns_merge_into_the_first() {
-        let book = |work, subtitle: &str| Book {
-            work,
-            subtitle: subtitle.to_string(),
-            authors: vec![7],
-            ..Book::default()
-        };
-        let books = [
-            book(10, ""),
-            book(11, ""),
-            book(12, "Wolves of the Calla"),
-            book(13, "The Gunslinger"),
-            book(14, ""),
-            book(15, ""),
-        ];
-        let entry = |book, title: &str, series_position| Entry {
-            book,
-            title: title.to_string(),
-            series_position,
-            ..Entry::default()
-        };
-        let mut entries = vec![
-            entry(0, "L'enfer", 0),
-            entry(1, "L' enfer", 0),
-            entry(2, "La tour sombre", 0),
-            entry(3, "La Tour Sombre", 0),
-            entry(4, "Retribution", 2),
-            entry(5, "Retribution", 3),
-        ];
-        let english = 0;
-        let isbns = Isbns::from_rows(vec![
-            (10, english, 1),
-            (10, english, 2),
-            (10, english, 3),
-            (11, english, 2),
-            (11, english, 3),
-            (12, english, 4),
-            (13, english, 4),
-            (14, english, 5),
-            (15, english, 5),
-        ]);
-        let merged = merge_duplicates(&mut entries, &books, &isbns, 0);
-        assert_eq!(merged, [(11, 10)]);
-        assert_eq!(entries.len(), 5);
-        let mut entries = vec![entry(0, "L'enfer", 0), entry(1, "L'enfer", 0)];
-        let isbns =
-            Isbns::from_rows(vec![(10, english, 1), (10, english, 2), (11, english, 2)]);
-        assert!(merge_duplicates(&mut entries, &books, &isbns, 1).is_empty());
-        let isbns = Isbns::from_rows(vec![(10, english, 1), (11, english, 2)]);
-        assert!(merge_duplicates(&mut entries, &books, &isbns, 0).is_empty());
     }
 }

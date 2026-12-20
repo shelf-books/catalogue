@@ -157,7 +157,7 @@ pub const FLAG_RECORDED: u8 = 32;
 pub const FLAG_SOURCED: u8 = 64;
 const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
 /// A helper named as an author by fewer than one in this many editions is none.
-const COAUTHOR_SHARE: usize = 10;
+const COAUTHOR_SHARE: usize = 4;
 /// Who helped with this many works is taken for a helper where no credit says so.
 const HELPED_WORKS: u32 = 5;
 
@@ -505,8 +505,6 @@ const SERIAL_FORMATS: [&str; 3] = ["magazine", "periodical", "serial"];
 const BOOKSELLER_RECORDS: [&str; 2] = ["bwb:", "amazon:"];
 const SECONDS_PER_YEAR: u64 = 31_556_952;
 const LAUNCH_EDITIONS: u8 = 10;
-/// Editions of works fewer people read are not searched for descriptions.
-const DESCRIBED_READERS: u32 = 3;
 /// Enough editions of a launch when none came out in the years since the stray one.
 const LAUNCH_EDITIONS_AFTER_GAP: u8 = 6;
 const STRAY_YEARS: usize = 5;
@@ -1109,6 +1107,8 @@ pub struct Titles {
     records: Vec<TitleRecord>,
     text: String,
     publisher_editions: HashMap<u32, u32>,
+    /// The names of publishers with editions that have no ISBN.
+    publisher_names: HashMap<u32, String>,
     claimed_covers: Vec<bool>,
     pub contributors: HashMap<u32, Vec<(usize, people::Credit)>>,
     descriptions: HashMap<u32, Vec<(usize, String)>>,
@@ -1233,6 +1233,10 @@ impl Titles {
 
     pub fn subtitle(&self, record: &TitleRecord) -> &str {
         self.full_title(record).1
+    }
+
+    pub fn publisher_name(&self, record: &TitleRecord) -> &str {
+        self.publisher_names.get(&record.publisher).map_or("", String::as_str)
     }
 
     pub fn publisher_editions(&self, record: &TitleRecord) -> u32 {
@@ -1640,7 +1644,7 @@ fn edition_from(
 ) -> Option<Edition> {
     let work = redirects.work(ol_id(keys(edition, "works").next()?.as_bytes())?);
     let signal = signals.get(&work);
-    let is_read = signal.is_some_and(|signal| signal.readers() >= DESCRIBED_READERS);
+    let is_read = signal.is_some_and(|signal| signal.readers() > 0);
     let mut facts = Facts { editions: 1, ..Facts::default() };
     for key in keys(edition, "languages") {
         facts.languages |= catalog::language_bit(key);
@@ -1742,6 +1746,11 @@ impl Collected {
         let languages: Vec<usize> = wanted.map(|(language, _)| language).collect();
         if !languages.is_empty() {
             self.imprints.add(edition);
+        }
+        if !languages.is_empty() && edition.isbns.is_empty() && edition.publisher > 0 {
+            let names = &mut titles.publisher_names;
+            let name = || catalog::publisher_name(&edition.imprint);
+            names.entry(edition.publisher).or_insert_with(name);
         }
         for &language in &languages {
             let rows = edition.isbns.iter();
@@ -1869,6 +1878,8 @@ pub struct Claim {
     pub groups: Vec<u32>,
     pub scores: [f32; LANGUAGE_COUNT],
     pub eligible: [bool; LANGUAGE_COUNT],
+    /// Eligible by its readers and editions, not only because a library has the book.
+    pub read: [bool; LANGUAGE_COUNT],
     pub tags: Vec<u8>,
     pub themes: Vec<(u16, u8)>,
     pub editions: u16,
@@ -1954,6 +1965,7 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
     facts.absorb(&context.library.facts(&groups));
     let (mut scores, mut eligible) =
         judged(&book.traits, &facts, &book.signal, context.built);
+    let read = eligible;
     let own = writer.filter(|_| book.traits.good_title);
     let own = own.map(|writer| context.library.books_by(&groups, &writer));
     for (language, score) in own.into_iter().flatten() {
@@ -1970,6 +1982,7 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
         groups,
         scores,
         eligible,
+        read,
         editions: facts.editions,
     }))
 }
@@ -2009,11 +2022,6 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     if !eligible.contains(&true) && !claimable {
         return None;
     }
-    let claimed = claim.as_ref().map_or([0.0; LANGUAGE_COUNT], |claim| claim.scores);
-    let described = scores
-        .iter()
-        .chain(&claimed)
-        .any(|&score| score >= catalog::DESCRIPTION_MIN_SCORE);
     let birth = authors.first().and_then(|&author| context.authors.get(author));
     let birth = birth.map_or(0, |author| author.birth);
     let published = year_of(text(work, "first_publish_date"));
@@ -2041,7 +2049,7 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
         ),
         themes,
         description_language: catalog::detect_language(&description),
-        description: if described { description } else { String::new() },
+        description,
         authors,
         covers: work_covers(work, context.shapes),
         year,
@@ -2333,6 +2341,20 @@ mod tests {
             imprint: publisher.to_string(),
             ..Edition::default()
         }
+    }
+
+    #[test]
+    fn editions_without_an_isbn_keep_their_publisher() {
+        let mut collected = Collected::default();
+        collected.built[0] = true;
+        let mut facts = Facts { first_year: 1950, ..Facts::default() };
+        facts.language_editions[0] = 1;
+        let edition = printed(&[], 1950, "Harbour Press, ");
+        let title = "Lantern".to_string();
+        collected.absorb(&Edition { work: 7, publisher: 5, facts, title, ..edition });
+        let (titles, _) = collected.finish();
+        let record = &titles.of(7)[0];
+        assert_eq!((record.year, titles.publisher_name(record)), (1950, "Harbour Press"));
     }
 
     #[test]

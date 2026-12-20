@@ -1,8 +1,9 @@
 use crate::books::{self, Language};
-use crate::catalog::{self, DESCRIPTION_MIN_SCORE, Entry};
+use crate::catalog::{self, Entry, publisher_key};
 use crate::dumps::{
     self, Authors, Book, Context, Isbns, Redirects, Shapes, Signal, Titles, WorkFacts,
 };
+use crate::duplicates;
 use crate::enrichment::{self, Enrichment, GutenbergBook, WikidataSeries, WikidataWork};
 use crate::libraries::{self, Details, Library, Source, is_open_library};
 use crate::model::{self, Catalogue};
@@ -77,6 +78,7 @@ struct Job<'a> {
     translations: &'a Texts,
     aliases: &'a [(u32, u32)],
     merged_ids: &'a HashMap<u32, Vec<u32>>,
+    merged_isbns: &'a HashMap<u32, Vec<u32>>,
     titles: &'a Titles,
     enrichment: &'a Enrichment,
     details: &'a HashMap<u32, Details>,
@@ -111,9 +113,6 @@ fn native_description<'a>(job: &Job<'a>, book: &'a Book) -> Option<&'a str> {
 }
 
 fn description<'a>(job: &Job<'a>, book: &'a Book) -> (&'a str, bool) {
-    if book.scores[job.language] < DESCRIPTION_MIN_SCORE {
-        return ("", false);
-    }
     if let Some(text) = native_description(job, book) {
         return (text, false);
     }
@@ -137,10 +136,14 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
             let spoken = catalog::detect_language(&book.subtitle);
             let foreign = spoken.is_some_and(|language| language != job.language);
             let (description, translated) = description(job, book);
+            let (title, contents) = catalog::title_and_contents(&entry.title);
             let work = Work {
                 id: book.work,
-                title: &entry.title,
-                subtitle: if retitled || foreign { "" } else { &book.subtitle },
+                title,
+                subtitle: match retitled || foreign || book.subtitle.is_empty() {
+                    true => contents,
+                    false => &book.subtitle,
+                },
                 alternate: &entry.alternate,
                 authors: &book.authors,
                 year: book.year,
@@ -152,7 +155,10 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
                     .map(|(slot, order)| (&selection.series[slot], order)),
                 description,
                 translated,
-                isbns: job.isbns.of(book.work, job.language),
+                isbns: match job.merged_isbns.get(&book.work) {
+                    Some(isbns) => isbns,
+                    None => job.isbns.of(book.work, job.language),
+                },
                 library_cover: book
                     .library_cover
                     .filter(|cover| entry.cover == 0 && cover.language == job.language)
@@ -351,14 +357,25 @@ fn build_language(job: &Job) -> Language {
         catalog::candidates(job.books, job.titles, job.authors, job.language)
     });
     localize(job, &mut entries);
-    let mut merged =
-        catalog::merge_duplicates(&mut entries, job.books, job.isbns, job.language);
+    let mut merged = duplicates::merge_duplicates(
+        &mut entries,
+        job.books,
+        job.isbns,
+        job.authors,
+        job.language,
+    );
     merged.extend(catalog::merge_spellings(&mut entries, job.books));
     eprintln!("{code}: {} candidates, {} duplicates merged", entries.len(), merged.len());
     catalog::number_volumes(&mut entries, job.books);
     let aliases = libraries::with_merges(job.aliases, &merged);
-    let merged_ids = merged_open_library_ids(&aliases);
-    let job = &Job { aliases: &aliases, merged_ids: &merged_ids, ..*job };
+    let merged_ids = merged_ids(&aliases);
+    let merged_isbns = merged_isbns(job, &merged_ids);
+    let job = &Job {
+        aliases: &aliases,
+        merged_ids: &merged_ids,
+        merged_isbns: &merged_isbns,
+        ..*job
+    };
     let selection = release::select(&entries, job.books);
     let placed = placed_works(job, &selection);
     language_books(job, &selection, &placed)
@@ -369,19 +386,30 @@ fn language_code(code: &str) -> String {
     known.map_or_else(|| code.to_string(), |index| LANGUAGES[index].to_string())
 }
 
-/// The Open Library ids that became aliases, per work.
-fn merged_open_library_ids(aliases: &[(u32, u32)]) -> HashMap<u32, Vec<u32>> {
+/// The ids that became aliases, per work.
+fn merged_ids(aliases: &[(u32, u32)]) -> HashMap<u32, Vec<u32>> {
     let mut merged: HashMap<u32, Vec<u32>> = HashMap::new();
-    for &(from, to) in aliases.iter().filter(|&&(from, _)| is_open_library(from)) {
+    for &(from, to) in aliases {
         merged.entry(to).or_default().push(from);
     }
     merged
 }
 
+/// The ISBNs of works that had another one merged into them.
+fn merged_isbns(job: &Job, merged: &HashMap<u32, Vec<u32>>) -> HashMap<u32, Vec<u32>> {
+    let joined = merged.iter().map(|(&work, others)| {
+        let works = std::iter::once(&work).chain(others);
+        let isbns = works.flat_map(|&work| job.isbns.of(work, job.language));
+        let mut seen = HashSet::new();
+        (work, isbns.copied().filter(|&isbn| seen.insert(isbn)).collect())
+    });
+    joined.collect()
+}
+
 fn open_library_ids(job: &Job, work: u32) -> Vec<u32> {
     let merged = job.merged_ids.get(&work).into_iter().flatten().copied();
-    let own = Some(work).filter(|&id| is_open_library(id));
-    own.into_iter().chain(merged).collect()
+    let ids = std::iter::once(work).chain(merged);
+    ids.filter(|&id| is_open_library(id)).collect()
 }
 
 fn original_title(job: &Job, work: u32, details: Option<&Details>) -> String {
@@ -515,6 +543,25 @@ fn imprinted(isbns: &Isbns, edition: &mut Edition) {
     }
 }
 
+/// The Open Library editions of a book none of whose editions has an ISBN.
+fn unnumbered_editions(job: &Job, work: u32) -> Vec<Edition> {
+    let records = job.titles.of(work).iter();
+    let own = records.filter(|record| usize::from(record.language) == job.language);
+    let editions = own.map(|record| Edition {
+        year: record.year,
+        publisher: job.titles.publisher_name(record).to_string(),
+        cover: record.cover,
+        language: libraries::language_code(job.language),
+        ..Edition::default()
+    });
+    let stated = |edition: &Edition| edition.year > 0 || !edition.publisher.is_empty();
+    let mut editions: Vec<Edition> = editions.filter(stated).collect();
+    let printing = |edition: &Edition| (edition.year, publisher_key(&edition.publisher));
+    editions.sort_by_cached_key(printing);
+    editions.dedup_by_key(|edition| printing(edition));
+    editions
+}
+
 fn extras_of(job: &Job, placed: &Placed) -> Extras {
     let work = &placed.work;
     let details = job.details.get(&work.id);
@@ -526,18 +573,30 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
     let own = |(language, edition): &(usize, Edition)| {
         (*language == job.language).then(|| edition.clone())
     };
-    let mut editions: Vec<Edition> = details
-        .into_iter()
-        .flat_map(|details| details.editions.iter().filter_map(own))
-        .collect();
+    let merged = job.merged_ids.get(&work.id).into_iter().flatten();
+    let merged = merged.filter_map(|id| job.details.get(id));
+    let mut editions: Vec<Edition> = Vec::new();
+    for edition in details.into_iter().chain(merged).flat_map(|known| &known.editions) {
+        let fresh = own(edition)
+            .filter(|found| !editions.iter().any(|known| known.isbn == found.isbn));
+        editions.extend(fresh);
+    }
     for &isbn in work.isbns {
         let isbn = catalog::isbn13(isbn);
         if !editions.iter().any(|edition| edition.isbn == isbn) {
             editions.push(Edition { isbn, ..Edition::default() });
         }
     }
-    editions.iter_mut().for_each(|edition| imprinted(job.isbns, edition));
+    for edition in &mut editions {
+        let is_announced = edition.year + 1 == work.year;
+        edition.year = if is_announced { 0 } else { edition.year };
+        imprinted(job.isbns, edition);
+    }
+    if editions.is_empty() {
+        editions = unnumbered_editions(job, work.id);
+    }
     sidecar::without_reprints(&mut editions);
+    sidecar::with_one_spelling(&mut editions);
     editions.truncate(EDITION_CAP);
     let contributors = contributors(job, work, details);
     Extras {
@@ -678,6 +737,7 @@ fn build_catalogue(
         translations: &translations_of(options, language),
         aliases: &aliases,
         merged_ids: &HashMap::new(),
+        merged_isbns: &HashMap::new(),
         titles: &group.titles,
         enrichment: &base.enrichment,
         details: &group.details,
@@ -852,9 +912,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_open_library_ids_are_kept_as_merged_ids() {
-        let merged = merged_open_library_ids(&[(3, 7), (5, 7), (libraries::EXTENDED, 7)]);
-        assert_eq!(merged, HashMap::from([(7, vec![3, 5])]));
+    fn merged_ids_are_kept_per_work() {
+        let merged = merged_ids(&[(3, 7), (5, 7), (4, 8)]);
+        assert_eq!(merged, HashMap::from([(7, vec![3, 5]), (8, vec![4])]));
     }
 
     #[test]

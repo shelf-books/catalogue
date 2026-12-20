@@ -6,14 +6,17 @@
 
 use crate::LANGUAGES;
 use crate::libraries::{is_open_library, match_key};
+use crate::search::is_cjk;
 use crate::sidecar::Links;
 use crate::works::Works;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const VOTE_RECORDS: u32 = 2;
 const VOTE_SHARE: f64 = 0.6;
 const SERIES_ROUNDS: usize = 3;
 const MAX_AUTHOR_GROUP: usize = 8;
+const ORIGINAL_LETTERS: usize = 6;
 
 /// One work of one catalogue. `authors` are (number, name key) and `series` the series
 /// key with `position`, both as the catalogue shows them.
@@ -83,10 +86,12 @@ fn same_author(left: &Node, right: &Node) -> bool {
 pub struct Stats {
     pub nodes: usize,
     pub same_id: usize,
+    pub copies: usize,
     pub wikidata: usize,
     pub votes: usize,
     pub library: usize,
     pub series: usize,
+    pub originals: usize,
     pub ambiguous: usize,
     pub occupied: usize,
     pub wikidata_conflicts: usize,
@@ -199,6 +204,24 @@ fn same_ids(nodes: &[Node], clusters: &mut Clusters, stats: &mut Stats) {
         for &node in &same[1..] {
             assert!(clusters.merge(same[0], node), "one id twice in a language");
             stats.same_id += 1;
+        }
+    }
+}
+
+/// Two ids of one book in one language are one book in the others too.
+fn copy_merges(
+    nodes: &[Node],
+    copies: &[(u32, u32)],
+    clusters: &mut Clusters,
+    stats: &mut Stats,
+) {
+    let by_work = index_by(nodes, |_| true, |node| vec![node.work]);
+    for (from, to) in copies {
+        let (Some(from), Some(to)) = (by_work.get(from), by_work.get(to)) else {
+            continue;
+        };
+        if !wikidata_clash(nodes, clusters, from[0], to[0]) {
+            stats.copies += usize::from(clusters.merge(from[0], to[0]));
         }
     }
 }
@@ -380,6 +403,64 @@ fn library_merges(nodes: &[Node], clusters: &mut Clusters, stats: &mut Stats) {
     }
 }
 
+fn shares_writer(left: &Node, right: &Node) -> bool {
+    left.authors.iter().any(|(number, name)| {
+        let mut theirs = right.authors.iter();
+        theirs.any(|(other, known)| number == other || !name.is_empty() && name == known)
+    })
+}
+
+/// The one other book of the author whose title a translation names as its original.
+fn original_of(
+    nodes: &[Node],
+    clusters: &Clusters,
+    by_title: &HashMap<&str, Vec<usize>>,
+    position: usize,
+) -> Option<usize> {
+    let node = &nodes[position];
+    let original = node.original_title().filter(|_| !node.links.compilation)?;
+    let is_wide = original.chars().any(is_cjk);
+    let is_short = original.chars().count() < ORIGINAL_LETTERS || !original.contains(' ');
+    if !is_wide && is_short || original == node.series || original == node.links.series {
+        return None;
+    }
+    let found = by_title.get(original)?.iter().copied().filter(|&other| {
+        let candidate = &nodes[other];
+        let volumes = [node.links.position, candidate.links.position];
+        candidate.language != node.language
+            && !candidate.links.compilation
+            && (volumes.contains(&0) || volumes[0] == volumes[1])
+            && shares_writer(node, candidate)
+    });
+    match distinct_clusters(clusters, found.clone())[..] {
+        [_] => found.clone().next(),
+        _ => None,
+    }
+}
+
+/// The best known translation of a language joins its original first.
+fn original_merges(nodes: &[Node], clusters: &mut Clusters, stats: &mut Stats) {
+    let by_title = index_by(
+        nodes,
+        |_| true,
+        |node| node.titles.iter().map(String::as_str).collect(),
+    );
+    let mut proposals: Vec<(usize, usize)> = (0..nodes.len())
+        .filter_map(|node| Some((node, original_of(nodes, clusters, &by_title, node)?)))
+        .filter(|&(node, original)| clusters.of[node] != clusters.of[original])
+        .collect();
+    proposals.sort_by_key(|&(node, _)| Reverse(nodes[node].links.records));
+    for (node, original) in proposals {
+        if wikidata_clash(nodes, clusters, node, original) {
+            stats.wikidata_conflicts += 1;
+        } else if clusters.merge(node, original) {
+            stats.originals += 1;
+        } else {
+            stats.occupied += 1;
+        }
+    }
+}
+
 struct Volumes<'a> {
     language: usize,
     author: &'a str,
@@ -556,14 +637,17 @@ fn unified_id(nodes: &[Node], members: &[usize]) -> u32 {
     open_library.or_else(|| works().min()).expect("members")
 }
 
-pub fn unify(nodes: &[Node]) -> (Works, Stats) {
+/// `copies` are the ids each language merged into another one.
+pub fn unify(nodes: &[Node], copies: &[(u32, u32)]) -> (Works, Stats) {
     let mut stats = Stats { nodes: nodes.len(), ..Stats::default() };
     let mut clusters = Clusters::new(nodes);
     same_ids(nodes, &mut clusters, &mut stats);
     wikidata_merges(nodes, &mut clusters, &mut stats);
+    copy_merges(nodes, copies, &mut clusters, &mut stats);
     vote_merges(nodes, &mut clusters, &mut stats);
     library_merges(nodes, &mut clusters, &mut stats);
     series_merges(nodes, &mut clusters, &mut stats);
+    original_merges(nodes, &mut clusters, &mut stats);
     assert_invariant(nodes, &clusters);
 
     let mut works: Vec<(u32, Vec<(u8, u32)>)> = clusters
@@ -613,7 +697,8 @@ pub fn summary(works: &Works, stats: &Stats) -> String {
         "| Unify | Count |\n|---|---|\n\
          | works (all catalogues) | {} |\n| unified works | {unified} |\n\
          | multi-language works | {} |\n| languages per work | {} |\n\
-         | links: same id / Wikidata / votes / library / series | {} / {} / {} / {} / {} |\n\
+         | links: same id / Wikidata / copies / votes / library / series / originals \
+         | {} / {} / {} / {} / {} / {} / {} |\n\
          | refused: ambiguous / language taken / Wikidata conflict | {} / {} / {} |\n\
          | aliases / author aliases | {} / {} |\n",
         stats.nodes,
@@ -621,9 +706,11 @@ pub fn summary(works: &Works, stats: &Stats) -> String {
         histogram.join(", "),
         stats.same_id,
         stats.wikidata,
+        stats.copies,
         stats.votes,
         stats.library,
         stats.series,
+        stats.originals,
         stats.ambiguous,
         stats.occupied,
         stats.wikidata_conflicts,
@@ -671,7 +758,7 @@ mod tests {
     }
 
     fn unified(nodes: &[Node]) -> Works {
-        unify(nodes).0
+        unify(nodes, &[]).0
     }
 
     fn group_of(works: &Works, work: u32) -> Option<u32> {
@@ -724,6 +811,27 @@ mod tests {
     }
 
     #[test]
+    fn library_translations_join_the_library_book_they_name() {
+        let by = |mut node: Node, author: u32, name: &str| {
+            node.links.authorities.clear();
+            node.authors = vec![(author, name.to_string())];
+            node
+        };
+        let quiet = "Das stille Hafengasthaus";
+        let original = [("stille hafengasthaus", 1)];
+        let nodes = [
+            by(node("de", LIBRARY + 1, quiet), 1, "mara vell"),
+            by(voted(node("pl", LIBRARY + 2, "Cicha"), &original), 2, "mara vell"),
+            by(voted(node("cs", LIBRARY + 3, "Ticho"), &original), 3, "jonas vell"),
+            node("fr", 40, "Calme"),
+        ];
+        let works = unify(&nodes, &[(40, LIBRARY + 1)]).0;
+        assert_eq!(group_of(&works, LIBRARY + 2), Some(40));
+        assert_eq!(group_of(&works, LIBRARY + 1), Some(40));
+        assert_eq!(group_of(&works, LIBRARY + 3), None);
+    }
+
+    #[test]
     fn compilations_never_link() {
         let mut both =
             voted(node("fr", LIBRARY + 3, "Emma ; Persuasion"), &[("emma", 4)]);
@@ -743,7 +851,7 @@ mod tests {
             voted(node("de", LIBRARY + 4, "Überredung"), &[("persuasion", 1)]),
             voted(node("de", LIBRARY + 5, "Überredung"), &[("persuasion", 1)]),
         ];
-        let (works, stats) = unify(&nodes);
+        let (works, stats) = unify(&nodes, &[]);
         assert!(works.works.is_empty());
         assert_eq!(stats.ambiguous, 1);
         assert_eq!(stats.occupied, 2);
@@ -758,7 +866,7 @@ mod tests {
             item(voted(node("de", LIBRARY + 6, "Emma"), &[("emma", 1)]), 2),
             voted(node("es", LIBRARY + 10, "Emma"), &[("emma", 1)]),
         ];
-        let (works, stats) = unify(&nodes);
+        let (works, stats) = unify(&nodes, &[]);
         assert!(works.works.is_empty());
         assert_eq!(stats.wikidata_conflicts, 1);
         assert_eq!(stats.ambiguous, 1);
@@ -782,7 +890,7 @@ mod tests {
             volume(node("fr", 41, "La porte de lune"), "jardin de nuit", 1),
             volume(node("fr", LIBRARY + 62, "La tour de verre"), "jardin de nuit", 2),
         ];
-        let (works, stats) = unify(&nodes);
+        let (works, stats) = unify(&nodes, &[]);
         assert_eq!(group_of(&works, LIBRARY + 40), Some(40));
         assert_eq!(group_of(&works, LIBRARY + 42), Some(42));
         assert_eq!(group_of(&works, LIBRARY + 62), None);
@@ -812,7 +920,7 @@ mod tests {
         }
         nodes.push(volume(node("sv", 81, "Molnsökarna"), "amulet", 2));
         nodes.push(volume(node("sv", LIBRARY + 80, "Stenväktaren"), "amulet", 1));
-        let (works, stats) = unify(&nodes);
+        let (works, stats) = unify(&nodes, &[]);
         assert_eq!(group_of(&works, LIBRARY + 80), Some(80));
         assert_eq!(stats.occupied, 0);
     }

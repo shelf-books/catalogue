@@ -1,10 +1,12 @@
 //! Per-book records beyond the app catalogues: links to other catalogues,
 //! editions and extras, and author records. They go into books.bin.
 
+use crate::catalog::publisher_key;
 use crate::reader::{Blocks, Data};
 use crate::segment::{
     assemble_file, deflate, indexed_blocks, meta_section, put_text, put_varint,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
@@ -101,6 +103,26 @@ pub fn without_reprints(editions: &mut Vec<Edition>) {
         return;
     }
     editions.retain(|edition| !reprinted(edition));
+}
+
+/// Writes the publishers of one book the way most of its printings do.
+pub fn with_one_spelling(editions: &mut [Edition]) {
+    let mut spellings: HashMap<String, Vec<(String, usize)>> = HashMap::new();
+    for edition in editions.iter().filter(|edition| !edition.publisher.is_empty()) {
+        let known = spellings.entry(publisher_key(&edition.publisher)).or_default();
+        match known.iter_mut().find(|(name, _)| *name == edition.publisher) {
+            Some((_, count)) => *count += 1,
+            None => known.push((edition.publisher.clone(), 1)),
+        }
+    }
+    let is_shouted = |name: &str| !name.contains(char::is_lowercase);
+    for edition in editions.iter_mut() {
+        let Some(known) = spellings.get(&publisher_key(&edition.publisher)) else {
+            continue;
+        };
+        let best = known.iter().max_by_key(|(name, count)| (!is_shouted(name), *count));
+        edition.publisher = best.map_or_else(String::new, |(name, _)| name.clone());
+    }
 }
 
 fn put_texts(buffer: &mut Vec<u8>, texts: &[String]) {
@@ -526,6 +548,20 @@ pub fn merge(magic: &[u8; 4], inputs: &[impl AsRef<Path>]) -> Result<Vec<u8>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publishers_of_one_book_are_written_one_way() {
+        let edition = |publisher: &str| Edition {
+            publisher: publisher.to_string(),
+            ..Edition::default()
+        };
+        let names = ["LUND", "Lund Books", "Lund", "Lund", "Lund Kids", "", "LUND"];
+        let mut editions: Vec<Edition> = names.map(edition).into();
+        with_one_spelling(&mut editions);
+        let names: Vec<&str> =
+            editions.iter().map(|edition| edition.publisher.as_str()).collect();
+        assert_eq!(names, ["Lund", "Lund", "Lund", "Lund", "Lund Kids", "", "Lund"]);
+    }
 
     fn links(work: u32) -> Links {
         Links {

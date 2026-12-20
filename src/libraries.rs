@@ -132,6 +132,7 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "leather",
             "leather-bound",
             "turtleback",
+            "hd bd",
             "gebunden",
             "gebundene",
             "geb",
@@ -148,6 +149,9 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "rilegato",
             "inbunden",
             "inb",
+            "ib",
+            "innb",
+            "innbundet",
             "twarda",
             "köites",
             "váz",
@@ -155,7 +159,11 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "kovakantinen",
             "rel",
             "enc",
+            "encadernado",
             "cart",
+            "leder",
+            "iesiets",
+            "vázáno",
         ],
     ),
     (
@@ -173,6 +181,15 @@ const FORMAT_WORDS: [(u8, &[&str]); 6] = [
             "kartonierte",
             "geh",
             "geheftet",
+            "br",
+            "brož",
+            "brožováno",
+            "brochado",
+            "brošēts",
+            "nidottu",
+            "pehmeäkantinen",
+            "brosz",
+            "heftet",
             "brosch",
             "broschiert",
             "broschur",
@@ -803,13 +820,14 @@ pub fn format_of(text: &str) -> u8 {
 }
 
 pub fn price_of(text: &str) -> String {
-    let price = text.split(" : ").nth(1).unwrap_or(text);
-    let price = price.split('(').next().unwrap_or_default();
-    let price = price.split(", ").next().unwrap_or_default().trim();
-    match price.chars().any(|letter| letter.is_ascii_digit()) {
-        true => price.to_string(),
-        false => String::new(),
-    }
+    let (binding, terms) = text.split_once(" : ").unwrap_or((text, ""));
+    let amounts = terms.split(" : ").chain([binding]).map(|part| {
+        let amount = part.split('(').next().unwrap_or_default();
+        amount.split(", ").next().unwrap_or_default().trim()
+    });
+    let has_digit =
+        |amount: &&str| amount.contains(|letter: char| letter.is_ascii_digit());
+    amounts.into_iter().find(has_digit).unwrap_or_default().to_string()
 }
 
 pub fn language_code(language: usize) -> String {
@@ -1110,10 +1128,28 @@ pub fn author_name(statement: &str) -> String {
     if usable { normalized_name(&name) } else { String::new() }
 }
 
-const CJK_ROLE_SUFFIXES: [&str; 12] =
-    ["主編", "編著", "编著", "編", "编", "著", "譯", "译", "繪", "绘", "圖", "图"];
+const CJK_ROLE_SUFFIXES: [&str; 18] = [
+    "責任編集",
+    "編集代表",
+    "著者代表",
+    "編集",
+    "監修",
+    "執筆",
+    "主編",
+    "編著",
+    "编著",
+    "編",
+    "编",
+    "著",
+    "譯",
+    "译",
+    "繪",
+    "绘",
+    "圖",
+    "图",
+];
 /// Roles written as a word of their own after a name, as in `山田花子 漫`.
-const CJK_ROLE_WORDS: [&str; 32] = [
+const CJK_ROLE_WORDS: [&str; 40] = [
     "漫",
     "作",
     "原案",
@@ -1146,9 +1182,18 @@ const CJK_ROLE_WORDS: [&str; 32] = [
     "訳",
     "絵",
     "さく",
+    "さく・え",
+    "ぶん",
+    "写真",
+    "文・写真",
+    "監修",
+    "著者代表",
+    "編集代表",
+    "지음",
 ];
 /// `and others` after a name.
-const CJK_OTHERS: [&str; 6] = ["[ほか]", " ほか", "ほか", " 他", " 等", " 외"];
+const CJK_OTHERS: [&str; 8] =
+    ["〔ほか〕", "〔ほか", "[ほか]", " ほか", "ほか", " 他", " 等", " 외"];
 const AUTHOR_ROLES: [&str; 11] = [
     "hrsg",
     "hrsg.",
@@ -1480,7 +1525,7 @@ pub fn hash(parts: &[&[u8]]) -> u64 {
     })
 }
 
-fn folded(text: &str) -> String {
+pub fn folded(text: &str) -> String {
     let marks =
         |character: &char| !unicode_normalization::char::is_combining_mark(*character);
     let quotes = |character: &char| !APOSTROPHES.contains(character);
@@ -1987,11 +2032,13 @@ fn generic_titles(records: &[Record]) -> Generic {
 fn grouped(records: &[Record], generic: &Generic, rarity: &Rarity) -> Vec<Vec<u32>> {
     let mut parents: Vec<u32> = (0..records.len() as u32).collect();
     let mut owners: HashMap<u64, u32> = HashMap::new();
-    let positions: HashMap<u32, u32> = (0..records.len() as u32)
-        .map(|index| (records[index as usize].id, index))
+    let positions: HashMap<(Source, u32), u32> = (0..)
+        .zip(records)
+        .map(|(index, record)| ((record.source, record.id), index))
         .collect();
     for (index, record) in (0..records.len() as u32).zip(records) {
-        let linked = record.links.iter().filter_map(|link| positions.get(link).copied());
+        let links = record.links.iter().map(|&link| (record.source, link));
+        let linked = links.filter_map(|link| positions.get(&link).copied());
         let mut others: Vec<u32> = linked.collect();
         let (isbns, titles) = record.keys(generic, rarity);
         for key in isbns {
@@ -2109,9 +2156,14 @@ pub fn aliases(
 
 pub fn with_merges(aliases: &[(u32, u32)], merged: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let targets: HashMap<u32, u32> = merged.iter().copied().collect();
-    let moved =
-        aliases.iter().map(|&(from, to)| (from, *targets.get(&to).unwrap_or(&to)));
-    let mut all: Vec<(u32, u32)> = merged.iter().copied().chain(moved).collect();
+    let end = |mut work: u32| {
+        while let Some(&target) = targets.get(&work) {
+            work = target;
+        }
+        work
+    };
+    let moved = merged.iter().chain(aliases).map(|&(from, to)| (from, end(to)));
+    let mut all: Vec<(u32, u32)> = moved.collect();
     all.sort_by_key(|&(from, _)| from);
     all.dedup_by_key(|&mut (from, _)| from);
     all
@@ -2310,7 +2362,7 @@ fn separate_collisions(records: &mut [Record]) {
     let mut taken = HashSet::new();
     for record in records.iter_mut() {
         let (base, size) = record.source.id_range();
-        while !taken.insert((record.source, record.id)) {
+        while !taken.insert(record.id) {
             record.id = base + record.id.wrapping_sub(base).wrapping_add(1) % size;
         }
     }
@@ -2545,7 +2597,8 @@ impl Library {
             dumps.into_iter().partition(|(sources, _)| sources[0].is_late());
         let mut loaded = load(&early, &HashSet::new());
         let records = loaded.iter().flatten();
-        let known = records.flat_map(|record| record.isbns.iter().copied()).collect();
+        let usable = records.filter(|record| record.author > 0 && !record.joins_only);
+        let known = usable.flat_map(|record| record.isbns.iter().copied()).collect();
         loaded.extend(load(&late, &known));
         loaded.sort_by_key(|part| Reverse(part.len()));
         let parts = loaded.into_iter();
@@ -2837,7 +2890,8 @@ impl Library {
             let by_isbn = self.by_work.get(&book.work);
             let by_isbn = by_isbn.is_some_and(|groups| groups.contains(&group));
             let claimed = book.claim.as_ref().map_or(0.0, |claim| claim.scores[language]);
-            (book.eligible[language], by_isbn, claimed, Reverse(book.work))
+            let is_read = book.claim.as_ref().is_some_and(|claim| claim.read[language]);
+            (book.eligible[language], is_read, by_isbn, claimed, Reverse(book.work))
         };
         for (index, book) in books.iter().enumerate() {
             let Some(claim) = &book.claim else { continue };
@@ -3143,6 +3197,10 @@ mod tests {
         assert_eq!(normalized_name("山田花子 ほか"), "山田花子");
         assert_eq!(normalized_name("山田花子"), "山田花子");
         assert_eq!(normalized_name("山田花子 作 漫"), "山田花子");
+        assert_eq!(normalized_name("山田花子責任編集"), "山田花子");
+        assert_eq!(normalized_name("山田花子 さく・え"), "山田花子");
+        assert_eq!(normalized_name("山田花子〔ほか"), "山田花子");
+        assert_eq!(normalized_name("홍길동 지음"), "홍길동");
         assert_eq!(normalized_name("山田 花子"), "山田 花子");
         assert_eq!(normalized_name("Stahl, Mara <<von>>"), "Mara von Stahl");
     }
@@ -3175,6 +3233,10 @@ mod tests {
             ("Pp.", HARDCOVER),
             ("Lw.", HARDCOVER),
             ("kart.", PAPERBACK),
+            ("br.", PAPERBACK),
+            ("brož.", PAPERBACK),
+            ("hd.bd.", HARDCOVER),
+            ("ib.", HARDCOVER),
             ("pbk. : alk. paper", PAPERBACK),
             ("cloth : alk. paper", HARDCOVER),
             ("encuadernación rústica", PAPERBACK),
@@ -3196,6 +3258,8 @@ mod tests {
         assert_eq!(price_of("Pp. : ca. EUR 22.60 (AT)"), "ca. EUR 22.60");
         assert_eq!(price_of("br. : 16,50 EUR"), "16,50 EUR");
         assert_eq!(price_of("£7.99"), "£7.99");
+        assert_eq!(price_of("£7.99 : CIP entry (Apr.)"), "£7.99");
+        assert_eq!(price_of("CIP rev. : $12.95"), "$12.95");
         assert_eq!(price_of("kart. (Pr. nicht mitget.)"), "");
         assert_eq!(price_of(""), "");
     }
@@ -4023,6 +4087,7 @@ mod tests {
                 groups,
                 scores: per_language(&[(0, 200.0), (1, 250.0)]),
                 eligible: per_language(&[(0, true), (1, true)]),
+                read: per_language(&[(0, true), (1, true)]),
                 tags: Vec::new(),
                 themes: Vec::new(),
                 editions: 2,
@@ -4985,6 +5050,39 @@ mod tests {
         ];
         let record = Source::Bnp.parse(&iso2709(&fields)).expect("record");
         assert_eq!(record.format, HARDCOVER);
+    }
+
+    #[test]
+    fn binding_read_after_the_isbn() {
+        let fields = [
+            ("001", "b0000006123457"),
+            ("008", "240102s2024    pl            000 1 pol  "),
+            ("020", "  \u{1f}a9788308081235 (pbk.) :"),
+            ("245", "10\u{1f}aLalka :\u{1f}bpowieść."),
+        ];
+        let record = Source::Bnp.parse(&iso2709(&fields)).expect("record");
+        assert_eq!((record.format, record.isbns.len()), (PAPERBACK, 1));
+    }
+
+    #[test]
+    fn binding_and_price_read_from_terms_and_notes() {
+        let stated = |isbn: &str| {
+            let fields = [
+                ("001", "b0000006123458"),
+                ("008", "240102s2024    pl            000 1 pol  "),
+                ("020", isbn),
+                ("245", "10\u{1f}aLalka :\u{1f}bpowieść."),
+            ];
+            let record = Source::Bnp.parse(&iso2709(&fields)).expect("record");
+            (record.format, record.price)
+        };
+        let terms = stated("  \u{1f}a9788308081235\u{1f}ckart. : DM 9.80");
+        assert_eq!(terms, (PAPERBACK, "DM 9.80".to_string()));
+        let note = stated("  \u{1f}a9788308081235\u{1f}qPp. : DM 12.80");
+        assert_eq!(note, (HARDCOVER, "DM 12.80".to_string()));
+        let both =
+            stated("  \u{1f}a9788308081235\u{1f}qbrož.\u{1f}c19 Kčs (25 Kčs váz.)");
+        assert_eq!(both, (PAPERBACK, "19 Kčs".to_string()));
     }
 
     fn iso2709(fields: &[(&str, &str)]) -> Vec<u8> {
