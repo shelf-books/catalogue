@@ -1,5 +1,6 @@
 mod books;
 pub mod isbn;
+pub mod price;
 pub mod search;
 pub mod words;
 

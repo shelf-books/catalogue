@@ -13,6 +13,7 @@ use crate::search::edit_distance;
 use crate::sidecar::{EDITION_CAP, Edition};
 use crate::tags::{self, Classes};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
+use books::price::Price;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -803,8 +804,8 @@ pub fn format_of(text: &str) -> u8 {
 
 pub fn price_of(text: &str) -> String {
     let price = text.split(" : ").nth(1).unwrap_or(text);
-    let price = price.split([',', '(']).next().unwrap_or_default().trim();
-    let price = price.trim_start_matches("ca. ").trim_end_matches([';', '.', ' ']);
+    let price = price.split('(').next().unwrap_or_default();
+    let price = price.split(", ").next().unwrap_or_default().trim();
     match price.chars().any(|letter| letter.is_ascii_digit()) {
         true => price.to_string(),
         false => String::new(),
@@ -2412,15 +2413,18 @@ impl Details {
             credits.map(|credit| (record.language, credit.clone()))
         });
         let editions = records.iter().flat_map(|record| {
-            record.isbns.iter().map(|&isbn| {
+            let language = language_code(record.language);
+            let price = Price::read(&record.price, &language, record.year.into());
+            let price = price.map_or_else(String::new, |price| price.to_string());
+            record.isbns.iter().map(move |&isbn| {
                 let edition = Edition {
                     year: record.year,
                     publisher: catalog::publisher_name(&record.publisher),
                     isbn: catalog::isbn13(isbn),
                     format: record.format,
                     identifier: record.identifier.clone(),
-                    language: language_code(record.language),
-                    price: record.price.clone(),
+                    language: language.clone(),
+                    price: price.clone(),
                     ..Edition::default()
                 };
                 (record.language, edition)
@@ -3189,7 +3193,8 @@ mod tests {
     fn prices_keep_the_first_stated_amount() {
         let price = price_of("kart. : EUR 9.99 (DE), EUR 10.30 (AT), ca. sfr 17.90");
         assert_eq!(price, "EUR 9.99");
-        assert_eq!(price_of("Pp. : ca. EUR 22.60 (AT)"), "EUR 22.60");
+        assert_eq!(price_of("Pp. : ca. EUR 22.60 (AT)"), "ca. EUR 22.60");
+        assert_eq!(price_of("br. : 16,50 EUR"), "16,50 EUR");
         assert_eq!(price_of("£7.99"), "£7.99");
         assert_eq!(price_of("kart. (Pr. nicht mitget.)"), "");
         assert_eq!(price_of(""), "");
