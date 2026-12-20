@@ -98,6 +98,11 @@ const BLANK_BOOKS: [&str; 6] =
 const PAGE_WORDS: [&str; 4] = ["pages", "seiten", "páginas", "sheets"];
 const LOW_CONTENT_TITLES: &[&str] =
     &["notebook", "planner", "carnet", "cuaderno", "notizbuch"];
+const TRADE_PACKS: [&str; 5] = ["carton", "display", "dumpbin", "prepack", "bin"];
+const COUNT_WORDS: [&str; 13] = [
+    "one", "single", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "twelve", "twenty",
+];
 const JUNK_TITLES: &[&str] =
     &["hardcover", "paperback", "special edition", "edition", "untitled"];
 const NOISE_WORDS: &[&str] = &[
@@ -1001,6 +1006,20 @@ fn is_blank_book(lowered: &str) -> bool {
         || counted && words.iter().any(|word| BLANK_BOOKS.contains(word))
 }
 
+/// `Partypooper 32-Copy Floor Display`, a stand or carton full of copies for bookshops.
+fn is_trade_pack(title: &str) -> bool {
+    let words = tokenize(title);
+    let is_count = |word: &String| {
+        word.bytes().all(|byte| byte.is_ascii_digit())
+            || COUNT_WORDS.contains(&word.as_str())
+    };
+    words.iter().enumerate().filter(|(_, word)| *word == "copy").any(|(at, _)| {
+        let mut before = words[..at].iter().rev().take(2);
+        before.any(is_count)
+            && words[at..].iter().any(|word| TRADE_PACKS.contains(&word.as_str()))
+    })
+}
+
 pub fn is_bad_title(title: &str) -> bool {
     let lowered = title.trim().to_ascii_lowercase();
     let low_content = is_blank_book(&lowered)
@@ -1008,6 +1027,7 @@ pub fn is_bad_title(title: &str) -> bool {
         || LOW_CONTENT_PREFIXES.iter().any(|prefix| lowered.starts_with(prefix));
     if JUNK_TITLES.contains(&lowered.as_str())
         || low_content
+        || is_trade_pack(&lowered)
         || is_address_or_number(&lowered)
     {
         return true;
@@ -1713,7 +1733,11 @@ type Ballot<'a> = (String, &'a str, u16);
 fn tally(mut ballots: Vec<Ballot>) -> Option<Vote> {
     ballots.sort_unstable();
     let groups = ballots.chunk_by(|a, b| a.0 == b.0);
-    let best = groups.max_by(|a, b| a.len().cmp(&b.len()).then(b[0].0.cmp(&a[0].0)))?;
+    let is_numbered = |group: &[Ballot]| group.iter().any(|ballot| ballot.2 > 0);
+    let best = groups.max_by(|a, b| {
+        let rank = |group: &[Ballot]| (group.len(), is_numbered(group));
+        rank(a).cmp(&rank(b)).then(b[0].0.cmp(&a[0].0))
+    })?;
     let has_article =
         |ballot: &Ballot| series_key(ballot.1) != tokenize(ballot.1).join(" ");
     let articles = best.iter().filter(|ballot| has_article(ballot)).count();
@@ -2276,10 +2300,9 @@ impl<'a> Resolver<'a> {
         let title = self.title(record);
         let subtitle = self.titles.subtitle(record);
         let named = subtitle.chars().next().is_some_and(char::is_uppercase);
-        if !named || !is_series_label(title, series) {
-            return title;
-        }
-        subtitle
+        let is_label =
+            || is_series_label(title, series) || series_key(title) == series_key(series);
+        if named && is_label() { subtitle } else { title }
     }
 
     fn unshouted(&self, title: String, records: &[&TitleRecord], code: &str) -> String {
@@ -2323,6 +2346,10 @@ impl<'a> Resolver<'a> {
             |ballot: &(String, &str, u16)| is_own_script(ballot.1, self.language);
         if ballots.iter().any(native) {
             ballots.retain(native);
+        }
+        let label = title_key(series, &[]);
+        if ballots.iter().any(|ballot| ballot.0 != label) {
+            ballots.retain(|ballot| ballot.0 != label);
         }
         let own_key = title_key(work_title, &[]);
         let own = ballots.iter().filter(|ballot| ballot.0 == own_key).count();
@@ -2426,7 +2453,9 @@ impl<'a> Resolver<'a> {
         let (franchise, franchise_position) = self.choose_series(&records);
         let voters = if local.is_empty() { &records } else { &local };
         let (mut title, mut alternate) = self.choose_title(&book.title, "", voters);
-        if is_series_label(&title, &franchise) {
+        let is_later_volume =
+            franchise_position > 1 && series_key(&title) == series_key(&franchise);
+        if is_later_volume || is_series_label(&title, &franchise) {
             (title, alternate) = self.choose_title(&book.title, &franchise, voters);
         }
         let stripped = without_volume_prefix(&title, &series);
@@ -2775,6 +2804,23 @@ mod tests {
         let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
         let (title, _) = resolver.choose_title("The Salt Road", "", &records);
         assert_eq!(title, "Соляная дорога");
+    }
+
+    #[test]
+    fn later_volumes_named_like_their_series_take_the_subtitle() {
+        let resolved = |volume: u16| {
+            let mut titles = Titles::default();
+            for title in ["Harbour Days\u{1f}The Long Pier", "Harbour Days"] {
+                titles.add((7, 0), title, ("Harbour Days", volume), 2004);
+            }
+            titles.add((7, 0), "Harbour Days", ("Harbor Days", 0), 2004);
+            titles.sort();
+            let resolver = Resolver { titles: &titles, language: 0 };
+            let title = "Harbour Days".to_string();
+            resolver.resolve(0, &Book { work: 7, title, ..Book::default() }).title
+        };
+        assert_eq!(resolved(3), "The Long Pier");
+        assert_eq!(resolved(1), "Harbour Days");
     }
 
     #[test]
@@ -3243,6 +3289,17 @@ mod tests {
             assert!(is_bad_title(title), "{title}");
         }
         assert!(!is_bad_title("Der Hobbit"));
+        for title in [
+            "PARTYPOOPER 32 Copy Carton",
+            "Jane Austen 36 Copy Dumpbin",
+            "6-Copy Counter Display Whiskey Rebels",
+            "The Bad Day Book-Five Copy Display",
+            "Blade Runner 2 18 x Copy Dumpbin",
+        ] {
+            assert!(is_bad_title(title), "{title}");
+        }
+        assert!(!is_bad_title("Forecasts for hard copy and video display terminals"));
+        assert!(!is_bad_title("The Copy"));
     }
 
     #[test]

@@ -106,7 +106,8 @@ only those languages' libraries and books are in memory.
    is untranslated, romanised, without its accents, followed by a number, on a single edition,
    or the label of another work of the author. Remarks about the edition, its format, its
    series in brackets and credits like `Tr. by …` are cut off. The contents of an omnibus
-   in brackets become the subtitle.
+   in brackets become the subtitle. A later volume named like its series takes its subtitle.
+   Cartons and displays for bookshops are no books.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
    titles, a typo, and when they share an ISBN or, both without a volume number, the author.
