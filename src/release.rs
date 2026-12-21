@@ -206,6 +206,7 @@ pub struct Series {
 pub struct Chosen<'a> {
     pub entry: &'a Entry,
     pub book: &'a Book,
+    pub volume: u16,
     pub series: Option<(usize, u16)>,
 }
 
@@ -217,7 +218,12 @@ pub struct Selection<'a> {
 pub fn select<'a>(entries: &'a [Entry], books: &'a [Book]) -> Selection<'a> {
     let mut chosen: Vec<Chosen> = entries
         .iter()
-        .map(|entry| Chosen { entry, book: &books[entry.book], series: None })
+        .map(|entry| Chosen {
+            entry,
+            book: &books[entry.book],
+            volume: entry.series_position,
+            series: None,
+        })
         .collect();
     let series = group_series(&mut chosen);
     Selection { chosen, series }
@@ -235,11 +241,11 @@ fn dominant_author(chosen: &[Chosen], members: &[usize]) -> Option<u32> {
 
 fn reading_order(chosen: &[Chosen], mut members: Vec<usize>) -> (Vec<usize>, bool) {
     let mut positions: Vec<u16> =
-        members.iter().map(|&index| chosen[index].entry.series_position).collect();
+        members.iter().map(|&index| chosen[index].volume).collect();
     positions.sort_unstable();
     positions.dedup();
     let numbered = positions.len() == members.len() && !positions.contains(&0);
-    let volume = |index: usize| chosen[index].entry.series_position;
+    let volume = |index: usize| chosen[index].volume;
     let year = |index: usize| chosen[index].book.year;
     let anchor = |index: usize| {
         let earlier = members
@@ -293,13 +299,39 @@ fn series_members(chosen: &[Chosen]) -> BTreeMap<(String, u32), Vec<usize>> {
     members
 }
 
+/// Numbers the volumes without a number between two others when they are as many as the
+/// numbers missing there.
+fn fill_gaps(chosen: &mut [Chosen], members: &[usize]) {
+    let volumes = members.iter().copied().filter(|&index| !is_companion(&chosen[index]));
+    let (ordered, _) = reading_order(chosen, volumes.collect());
+    let numbered: Vec<usize> =
+        (0..ordered.len()).filter(|&at| chosen[ordered[at]].volume > 0).collect();
+    for ends in numbered.windows(2) {
+        let [first, last] = [ends[0], ends[1]].map(|at| &chosen[ordered[at]]);
+        let missing = last.volume.saturating_sub(first.volume + 1);
+        let between = &ordered[ends[0] + 1..ends[1]];
+        let fits = between.iter().all(|&index| {
+            let year = chosen[index].book.year;
+            year > 0 && (first.book.year..=last.book.year).contains(&year)
+        });
+        if missing as usize != between.len() || !fits {
+            continue;
+        }
+        let start = first.volume + 1;
+        for (volume, &index) in (start..).zip(between) {
+            chosen[index].volume = volume;
+        }
+    }
+}
+
 fn group_series(chosen: &mut [Chosen]) -> Vec<Series> {
     let mut series = Vec::new();
     for kept in series_members(chosen).into_values() {
+        fill_gaps(chosen, &kept);
         let mut kept = volumes_only(chosen, kept);
-        let numbered = |index: &usize| chosen[*index].entry.series_position > 0;
-        if kept.iter().filter(|index| numbered(index)).count() * 2 > kept.len() {
-            kept.retain(numbered);
+        let is_stated = |index: &&usize| chosen[**index].entry.series_position > 0;
+        if kept.iter().filter(is_stated).count() * 2 > kept.len() {
+            kept.retain(|&index| chosen[index].volume > 0);
         }
         if kept.len() < MIN_SERIES_MEMBERS {
             continue;
@@ -320,14 +352,14 @@ fn group_series(chosen: &mut [Chosen]) -> Vec<Series> {
         series.push(Series { name: name.to_string(), members });
         let volumes: Vec<u16> = ordered
             .iter()
-            .map(|&index| chosen[index].entry.series_position)
+            .map(|&index| chosen[index].volume)
             .filter(|&volume| volume > 0)
             .collect();
         let distinct = volumes
             .iter()
             .all(|volume| volumes.iter().filter(|other| *other == volume).count() == 1);
         for (order, &index) in ordered.iter().enumerate() {
-            let volume = chosen[index].entry.series_position;
+            let volume = chosen[index].volume;
             let known = distinct && !volumes.is_empty();
             let order = if known { volume } else { order as u16 + 1 };
             chosen[index].series = Some((series.len() - 1, order));
@@ -356,7 +388,7 @@ fn volumes_only(chosen: &[Chosen], mut members: Vec<usize>) -> Vec<usize> {
     }
     let mut taken = HashSet::new();
     members.retain(|&index| {
-        let position = chosen[index].entry.series_position;
+        let position = chosen[index].volume;
         position == 0 || taken.insert(position)
     });
     members
@@ -408,6 +440,40 @@ mod tests {
             .map(|chosen| chosen.series.map(|(_, order)| order))
             .collect();
         assert_eq!(orders, [Some(1), None, Some(2), None, None, Some(3)]);
+    }
+
+    #[test]
+    fn volumes_without_a_number_fill_a_gap_they_match() {
+        let numbered = |years: &[(u16, u16)]| -> Vec<Option<u16>> {
+            let books: Vec<Book> = (1..)
+                .zip(years)
+                .map(|(work, &(_, year))| Book {
+                    work,
+                    year,
+                    authors: vec![9],
+                    ..Book::default()
+                })
+                .collect();
+            let entries: Vec<Entry> = years
+                .iter()
+                .enumerate()
+                .map(|(book, &(series_position, _))| Entry {
+                    book,
+                    title: format!("Lantern {book}"),
+                    series: "Lantern Isles".to_string(),
+                    series_position,
+                    ..Entry::default()
+                })
+                .collect();
+            let chosen = select(&entries, &books).chosen;
+            chosen.iter().map(|item| item.series.map(|(_, volume)| volume)).collect()
+        };
+        let known = [(1, 2001), (2, 2003), (0, 2004), (4, 2005)];
+        assert_eq!(numbered(&known)[2], Some(3));
+        assert_eq!(numbered(&[known.as_slice(), &[(0, 2004)]].concat())[2], None);
+        assert_eq!(numbered(&[(1, 2001), (2, 2003), (0, 2009), (4, 2005)])[2], None);
+        let mostly_filled = [(1, 2001), (0, 2002), (3, 2003), (0, 2004), (0, 2005)];
+        assert!(numbered(&mostly_filled).iter().all(Option::is_some));
     }
 
     #[test]

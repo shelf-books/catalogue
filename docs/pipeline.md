@@ -123,6 +123,9 @@ only those languages' libraries and books are in memory.
    Harbour series` and `A Harbour mystery` are one series. Of two names stated equally often
    the one more books of the author state wins, and a series that fewer than one in fifty
    editions of a book state is left out.
+   A title like `Harbour 5: The Storm` gives series and number if the author has that
+   series and the number is free. Volumes without a number fill a gap if exactly as many are
+   missing and their years fit.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
    translation.
 7. **Extras and people.** Identifiers, editions with publishers written one way per book,
@@ -155,7 +158,8 @@ The languages are joined into one book layer (`unify.rs`), in this order:
 A link is refused when it would put two works of one language into one book or when
 Wikidata items disagree. Then series are numbered across languages (`books.rs`): a series
 takes the volumes of other languages whose numbering agrees, and is named as most of its
-volumes are named in the language. A book has one year in every language: the one most
+volumes are named in the language. A volume listed apart joins the series of the same name
+and author if its number is free. A book has one year in every language: the one most
 languages give, else the earliest.
 
 `authors.rs` joins library author numbers into the Open Library author of the same full

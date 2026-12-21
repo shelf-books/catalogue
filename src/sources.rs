@@ -392,6 +392,7 @@ fn build_language(job: &Job) -> Language {
     });
     localize(job, &mut entries);
     number_stated_volumes(&mut entries, job.books);
+    catalog::number_titled_volumes(&mut entries, job.books);
     let mut merged = duplicates::merge_duplicates(
         &mut entries,
         job.books,

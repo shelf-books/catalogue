@@ -111,6 +111,9 @@ impl Books<'_> {
     }
 }
 
+/// A listed series and the first author of its longest list.
+type Slot = (u32, Option<u32>);
+
 fn series(
     editions: &mut [Edition],
     keys: &[Option<SeriesKey>],
@@ -129,25 +132,38 @@ fn series(
     order.retain(|number| found[*number].is_some());
     order.sort_by_key(|number| Reverse(size(number)));
     let mut listed: Vec<model::Series> = Vec::new();
-    let mut named: FxHashMap<(u8, &str), Vec<u32>> = FxHashMap::default();
+    let mut named: FxHashMap<(u8, &str), Vec<Slot>> = FxHashMap::default();
     for number in order {
         let Some((own, position)) = &found[number] else { continue };
         let edition = &mut editions[number];
-        let place = |&series: &u32| {
+        let author = edition.credits.first().map(|credit| credit.author);
+        let known = named.entry((edition.language, &own.name)).or_default();
+        let placed = known.iter().find_map(|&(series, _)| {
             let volumes = &listed[series as usize].volumes;
             let at = volumes.iter().find(|(_, group)| *group == edition.unified)?.0;
             Some((series, at))
-        };
-        let known = named.entry((edition.language, &own.name)).or_default();
-        edition.series = known.iter().find_map(place).or_else(|| {
-            let next = listed.len() as u32;
-            known.push(next);
-            Some((next, *position))
         });
-        if edition.series.is_some_and(|(series, _)| series as usize == listed.len()) {
-            let volumes = own.volumes.iter().map(|(&at, &group)| (at, group)).collect();
-            listed.push(model::Series { name: own.name.clone(), volumes });
+        if placed.is_some() {
+            edition.series = placed;
+            continue;
         }
+        let open = known.iter().find(|&&(series, writer)| {
+            let volumes = &listed[series as usize].volumes;
+            let is_free = volumes.iter().all(|(at, _)| at != position);
+            writer == author && *position > 0 && is_free
+        });
+        if let Some(&(series, _)) = open {
+            let volumes = &mut listed[series as usize].volumes;
+            volumes.push((*position, edition.unified));
+            volumes.sort_unstable();
+            edition.series = Some((series, *position));
+            continue;
+        }
+        let next = listed.len() as u32;
+        known.push((next, author));
+        edition.series = Some((next, *position));
+        let volumes = own.volumes.iter().map(|(&at, &group)| (at, group)).collect();
+        listed.push(model::Series { name: own.name.clone(), volumes });
     }
     listed
 }
@@ -455,6 +471,7 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
 mod tests {
     use super::*;
     use crate::language_index;
+    use crate::model::Credit;
 
     fn language(code: &str, works: &[(u32, &str)]) -> Language {
         let language = language_index(code);
@@ -519,6 +536,32 @@ mod tests {
         assert_eq!(agreed_year(&[1957, 1975, 1975, 1975]), 1975);
         assert_eq!(agreed_year(&[1910, 1899]), 1899);
         assert_eq!(agreed_year(&[0, 0]), 0);
+    }
+
+    #[test]
+    fn a_volume_listed_apart_joins_the_series_of_its_author() {
+        let joined = |authors: [u32; 3]| {
+            let mut editions: Vec<Edition> = (1..)
+                .zip(authors)
+                .map(|(work, author)| Edition {
+                    work,
+                    unified: work,
+                    credits: vec![Credit { author, name: String::new() }],
+                    ..Edition::default()
+                })
+                .collect();
+            let listed = |volumes: &[(u32, u32)]| Listed {
+                name: "Lantern".to_string(),
+                volumes: volumes.iter().copied().collect(),
+            };
+            let mut known = FxHashMap::default();
+            known.insert((0, 0), listed(&[(1, 1), (3, 2)]));
+            known.insert((0, 1), listed(&[(2, 3)]));
+            let keys = [Some((0, 0)), Some((0, 0)), Some((0, 1))];
+            series(&mut editions, &keys, known).swap_remove(0).volumes
+        };
+        assert_eq!(joined([5, 5, 5]), [(1, 1), (2, 3), (3, 2)]);
+        assert_eq!(joined([5, 5, 6]), [(1, 1), (3, 2)]);
     }
 
     #[test]

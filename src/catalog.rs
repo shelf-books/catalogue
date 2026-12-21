@@ -11,11 +11,13 @@ use crate::search::{
 };
 pub use crate::search::{is_cjk, is_kana, tokenize};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
 const MAX_VOLUMES: u16 = 40;
+/// In a title that names a known series, where a year is no volume.
+const MAX_TITLED_VOLUME: u16 = 400;
 pub const SUBTITLE_SEPARATOR: char = '\u{1f}';
 pub const OTHER_LANGUAGE: u64 = 1 << 63;
 
@@ -2241,6 +2243,83 @@ fn series_title(entry: &Entry) -> Option<String> {
     (title_key(title, &[]) == title_key(&entry.series, &[])).then(|| title.to_string())
 }
 
+/// `One Harbour, Vol. 3: Tides` → `one harbour` and 3. Without a label the number ends the
+/// title.
+fn titled_volume(title: &str) -> Option<(String, u16)> {
+    let words = tokenize(title);
+    let number = |word: &String| {
+        word.parse().ok().filter(|number| (1..=MAX_TITLED_VOLUME).contains(number))
+    };
+    let labelled = words.windows(2).enumerate().skip(1).find_map(|(at, pair)| {
+        let is_label = PART_WORDS.contains(&pair[0].as_str());
+        Some((at, number(&pair[1]).filter(|_| is_label)?))
+    });
+    let last = words.len().checked_sub(1).filter(|&last| last > 0)?;
+    let (end, volume) = labelled.or_else(|| Some((last, number(&words[last])?)))?;
+    Some((series_family(&words[..end].join(" ")), volume))
+}
+
+/// The series most of whose books are by one author, by that author and series family.
+fn stated_series(
+    entries: &[Entry],
+    books: &[Book],
+) -> HashMap<u32, BTreeMap<String, String>> {
+    let mut families: BTreeMap<String, Vec<(u32, &str)>> = BTreeMap::new();
+    for entry in entries.iter().filter(|entry| !entry.series.is_empty()) {
+        if let Some(&author) = books[entry.book].authors.first() {
+            let members = families.entry(series_family(&entry.series)).or_default();
+            members.push((author, &entry.series));
+        }
+    }
+    let mut stated: HashMap<u32, BTreeMap<String, String>> = HashMap::new();
+    for (family, mut members) in families {
+        members.sort_unstable();
+        let theirs = members.chunk_by(|a, b| a.0 == b.0).max_by_key(|same| same.len());
+        let Some(theirs) = theirs.filter(|same| same.len() * 2 > members.len()) else {
+            continue;
+        };
+        let (author, name) = theirs[0];
+        stated.entry(author).or_default().insert(family, name.to_string());
+    }
+    stated
+}
+
+/// Gives a book the series and number its title states, when the author has that series
+/// and no other book has the number. The title may name it last, like `Tides: One Harbour
+/// 3`.
+pub fn number_titled_volumes(entries: &mut [Entry], books: &[Book]) {
+    let known = stated_series(entries, books);
+    let names_last = |stated: &str, family: &str| {
+        let rest = stated.strip_suffix(family);
+        rest.is_some_and(|rest| rest.is_empty() || rest.ends_with(' '))
+    };
+    let mut taken: HashSet<(u32, String, u16)> = HashSet::new();
+    for entry in entries.iter_mut().filter(|entry| !entry.series.is_empty()) {
+        let family = series_family(&entry.series);
+        let titled = titled_volume(&entry.title);
+        if let Some((_, volume)) =
+            titled.filter(|(stated, _)| names_last(stated, &family))
+        {
+            entry.series_position = volume;
+        }
+        if let Some(&author) = books[entry.book].authors.first() {
+            taken.insert((author, family, entry.series_position));
+        }
+    }
+    for entry in entries.iter_mut().filter(|entry| entry.series.is_empty()) {
+        let Some(&author) = books[entry.book].authors.first() else { continue };
+        let Some(names) = known.get(&author) else { continue };
+        let Some((stated, volume)) = titled_volume(&entry.title) else { continue };
+        let found = names.iter().filter(|(family, _)| names_last(&stated, family));
+        let Some((family, name)) = found.max_by_key(|(family, _)| family.len()) else {
+            continue;
+        };
+        if taken.insert((author, family.clone(), volume)) {
+            (entry.series, entry.series_position) = (name.clone(), volume);
+        }
+    }
+}
+
 /// Numbers the volumes of a series that all have its name as their title. Where most
 /// volumes have titles of their own, one named like the series needs no number, nor do
 /// copies of one volume. Library records number a title like its series themselves.
@@ -2938,6 +3017,37 @@ mod tests {
         }
         assert_eq!(series_family("Saga"), "saga");
         assert_ne!(series_family("Harbour Lights"), "harbour");
+    }
+
+    #[test]
+    fn titles_state_the_series_and_number_of_a_volume() {
+        let entry = |title: &str, series: &str, series_position| Entry {
+            title: title.to_string(),
+            series: series.to_string(),
+            series_position,
+            ..Entry::default()
+        };
+        let mut entries = [
+            entry("Harbour Days 1", "Harbour Days", 1),
+            entry("Harbour Days, Vol. 3: Tides", "", 0),
+            entry("Harbour Days 04", "Harbour Days", 9),
+            entry("Harbour Days 3 in 1", "", 0),
+            entry("Lantern 2", "", 0),
+            entry("Short Pier: Harbour Days 52", "Harbour Days", 6),
+            entry("Harbour Days 1: The Pier", "", 0),
+            Entry { book: 1, ..entry("Harbour Days", "Harbour Days", 2) },
+            Entry { book: 1, ..entry("Harbour Days 7", "", 0) },
+        ];
+        let books =
+            [5, 6].map(|author| Book { authors: vec![author], ..Book::default() });
+        number_titled_volumes(&mut entries, &books);
+        let volumes = entries.map(|entry| (entry.series, entry.series_position));
+        assert_eq!(volumes[1], ("Harbour Days".to_string(), 3));
+        assert_eq!(volumes[2], ("Harbour Days".to_string(), 4));
+        assert_eq!(volumes[5].1, 52);
+        for without in [3, 4, 6, 8] {
+            assert_eq!(volumes[without], (String::new(), 0));
+        }
     }
 
     #[test]
