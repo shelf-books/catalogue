@@ -4321,8 +4321,12 @@ mod tests {
 
     #[test]
     fn real_title_replaces_bare_series_name() {
-        let books = vec![open_library_book(1, "Discworld", 7)];
+        let books = vec![
+            open_library_book(1, "Discworld", 7),
+            open_library_book(2, "Sourcery", 7),
+        ];
         let titles = [
+            (2, 1, "Sourcery", ("Discworld", 0)),
             (1, 1, "Discworld", ("", 0)),
             (1, 1, "Mort", ("A Discworld", 0)),
             (1, 1, "Discworld Box Set Edition", ("", 0)),
