@@ -126,7 +126,31 @@ fn description<'a>(job: &Job<'a>, book: &'a Book) -> (&'a str, bool) {
     }
 }
 
+/// The subtitle most editions in the language give under this title.
+fn edition_subtitle<'a>(
+    titles: &'a Titles,
+    language: usize,
+    work: u32,
+    title: &str,
+) -> &'a str {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for record in titles.of(work) {
+        let subtitle = titles.subtitle(record);
+        let is_local = usize::from(record.language) == language;
+        if is_local && !subtitle.is_empty() && titles.title(record) == title {
+            *counts.entry(subtitle).or_default() += 1;
+        }
+    }
+    let most = counts.into_iter().max_by_key(|&(_, count)| count);
+    most.map_or("", |(subtitle, _)| subtitle)
+}
+
 fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> {
+    let series_names: HashSet<String> = selection
+        .series
+        .iter()
+        .map(|series| catalog::title_key(&series.name, &[]))
+        .collect();
     let mut placed: Vec<Placed> = selection
         .chosen
         .iter()
@@ -137,12 +161,18 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
             let foreign = spoken.is_some_and(|language| language != job.language);
             let (description, translated) = description(job, book);
             let (title, contents) = catalog::title_and_contents(&entry.title);
+            let names_a_series = chosen.series.is_none()
+                && series_names.contains(&catalog::title_key(title, &[]));
+            let subtitle = match retitled || foreign || book.subtitle.is_empty() {
+                true => contents,
+                false => &book.subtitle,
+            };
             let work = Work {
                 id: book.work,
                 title,
-                subtitle: match retitled || foreign || book.subtitle.is_empty() {
-                    true => contents,
-                    false => &book.subtitle,
+                subtitle: match names_a_series && subtitle.is_empty() {
+                    true => edition_subtitle(job.titles, job.language, book.work, title),
+                    false => subtitle,
                 },
                 alternate: &entry.alternate,
                 authors: &book.authors,
@@ -983,6 +1013,24 @@ mod tests {
         let title = "Days of the Harbour and the Pier";
         assert_eq!(cut(title, "Days of the Harbour"), title);
         assert_eq!(cut("Harbour Lights", "Harbour"), "Harbour Lights");
+    }
+
+    #[test]
+    fn a_book_takes_the_subtitle_most_of_its_editions_give() {
+        let mut titles = Titles::default();
+        let separator = catalog::SUBTITLE_SEPARATOR;
+        for (language, title) in [
+            (0, format!("Lantern{separator}A Pop-Up Guide")),
+            (0, format!("Lantern{separator}A Pop-Up Guide")),
+            (0, format!("Lantern{separator}Paper Crafts")),
+            (1, format!("Lantern{separator}Ein Leitfaden")),
+            (0, "Lantern Days".to_string()),
+        ] {
+            titles.add((7, language), &title, ("", 0), 2018);
+        }
+        titles.sort();
+        assert_eq!(edition_subtitle(&titles, 0, 7, "Lantern"), "A Pop-Up Guide");
+        assert_eq!(edition_subtitle(&titles, 0, 7, "Lantern Days"), "");
     }
 
     #[test]
