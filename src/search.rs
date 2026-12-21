@@ -309,6 +309,11 @@ impl<'a> Searcher<'a> {
         scored.collect()
     }
 
+    fn is_in_series_named(&self, book: &Book, query: &str) -> bool {
+        let series = self.catalogue.series(book.work);
+        series.is_some_and(|series| tokenize(&series.name).join(" ") == query)
+    }
+
     fn series_bonus(&self, book: &Book, query: &str) -> f64 {
         let Some(series) = self.catalogue.series(book.work) else {
             return 0.0;
@@ -449,9 +454,19 @@ impl<'a> Searcher<'a> {
         }
         keys.sort_by(order);
         let joined = lookup.tokens.join(" ");
-        let mut ranked: Vec<(Book, f64)> = keys
+        let books: Vec<(Book, f64)> = keys
             .into_iter()
             .filter_map(|(work, score, _)| Some((self.catalogue.book(work)?, score)))
+            .collect();
+        let names_a_series =
+            books.iter().any(|(book, _)| self.is_in_series_named(book, &joined));
+        let is_about_the_series = |book: &Book| {
+            names_a_series
+                && tokenize(main_title(&book.title)).join(" ") == joined
+                && !self.is_in_series_named(book, &joined)
+        };
+        let mut ranked: Vec<(Book, f64)> = books
+            .into_iter()
             .map(|(book, score)| {
                 let matched = per_token
                     .iter()
@@ -460,7 +475,8 @@ impl<'a> Searcher<'a> {
                     / per_token.len() as f64;
                 let boost =
                     (RANK_POPULARITY + POPULARITY) * popularity(book.work) * matched;
-                let penalty = if book.is_companion() { COMPANION_PENALTY } else { 0.0 };
+                let is_companion = book.is_companion() || is_about_the_series(&book);
+                let penalty = if is_companion { COMPANION_PENALTY } else { 0.0 };
                 let score = score
                     + self.bonus(&book, &per_token)
                     + boost

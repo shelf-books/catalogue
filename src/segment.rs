@@ -1153,6 +1153,21 @@ mod tests {
         let mut gregs = found(&volumes, "gregs tagebuch");
         gregs.sort_unstable();
         assert_eq!(gregs, [1, 2, 3]);
+        let tie_ins = reader_catalogue(&[
+            Fixture {
+                series: Some("Harry Potter"),
+                ..fixture(1, "Harry Potter and the Philosopher's Stone", "Jo Rowling", 9)
+            },
+            Fixture {
+                series: Some("Harry Potter"),
+                ..fixture(2, "Harry Potter and the Chamber of Secrets", "Jo Rowling", 8)
+            },
+            Fixture {
+                subtitle: "A History of Magic",
+                ..fixture(3, "Harry Potter", "British Library", 7)
+            },
+        ]);
+        assert_eq!(found(&tie_ins, "harry potter"), [1, 2, 3]);
         for (title, companion) in [
             ("The Hobbit and The Lord of the Rings", true),
             ("The Hobbit / The Lord of the Rings", true),
