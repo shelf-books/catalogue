@@ -9,7 +9,7 @@ languages="en de fr es et sv pl cs ko fi ja lv pt ru it te hi zh nl da nb hu ro 
   el uk bg sr ar he"
 
 fetch() {
-  curl --fail --location --retry 8 --retry-delay 30 --retry-all-errors --max-time 900 \
+  curl --fail --location --retry 15 --retry-delay 20 --retry-all-errors --max-time 120 \
     --silent --show-error --header "Accept: text/tab-separated-values" \
     --data-urlencode "query=$2" --output "$output/part.tsv" "$endpoint"
   cat "$output/part.tsv" >> "$output/$1.tsv"
