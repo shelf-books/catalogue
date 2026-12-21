@@ -2461,6 +2461,11 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    fn reach(&self, author: u32, family: &str) -> u32 {
+        let known = (author, libraries::hash(&[family.as_bytes()]));
+        self.series_reach.get(&known).copied().unwrap_or(0)
+    }
+
     fn choose_series(&self, author: u32, records: &[&TitleRecord]) -> (String, u16) {
         let ballots = records
             .iter()
@@ -2468,11 +2473,7 @@ impl<'a> Resolver<'a> {
             .filter(|(name, _)| !name.is_empty())
             .map(|(name, position)| (series_family(name), name, position))
             .collect();
-        let reach = |family: &str| {
-            let known = (author, libraries::hash(&[family.as_bytes()]));
-            self.series_reach.get(&known).copied().unwrap_or(0)
-        };
-        tally(ballots, reach)
+        tally(ballots, |family| self.reach(author, family))
             .filter(|vote| vote.count * SERIES_SHARE >= records.len())
             .map_or((String::new(), 0), |vote| (vote.spelling.to_string(), vote.position))
     }
@@ -2534,8 +2535,9 @@ impl<'a> Resolver<'a> {
         let (franchise, franchise_position) = self.choose_series(author, &records);
         let voters = if local.is_empty() { &records } else { &local };
         let (mut title, mut alternate) = self.choose_title(&book.title, "", voters);
-        let is_later_volume =
-            franchise_position > 1 && series_key(&title) == series_key(&franchise);
+        let is_later_volume = franchise_position > 1
+            && series_key(&title) == series_key(&franchise)
+            && self.reach(author, &series_family(&franchise)) > 1;
         if is_later_volume || is_series_label(&title, &franchise) {
             (title, alternate) = self.choose_title(&book.title, &franchise, voters);
         }
@@ -2940,16 +2942,22 @@ mod tests {
 
     #[test]
     fn later_volumes_named_like_their_series_take_the_subtitle() {
-        let resolved = |volume: u16| {
+        let resolved = |volume: u16, others: &[u32]| {
             let mut titles = Titles::default();
             for title in ["Harbour Days\u{1f}The Long Pier", "Harbour Days"] {
                 titles.add((7, 0), title, ("Harbour Days", volume), 2004);
             }
+            for &work in others {
+                titles.add((work, 0), "Short Pier", ("Harbour Days", 9), 2004);
+            }
             titles.add((7, 0), "Harbour Days", ("Harbor Days", 0), 2004);
             titles.sort();
-            let resolver = Resolver::new(&[], &titles, 0);
+            let works = [&[7], others].concat();
+            let book = |&work| Book { work, authors: vec![5], ..Book::default() };
+            let books: Vec<Book> = works.iter().map(book).collect();
+            let resolver = Resolver::new(&books, &titles, 0);
             let title = "Harbour Days".to_string();
-            resolver.resolve(0, &Book { work: 7, title, ..Book::default() }).title
+            resolver.resolve(0, &Book { title, ..book(&7) }).title
         };
         let mut titles = Titles::default();
         for title in
@@ -2963,8 +2971,9 @@ mod tests {
         let book = Book { work: 7, title, ..Book::default() };
         assert_eq!(resolver.resolve(0, &book).title, "Harbour Days");
 
-        assert_eq!(resolved(3), "The Long Pier");
-        assert_eq!(resolved(1), "Harbour Days");
+        assert_eq!(resolved(3, &[8]), "The Long Pier");
+        assert_eq!(resolved(3, &[]), "Harbour Days");
+        assert_eq!(resolved(1, &[8]), "Harbour Days");
     }
 
     #[test]
