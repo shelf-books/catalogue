@@ -107,7 +107,7 @@ only those languages' libraries and books are in memory.
    or the label of another work of the author. Remarks about the edition, its format, its
    series in brackets and credits like `Tr. by …` are cut off. The contents of an omnibus
    in brackets become the subtitle. A later volume named like its series takes its subtitle,
-   if another book of the author states that series. A part listed alone does not name the book.
+   if another book of the author states that series.
    Cartons and displays for bookshops are no books, and credits like `/ hrsg. von …` or
    labels like `Band 30` no titles.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are

@@ -2533,14 +2533,7 @@ impl<'a> Resolver<'a> {
         let author = book.authors.first().copied().unwrap_or(0);
         let (series, series_position) = self.choose_series(author, &local);
         let (franchise, franchise_position) = self.choose_series(author, &records);
-        let is_alone = self.reach(author, &series_family(&book.title)) <= 1;
-        let is_part = |record: &TitleRecord| {
-            is_alone && series_key(self.titles.series(record)) == series_key(&book.title)
-        };
         let voters = if local.is_empty() { &records } else { &local };
-        let whole: Vec<&TitleRecord> =
-            voters.iter().copied().filter(|record| !is_part(record)).collect();
-        let voters = if whole.is_empty() { voters } else { &whole };
         let (mut title, mut alternate) = self.choose_title(&book.title, "", voters);
         let is_later_volume = franchise_position > 1
             && series_key(&title) == series_key(&franchise)
@@ -2586,14 +2579,12 @@ impl<'a> Resolver<'a> {
             let serial = |record: &&&TitleRecord| bare(self.titles.series(record));
             let titles =
                 voters.iter().filter(serial).map(|record| tidy_title(self.title(record)));
-            let named: Vec<String> = titles
+            let (unnamed, named): (Vec<String>, Vec<String>) = titles
                 .filter(|candidate| !candidate.is_empty() && !is_part_label(candidate))
-                .filter(|candidate| !bare(candidate))
-                .collect();
-            let unnamed = voters.iter().filter(|record| bare(self.title(record))).count();
+                .partition(|candidate| bare(candidate));
             let best = libraries::most_common(named.iter().cloned());
             let votes = named.iter().filter(|name| Some(*name) == best.as_ref()).count();
-            let best = best.filter(|_| votes * NAMED_SHARE >= unnamed);
+            let best = best.filter(|_| votes * NAMED_SHARE >= unnamed.len());
             if let Some(best) = best {
                 alternate = std::mem::replace(&mut title, best);
             }
@@ -2947,29 +2938,6 @@ mod tests {
         }
         assert_eq!(series_family("Saga"), "saga");
         assert_ne!(series_family("Harbour Lights"), "harbour");
-    }
-
-    #[test]
-    fn a_part_listed_alone_does_not_name_the_book() {
-        let resolved = |others: &[u32]| {
-            let mut titles = Titles::default();
-            titles.add((7, 0), "Long Pier", ("", 0), 2004);
-            for year in 2005..2010 {
-                titles.add((7, 0), "A Tale of Tides", ("Long Pier", 1), year);
-            }
-            for &work in others {
-                titles.add((work, 0), "Short Pier", ("Long Pier", 2), 2004);
-            }
-            titles.sort();
-            let book = |&work| Book { work, authors: vec![5], ..Book::default() };
-            let works = [&[7], others].concat();
-            let books: Vec<Book> = works.iter().map(book).collect();
-            let resolver = Resolver::new(&books, &titles, 0);
-            let title = "Long Pier".to_string();
-            resolver.resolve(0, &Book { title, ..book(&7) }).title
-        };
-        assert_eq!(resolved(&[]), "Long Pier");
-        assert_eq!(resolved(&[8]), "A Tale of Tides");
     }
 
     #[test]
