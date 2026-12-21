@@ -23,6 +23,8 @@ const MAX_NAME_BYTES: usize = 255;
 const GENERAL: &str = "general";
 const KEPT_SHARE: f64 = 0.62;
 const MIN_KEPT: usize = 20_000;
+/// The best score of the ranks, which store scores to a tenth.
+const BEST_RANK_SCORE: f32 = 2000.0;
 
 /// How many of a language's editions go on phones: its most popular share, but at least
 /// `MIN_KEPT` or all it has.
@@ -149,7 +151,7 @@ impl<'a> Language<'a> {
             .map(|&number| self.editions[number])
             .map(|edition| Popularity {
                 id: edition.work,
-                score: edition.popularity,
+                score: rank_score(edition.popularity),
                 readers: edition.readers,
                 ratings: u16::try_from(edition.ratings).unwrap_or(u16::MAX),
                 mean_rating: f32::from(edition.rating) / 20.0,
@@ -335,6 +337,12 @@ pub fn build(catalogue: &Catalogue, output: &Path, url: &str) -> usize {
     total
 }
 
+/// books.bin keeps the logarithm of a score scaled to 0–1; the app takes the logarithm
+/// itself, of a score it reads to a tenth.
+fn rank_score(popularity: f32) -> f32 {
+    (1.0 + BEST_RANK_SCORE).powf(popularity) - 1.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +405,27 @@ mod tests {
     }
 
     #[test]
+    fn books_almost_as_popular_keep_their_order() {
+        let popularity = [1.0, 0.99, 0.98, 0.97];
+        let editions =
+            (1..).zip(popularity).map(|(work, share)| edition(work, "Tide", share));
+        let catalogue = Catalogue {
+            release: "2000-01-04".to_string(),
+            languages: vec!["en".to_string()],
+            editions: editions.collect(),
+            ..Catalogue::default()
+        };
+        let output =
+            std::env::temp_dir().join(format!("app-close-{}", std::process::id()));
+        build(&catalogue, &output, "https://example.org");
+
+        let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
+        let scores: Vec<f64> = (1..=4).map(|work| read.score(work)).collect();
+        assert!(scores.windows(2).all(|pair| pair[0] > pair[1]), "{scores:?}");
+        std::fs::remove_dir_all(output).expect("remove output");
+    }
+
+    #[test]
     fn every_book_of_a_pack_is_found_however_popular_it_is() {
         let works = [40, 7, 93, 12, 58];
         let editions = works.iter().enumerate();
@@ -417,6 +446,7 @@ mod tests {
             assert_eq!(read.book(work).map(|book| book.work), Some(work));
         }
         assert!(read.score(40) > read.score(7) && read.score(12) > read.score(58));
+        assert!((read.popularity(7) - 0.5).abs() < 0.001);
         std::fs::remove_dir_all(output).expect("remove output");
     }
 

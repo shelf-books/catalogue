@@ -215,7 +215,8 @@ library record of a book would have on its own, so old links keep working.
    `science`, `society`, `arts` → `nonfiction`), at last `general`. Where all of a
    language's books take less than 1 MB, they all go into the core and no pack is written.
 4. **Ranks.** Readers, ratings and popularity of every kept edition, the search terms, and
-   the old ids that lead to its works.
+   the old ids that lead to its works. Popularity is stored as a score up to 2,000, to a
+   tenth; the app takes its logarithm, which gives back the 0–1 of `books.bin`.
 5. **Manifest.** `manifest.json` (format 2) lists every file with language, pack, release,
    size, SHA-256 and URL.
 
