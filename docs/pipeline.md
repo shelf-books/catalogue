@@ -42,7 +42,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | NCL Taiwan | `ncl` | Open Government Data License 1.0 | static (crawl) |
 | KB Netherlands | `nbt` | ODC-By 1.0 | data.bibliotheken.nl |
 | BAnQ Quebec | `banq` | CC BY 4.0 | donneesquebec.ca |
-| Swiss Book | `swiss` | open | static (OAI-PMH harvest) |
+| Swiss Book | `swiss` | none stated | static (OAI-PMH harvest) |
 | B3Kat Germany | `b3kat` | CC0 | bib-bvb.de |
 | K10plus Germany | `k10plus` | CC0 | swblod.bsz-bw.de |
 | Yale University Library | `yale` | CC0, WorldCat parts ODC-By 1.0 (OCLC) | metadata.library.yale.edu |
