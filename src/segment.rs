@@ -1182,11 +1182,13 @@ mod tests {
                 ..fixture(3, "The Weeping Statue", "Ann Author", 9)
             },
             Fixture { series: Some("Ember"), ..fixture(4, "Ember", "Frank Herbert", 9) },
+            fixture(5, "Das Schloß", "Franz Kafka", 5),
             fixture(6, "Ember Rising", "Frank Herbert", 8),
             fixture(7, "Star Crossed", "Heather Ember Macadam", 5),
         ]);
         assert_eq!(found(&starts, "lantern isles")[0], 2);
         assert_eq!(found(&starts, "ember")[..2], [4, 6]);
+        assert_eq!(found(&starts, "das schloss"), [5]);
         for (title, companion) in [
             ("The Hobbit and The Lord of the Rings", true),
             ("The Hobbit / The Lord of the Rings", true),

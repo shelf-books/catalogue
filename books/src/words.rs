@@ -15,7 +15,7 @@ const FOLDED: [(&str, char); 24] = [
     ("ñńňÑŃŇ", 'n'),
     ("çćčÇĆČ", 'c'),
     ("ýÿÝ", 'y'),
-    ("ßšśŠŚșȘşŞ", 's'),
+    ("ßẞšśŠŚșȘşŞ", 's'),
     ("žźżŽŹŻ", 'z'),
     ("łľĺŁĽĹ", 'l'),
     ("řŕŘŔ", 'r'),
@@ -165,6 +165,10 @@ pub fn tokenize(text: &str) -> Vec<String> {
         };
         word.push(folded);
         length += 1;
+        if matches!(character, 'ß' | 'ẞ') {
+            word.push('s');
+            length += 1;
+        }
         if length >= MAX_TOKEN_CHARACTERS {
             push_word(&mut word, &mut length, &mut tokens);
         }
@@ -271,6 +275,7 @@ mod tests {
     #[test]
     fn words_lose_case_accents_and_punctuation() {
         assert_eq!(tokenize("Les Misérables: Ça!"), ["les", "miserables", "ca"]);
+        assert_eq!(tokenize("Schloß SCHLOẞ Schloss"), ["schloss"; 3]);
         assert_eq!(tokenize("O'Brien’s ＡＢ１"), ["obriens", "ab1"]);
         assert_eq!(tokenize("Ёлка Όμηρος"), ["елка", "ομηροσ"]);
         assert_eq!(tokenize("ノルウェイ 村"), ["ノル", "ルウ", "ウェ", "ェイ", "村"]);
