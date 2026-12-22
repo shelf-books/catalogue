@@ -57,9 +57,9 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 
 ### Files in dl.shlf.bid/sources
 
-`lnb_lt.jsonl.gz` (CC BY-NC, may not be redistributed) and `swissbook.xml.gz` (open use) are served from an unlisted path instead, which the repository secret
-`PRIVATE_SOURCES` names; `extract.sh` reads it from the environment. Anyone else harvests them
-with `scripts/lnb.py` and `scripts/oai.py`, see the README.
+`lnb_lt.jsonl.gz` (CC BY-NC, may not be redistributed) is served from an unlisted path instead,
+which the repository secret `PRIVATE_SOURCES` names; `extract.sh` reads it from the environment.
+Anyone else harvests it with `scripts/lnb.py`, see the README.
 
 | Files | Source |
 | --- | --- |
@@ -71,6 +71,7 @@ with `scripts/lnb.py` and `scripts/oai.py`, see the README.
 | `bne-monomodernas.mrc.zst.part00`, `bne-persona.mrc.zst.part00`, `bne-recelectronicos.mrc.zst.part00` | BNE |
 | `Fennica-bib-<date>.zip` | Fennica |
 | `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
+| `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |

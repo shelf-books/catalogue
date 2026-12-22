@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads one source and writes its records to <output>/<source>.records.gz.
-# Static sources come from https://dl.shlf.bid/sources/; those that may not be redistributed
-# from a private path named by $PRIVATE_SOURCES.
+# Static sources come from https://dl.shlf.bid/sources/; LIBIS, which may not be
+# redistributed, from a private path named by $PRIVATE_SOURCES.
 set -euo pipefail
 
 source=$1
@@ -21,7 +21,7 @@ fetch() {
 }
 
 static() {
-  fetch --output SHA256SUMS "$SOURCES/SHA256SUMS"
+  fetch --output SHA256SUMS "$SOURCES/SHA256SUMS?$(date +%s)"
   for pattern in "$@"; do
     for name in $(awk '{print $2}' SHA256SUMS); do
       [[ ${name%.[0-9][0-9][0-9]} == $pattern ]] || continue
@@ -107,7 +107,7 @@ case $source in
     cat onb.xml.gz.part* > onb.xml.gz && rm onb.xml.gz.part*
     extract "$PWD/onb.xml.gz" onb ;;
   swiss)
-    [ -e swissbook.xml.gz ] || SOURCES=$PRIVATE static swissbook.xml.gz
+    [ -e swissbook.xml.gz ] || static swissbook.xml.gz
     extract "$PWD/swissbook.xml.gz" swiss_de swiss_fr swiss_it ;;
   lnb_lt)
     [ -e lnb_lt.jsonl.gz ] || SOURCES=$PRIVATE static lnb_lt.jsonl.gz

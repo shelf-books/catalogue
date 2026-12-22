@@ -31,18 +31,21 @@ Downloads one source and writes its normalized records to `<output dir>/<source>
 from <https://dl.shlf.bid/sources/>, where files over 256 MiB are stored as `<file>.000`,
 `<file>.001`, … and joined after download; live sources come from their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
 
-dl.shlf.bid does not offer two sources publicly: `lnb_lt.jsonl.gz` (LIBIS Lithuania, CC BY-NC 4.0,
-may not be redistributed) and `swissbook.xml.gz` (the Swiss National Library's Swiss Book, open use). The build of this repository reads them
-from a private path. To build yourself, harvest them into the work directory, where
-`extract.sh` uses them instead:
+dl.shlf.bid does not offer `lnb_lt.jsonl.gz` publicly (LIBIS Lithuania, CC BY-NC 4.0, may not be
+redistributed). The build of this repository reads it from a private path. To build yourself,
+harvest it into the work directory, where `extract.sh` uses it instead. This takes about 5
+minutes, without it the build leaves the source out:
 
 ```sh
 python3 scripts/lnb.py <work dir>/lnb_lt.jsonl.gz
+```
+
+`swissbook.xml.gz` is a harvest too, which takes some hours. To make a newer one:
+
+```sh
 python3 scripts/oai.py https://helveticat.nb.admin.ch/view/oai/41SNL_51_INST/request marc21 \
     <work dir>/swissbook.xml.gz --set swissbook
 ```
-
-LIBIS takes about 5 minutes, Swiss Book some hours. Without them the build leaves both out.
 
 The script runs these commands, which can also be used directly:
 
