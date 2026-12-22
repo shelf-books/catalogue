@@ -42,7 +42,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | NCL Taiwan | `ncl` | Open Government Data License 1.0 | static (crawl) |
 | KB Netherlands | `nbt` | ODC-By 1.0 | data.bibliotheken.nl |
 | BAnQ Quebec | `banq` | CC BY 4.0 | donneesquebec.ca |
-| Swiss Book | `swiss` | none stated | static (OAI-PMH harvest) |
+| Swiss Book | `swiss` | Open use (opendata.swiss) | static (OAI-PMH harvest) |
 | B3Kat Germany | `b3kat` | CC0 | bib-bvb.de |
 | K10plus Germany | `k10plus` | CC0 | swblod.bsz-bw.de |
 | Yale University Library | `yale` | CC0, WorldCat parts ODC-By 1.0 (OCLC) | metadata.library.yale.edu |
@@ -57,8 +57,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 
 ### Files in dl.shlf.bid/sources
 
-Sources that may not be redistributed (`lnb_lt.jsonl.gz`, CC BY-NC, and `swissbook.xml.gz`, no
-stated licence) are served from an unlisted path instead, which the repository secret
+`lnb_lt.jsonl.gz` (CC BY-NC, may not be redistributed) and `swissbook.xml.gz` (open use) are served from an unlisted path instead, which the repository secret
 `PRIVATE_SOURCES` names; `extract.sh` reads it from the environment. Anyone else harvests them
 with `scripts/lnb.py` and `scripts/oai.py`, see the README.
 

@@ -31,9 +31,8 @@ Downloads one source and writes its normalized records to `<output dir>/<source>
 from <https://dl.shlf.bid/sources/>, where files over 256 MiB are stored as `<file>.000`,
 `<file>.001`, … and joined after download; live sources come from their origin. The sources are listed in [docs/pipeline.md](docs/pipeline.md#sources).
 
-Two sources may not be redistributed, so dl.shlf.bid does not offer them publicly:
-`lnb_lt.jsonl.gz` (LIBIS Lithuania, CC BY-NC 4.0, not fully open) and `swissbook.xml.gz` (the
-Swiss National Library's Swiss Book, no stated licence). The build of this repository reads them
+dl.shlf.bid does not offer two sources publicly: `lnb_lt.jsonl.gz` (LIBIS Lithuania, CC BY-NC 4.0,
+may not be redistributed) and `swissbook.xml.gz` (the Swiss National Library's Swiss Book, open use). The build of this repository reads them
 from a private path. To build yourself, harvest them into the work directory, where
 `extract.sh` uses them instead:
 
