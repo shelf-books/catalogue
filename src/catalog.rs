@@ -2,6 +2,7 @@ use crate::dumps::{
     Authors, Book, FLAG_COVER, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, FLAG_SCAN,
 };
 use crate::dumps::{Facts, Signal, TitleRecord, Titles};
+use crate::duplicates::Tail;
 use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
 use crate::parallel;
@@ -291,7 +292,7 @@ pub const SOURCE_LANGUAGES: [&str; 33] = [
 const STOP_WORDS: [&str; SOURCE_LANGUAGES.len()] = [
     "the and of to in is that it was for with as his her he she on but not you this \
      are at by from have had they all one their who been will would there what when \
-     which him them",
+     which him them my your our does did about into out how where why",
     "der die das und ist nicht sich auf dem den ein eine einer eines im auch werden \
      wird als aus mit zum zur von bei nach über wie sie er ich wir sein seine hat \
      haben wurde oder zu",
@@ -359,7 +360,7 @@ const STOP_WORDS: [&str; SOURCE_LANGUAGES.len()] = [
 
 /// Function words of other languages in `STOP_WORDS` that titles of a language use at
 /// least a fifth as often, counted in Open Library editions.
-const SHARED_WORDS: [(&str, &str); 14] = [
+const SHARED_WORDS: [(&str, &str); 15] = [
     ("en", "over plus non see bus pole bio come sue per"),
     ("de", "in was es her will waren"),
     ("fr", "que entre non"),
@@ -368,12 +369,13 @@ const SHARED_WORDS: [(&str, &str); 14] = [
     ("pt", "para das as sobre que por como ou mais entre este"),
     ("nl", "in der den is als was er wie"),
     ("sv", "den på ved eller per"),
-    ("pl", "jako nad je"),
+    ("pl", "jako nad je my"),
     ("fi", "ja on ei alla"),
     ("da", "for den er over"),
     ("no", "for den er over"),
     ("tr", "para din iki"),
     ("ca", "al las seda"),
+    ("cs", "my"),
 ];
 
 const ENGLISH_SMALL_WORDS: [&str; 16] = [
@@ -426,6 +428,7 @@ const OWN_SCRIPTS: [(&str, Script); 12] = [
 
 const KINDRED_LANGUAGES: [(&str, &str); 3] = [("et", "fi"), ("da", "no"), ("hr", "sr")];
 
+const BUNDLE_READERS: u32 = 5;
 const BAD_TITLE_PREFIXES: &[&str] = &[
     "annual report",
     "proceedings of",
@@ -714,6 +717,8 @@ const ISBN_GROUPS: [(&str, usize); 66] = [
 
 const ISBN_BASE: u64 = 978_000_000_000;
 const MIN_SPELLING_WORDS: usize = 3;
+/// `Chicken Soup for the Soul` with as many subtitles names no single book.
+pub const BRAND_TAILS: usize = 3;
 const SPELLING_EDITS: usize = 2;
 const ISBN_KEYS: u32 = 2_000_000_000;
 
@@ -1026,22 +1031,31 @@ fn is_trade_pack(title: &str) -> bool {
     })
 }
 
-pub fn is_bad_title(title: &str) -> bool {
+/// `The New York Trilogy` is a book once people read it, an unread bundle is none.
+pub fn is_unlisted_title(title: &str, readers: u32) -> bool {
     let lowered = title.trim().to_ascii_lowercase();
-    let low_content = is_blank_book(&lowered)
-        || LOW_CONTENT_TITLES.contains(&lowered.as_str())
+    is_junk_title(&lowered) || readers < BUNDLE_READERS && is_collection_title(&lowered)
+}
+
+pub fn is_bad_title(title: &str) -> bool {
+    is_unlisted_title(title, 0)
+}
+
+fn is_junk_title(lowered: &str) -> bool {
+    let low_content = is_blank_book(lowered)
+        || LOW_CONTENT_TITLES.contains(&lowered)
         || LOW_CONTENT_PREFIXES.iter().any(|prefix| lowered.starts_with(prefix));
-    if JUNK_TITLES.contains(&lowered.as_str())
+    if JUNK_TITLES.contains(&lowered)
         || low_content
-        || is_trade_pack(&lowered)
+        || is_trade_pack(lowered)
         || lowered.starts_with("/ ")
-        || is_address_or_number(&lowered)
+        || is_address_or_number(lowered)
     {
         return true;
     }
     let listed = BAD_TITLE_PREFIXES.iter().any(|prefix| lowered.starts_with(prefix));
     let study_aid = STUDY_AIDS.iter().any(|marker| lowered.contains(marker));
-    listed || study_aid || is_collection_title(&lowered)
+    listed || study_aid
 }
 
 fn is_collection_title(lowered: &str) -> bool {
@@ -2601,11 +2615,13 @@ impl<'a> Resolver<'a> {
     }
 
     fn resolve(&self, index: usize, book: &Book) -> Entry {
+        let is_bundle = is_bad_title(&book.title);
+        let readers = if is_bundle { book.signal.readers() } else { 0 };
         let records: Vec<&TitleRecord> = self
             .titles
             .of(book.work)
             .iter()
-            .filter(|record| !is_bad_title(self.title(record)))
+            .filter(|record| !is_unlisted_title(self.title(record), readers))
             .collect();
         let local: Vec<&TitleRecord> =
             records.iter().copied().filter(|record| self.is_local(record)).collect();
@@ -2744,12 +2760,30 @@ fn written_out_writers(
     written_out.collect()
 }
 
+/// One of the books whose titles are the same up to the colon.
+struct Volume {
+    work: u32,
+    position: u16,
+    is_named_as_series: bool,
+    tail: Tail,
+}
+
+impl Volume {
+    fn is_twin_of(&self, other: &Volume, is_brand: bool) -> bool {
+        let is_unnumbered = self.position == 0 || other.position == 0;
+        let is_named = !self.is_named_as_series && !other.is_named_as_series;
+        let is_one_volume = self.position == other.position || is_unnumbered && is_named;
+        is_one_volume && self.tail.is_like(&other.tail, is_brand)
+    }
+}
+
+/// The books of a language, and the ids of the copies dropped for one of them.
 pub fn candidates(
     books: &[Book],
     titles: &Titles,
     authors: &Authors,
     language: usize,
-) -> Vec<Entry> {
+) -> (Vec<Entry>, Vec<(u32, u32)>) {
     let resolver = Resolver::new(books, titles, language);
     let indexes: Vec<usize> = (0..books.len()).collect();
     let resolved = parallel::map(&indexes, |&index| {
@@ -2758,7 +2792,7 @@ pub fn candidates(
             return None;
         }
         let entry = resolver.resolve(index, book);
-        if is_bad_title(&entry.title) {
+        if is_unlisted_title(&entry.title, book.signal.readers()) {
             return None;
         }
         entry.local_title.then_some(entry)
@@ -2776,14 +2810,7 @@ pub fn candidates(
         !name.is_empty() && name.chars().all(char::is_alphabetic)
     });
     entries.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.book.cmp(&b.book)));
-    let mut seen: HashMap<_, Vec<u16>> = HashMap::new();
-    let touched = |entry: &Entry| {
-        let cover = books[entry.book].library_cover;
-        cover.is_some_and(|cover| cover.language == language)
-    };
-    let guarded = entries.iter().any(touched);
-    let mut matched: HashMap<(String, String, u16), bool> = HashMap::new();
-    entries.retain(|entry| {
+    let known = parallel::map(&entries, |entry| {
         let book = &books[entry.book];
         let names: Vec<&str> = book
             .authors
@@ -2795,24 +2822,52 @@ pub fn candidates(
         let writer =
             writer.or_else(|| names.first().map(|name| libraries::writer_key(name)));
         let author = writer.clone().or_else(|| book.authors.first().map(u32::to_string));
-        let position = entry.series_position;
-        let positions =
-            seen.entry((title_key(&entry.title, &names), author)).or_default();
-        let volume =
-            position > 0 && !positions.contains(&position) && !positions.contains(&0);
-        let fresh = positions.is_empty() || volume;
-        positions.push(position);
-        let writer = writer.filter(|_| guarded);
-        let title = || libraries::match_key(&entry.title);
-        let library_key = writer.map(|writer| (title(), writer, position));
-        let library_key = library_key
-            .filter(|(title, writer, _)| !title.is_empty() && !writer.is_empty());
-        let repeated = library_key.is_some_and(|library_key| {
-            let earlier = matched.get(&library_key).copied();
-            matched.insert(library_key, earlier.unwrap_or(false) || touched(entry));
-            earlier.is_some_and(|earlier| earlier || touched(entry))
+        let title = title_key(&entry.title, &names);
+        let volume = Volume {
+            work: book.work,
+            position: entry.series_position,
+            is_named_as_series: title == series_key(&entry.series),
+            tail: Tail::of(&entry.title, &book.subtitle),
+        };
+        ((title, author), writer, volume)
+    });
+    let mut tails: HashMap<_, HashSet<&Tail>> = HashMap::new();
+    for (key, _, volume) in known.iter().filter(|(.., volume)| !volume.tail.is_empty()) {
+        tails.entry(key).or_default().insert(&volume.tail);
+    }
+    let touched = |entry: &Entry| {
+        let cover = books[entry.book].library_cover;
+        cover.is_some_and(|cover| cover.language == language)
+    };
+    let guarded = entries.iter().any(touched);
+    let mut seen: HashMap<_, Vec<&Volume>> = HashMap::new();
+    let mut matched: HashMap<(String, &String, u16), (bool, u32)> = HashMap::new();
+    let mut aliases = Vec::new();
+    let mut known_entries = known.iter();
+    entries.retain(|entry| {
+        let Some((key, writer, volume)) = known_entries.next() else { return false };
+        let is_brand = tails.get(key).is_some_and(|tails| tails.len() >= BRAND_TAILS);
+        let volumes = seen.entry(key).or_default();
+        let twin = volumes.iter().find(|other| volume.is_twin_of(other, is_brand));
+        let twin = twin.map(|other| other.work);
+
+        let title = libraries::match_key(&entry.title);
+        let writer = writer.as_ref().filter(|writer| guarded && !writer.is_empty());
+        let writer = writer.filter(|_| !title.is_empty());
+        let repeated = writer.and_then(|writer| {
+            let own = (touched(entry), volume.work);
+            let first = matched.entry((title, writer, volume.position)).or_insert(own);
+            let is_repeated = first.1 != own.1 && (first.0 || own.0);
+            first.0 |= own.0;
+            is_repeated.then_some(first.1)
         });
-        fresh && !repeated
+
+        let Some(kept) = twin.or(repeated) else {
+            volumes.push(volume);
+            return true;
+        };
+        aliases.push((volume.work, kept));
+        false
     });
     let is_library = |entry: &Entry| !is_open_library(books[entry.book].work);
     let read = entries.iter().filter(|entry| {
@@ -2828,7 +2883,7 @@ pub fn candidates(
         let by_rank = rank(b).total_cmp(&rank(a));
         by_rank.then(is_library(a).cmp(&is_library(b))).then(a.book.cmp(&b.book))
     });
-    entries
+    (entries, aliases)
 }
 
 fn spelling_key(book: &Book) -> Option<(String, u32)> {
@@ -2869,6 +2924,24 @@ pub fn merge_spellings(entries: &mut Vec<Entry>, books: &[Book]) -> Vec<(u32, u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_spelt_like_foreign_words_leave_english_titles_english() {
+        let english = crate::language_index("en");
+        assert!(!is_foreign_title("Al Capone Does My Shirts", english));
+        assert!(is_foreign_title("Al Capone me lava la ropa", english));
+        let polish = crate::language_index("pl");
+        assert!(!is_foreign_title("My dzieci wojny", polish));
+        assert!(!is_foreign_title("My děti ze stanice", crate::language_index("cs")));
+    }
+
+    #[test]
+    fn bundles_are_listed_once_people_read_them() {
+        for title in ["The New York Trilogy", "Harbour Tales (Books 1-3)"] {
+            assert!(is_bad_title(title) && !is_unlisted_title(title, 5), "{title}");
+        }
+        assert!(is_unlisted_title("Coast Atlas 12 Copy Floor Display", 5));
+    }
 
     #[test]
     fn english_titles_take_the_wikidata_label_of_their_catalogue() {

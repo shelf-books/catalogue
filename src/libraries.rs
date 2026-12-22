@@ -4160,7 +4160,7 @@ mod tests {
         let book =
             claimed(&library, open_library_book(42, "The Last Straw", 7), &authors);
         let run = titled_run(&library, vec![book], titles);
-        let entries = catalog::candidates(&run.books, &run.titles, &authors, 1);
+        let (entries, _) = catalog::candidates(&run.books, &run.titles, &authors, 1);
         let entry = &entries[0];
         assert_eq!(entry.title, "Jetzt reicht's!");
         assert_eq!((entry.series.as_str(), entry.series_position), ("Gregs Tagebuch", 3));
@@ -4178,7 +4178,7 @@ mod tests {
         book.eligible.insert(1);
         book.scores.set(1, 200.0);
         let run = titled_run(&library(&[STRAW]), vec![book], titles);
-        let entries = catalog::candidates(&run.books, &run.titles, &authors, 1);
+        let (entries, _) = catalog::candidates(&run.books, &run.titles, &authors, 1);
         let mut shelved: Vec<(&str, &str, u16)> = entries
             .iter()
             .map(|entry| (&entry.title[..], &entry.series[..], entry.series_position))
@@ -4228,10 +4228,11 @@ mod tests {
             titles.add((book.work, 1), &book.title, ("", 0), 2000);
         }
         titles.sort();
-        let entries = catalog::candidates(&books, &titles, &authors, 1);
+        let (entries, copies) = catalog::candidates(&books, &titles, &authors, 1);
         let mut kept: Vec<&str> = entries.iter().map(|entry| &entry.title[..]).collect();
         kept.sort_unstable();
         assert_eq!(kept, ["Hannibal", "Ivanhoe", "Königliche Hoheit", "Tonio Kröger"]);
+        assert_eq!(copies, [(2, 1), (6, 5), (SYNTHETIC + 4, 3)]);
     }
 
     fn entries_of(
@@ -4250,7 +4251,7 @@ mod tests {
             shelf.add((work, language as u8), title, series, 2000);
         }
         shelf.sort();
-        catalog::candidates(&books, &shelf, &authors, 1)
+        catalog::candidates(&books, &shelf, &authors, 1).0
     }
 
     #[test]
@@ -4370,7 +4371,7 @@ mod tests {
             titles.add((book.work, 1), &book.title, ("", 0), 2000);
         }
         titles.sort();
-        let entries = catalog::candidates(&books, &titles, &authors, 1);
+        let (entries, _) = catalog::candidates(&books, &titles, &authors, 1);
         let mut kept: Vec<(&str, u16)> = entries
             .iter()
             .map(|entry| (&entry.title[..], entry.series_position))

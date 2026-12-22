@@ -109,14 +109,17 @@ only those languages' libraries and books are in memory.
    in brackets become the subtitle. A later volume named like its series takes its subtitle,
    if another book of the author states that series.
    Cartons and displays for bookshops are no books, and credits like `/ hrsg. von …` or
-   labels like `Band 30` no titles.
+   labels like `Band 30` no titles. A trilogy or omnibus in one volume is a book once five
+   people have read it.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
    titles, a typo, and when they share an ISBN or an author. Their volume numbers must not
    differ, and a numbered volume joins an unnumbered copy only by a distinct title.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
    stay, so does their series where the kept work has none, and the works also merge in the
-   other languages that have both.
+   other languages that have both. Books with one title up to the colon stay apart when
+   their subtitles or numbers differ, like the volumes of `The Mediator`. A work too little
+   known to be listed gives its id and ISBNs to the listed book with its author and title.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
    volume numbers. Imprints, box sets and generic names are no series. The volumes of an Open
    Library series take its number and the name most of them have. `Harbour`, `The

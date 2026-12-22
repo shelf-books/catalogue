@@ -1,5 +1,6 @@
 use crate::catalog::{self, Traits};
 use crate::cyrillic::marked_cyrillic;
+use crate::duplicates::Unlisted;
 use crate::enrichment::WikidataWork;
 use crate::libraries::{self, Library};
 use crate::parallel;
@@ -2067,7 +2068,8 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     let description = catalog::clean_description(description_of(work));
     let traits = Traits {
         has_author: !authors.is_empty(),
-        good_title: !title.is_empty() && !catalog::is_bad_title(title),
+        good_title: !title.is_empty()
+            && !catalog::is_unlisted_title(title, signal.readers()),
         has_subjects: !subjects.is_empty(),
         bad_subject: subjects.iter().any(|subject| tags::is_bad_subject(subject)),
         has_description: description.len() >= 40,
@@ -2139,7 +2141,21 @@ fn main_language(facts: &Facts) -> Option<usize> {
     counted.max_by_key(|&language| (facts.language_editions[language], Reverse(language)))
 }
 
-type WorkLine = (Option<String>, String, Option<Book>);
+type WorkLine = (Option<String>, String, Option<Book>, Option<Unlisted>);
+
+/// What finds the listed book a work with an ISBN is a copy of.
+fn unlisted(id: u32, work: &Value, context: &Context) -> Option<Unlisted> {
+    let facts = context.facts.of(id);
+    let editions = facts.language_editions.iter().zip(context.built);
+    if !editions.into_iter().any(|(&count, &is_built)| is_built && count > 0) {
+        return None;
+    }
+    let author = *author_ids(work, context.authors).first()?;
+    let name = context.authors.get(author)?.name;
+    let title = libraries::sanitized(text(work, "title"));
+    let subtitle = libraries::sanitized(text(work, "subtitle"));
+    Unlisted::of((id, &title, &subtitle), author, name)
+}
 
 /// The book of a works line and, when `kept`, the line again with only its wanted fields.
 fn work_line(line: &[u8], context: &Context, kept: bool) -> Option<WorkLine> {
@@ -2158,13 +2174,16 @@ fn work_line(line: &[u8], context: &Context, kept: bool) -> Option<WorkLine> {
     let replayed = work.as_ref().filter(|_| kept);
     let replayed =
         replayed.map(|work| format!("/type/work\t/works/OL{id}W\t\t{month}\t{work}\n"));
-    let book = work.filter(|_| listed);
-    let book = book.and_then(|work| book_from(id, &work, context));
-    Some((replayed, month, book))
+    let work = work.filter(|_| listed);
+    let book = work.as_ref().and_then(|work| book_from(id, work, context));
+    let copy = work.filter(|_| book.is_none());
+    let copy = copy.and_then(|work| unlisted(id, &work, context));
+    Some((replayed, month, book, copy))
 }
 
 pub struct Works {
     pub books: Vec<Book>,
+    pub unlisted: Vec<Unlisted>,
     pub month: String,
 }
 
@@ -2172,7 +2191,8 @@ pub struct Works {
 /// `replay`, which later passes read instead: nothing to unpack and far less to parse.
 pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
     let started = std::time::Instant::now();
-    let mut works = Works { books: Vec::new(), month: String::new() };
+    let mut works =
+        Works { books: Vec::new(), unlisted: Vec::new(), month: String::new() };
     let partial = replay.with_extension("partial");
     let mut kept = (!replay.exists()).then(|| {
         let file = File::create(&partial).expect("create works replay");
@@ -2183,7 +2203,7 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
         None => open_location(&replay.to_string_lossy(), b"\n"),
     };
     let keeps = kept.is_some();
-    let absorb = |(replayed, month, book): WorkLine| {
+    let absorb = |(replayed, month, book, copy): WorkLine| {
         if let (Some(file), Some(line)) = (&mut kept, replayed) {
             file.write_all(line.as_bytes()).expect("write works replay");
         }
@@ -2191,6 +2211,7 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
             works.month = month;
         }
         works.books.extend(book);
+        works.unlisted.extend(copy);
     };
     scan_records(reader, b"\n", |line| work_line(line, context, keeps), absorb);
     if let Some(mut file) = kept {

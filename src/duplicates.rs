@@ -1,11 +1,11 @@
 //! Finds the books a language lists twice, see docs/pipeline.md.
 
-use crate::catalog::Entry;
+use crate::catalog::{BRAND_TAILS, Entry, title_key};
 use crate::dumps::{Authors, Book, Isbns};
 use crate::libraries::{folded, hash, match_key, writer_key};
 use crate::search::{edit_distance, tokenize};
 use crate::{LANGUAGES, parallel};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const SMALL_WORDS: [&str; 59] = [
     "the", "a", "an", "and", "of", "in", "to", "for", "with", "on", "der", "die", "das",
@@ -50,6 +50,9 @@ const EDITION_WORDS: [&str; 34] = [
     "개정판",
     "증보판",
 ];
+const GENRE_WORDS: [&str; 8] =
+    ["novel", "novela", "novella", "roman", "romanzo", "powiesc", "thriller", "memoir"];
+const YEAR_DIGITS: usize = 4;
 /// Their short titles often belong to volumes whose number a library left out.
 const ISBN_ONLY: [&str; 2] = ["ja", "zh"];
 const MIN_LETTERS: usize = 4;
@@ -106,6 +109,135 @@ impl Title {
                 || self.words == other.words
                 || self.is_misspelt(other))
     }
+}
+
+/// What follows the main title: a subtitle, or whatever stands behind a colon.
+#[derive(PartialEq, Eq, Hash)]
+pub struct Tail {
+    words: Vec<String>,
+    numbers: Vec<String>,
+}
+
+impl Tail {
+    pub fn of(title: &str, subtitle: &str) -> Tail {
+        let start = title.find([':', ';', '(', '/']).unwrap_or(title.len());
+        let behind = &title[start..];
+        let text = if behind.is_empty() { subtitle } else { behind };
+        let is_contents = text.contains('/');
+        let named = if is_contents { text.to_string() } else { outside_brackets(text) };
+
+        let mut words = tokenize(&folded(&named));
+        let is_empty_word = |word: &str| {
+            SMALL_WORDS.contains(&word)
+                || EDITION_WORDS.contains(&word)
+                || GENRE_WORDS.contains(&word)
+        };
+        words.retain(|word| !is_empty_word(word));
+        words.sort_unstable();
+        words.dedup();
+
+        let full = format!("{title} {subtitle}");
+        let digits = full.split(|letter: char| !letter.is_ascii_digit());
+        let mut numbers: Vec<String> = digits
+            .map(|number| number.trim_start_matches('0').to_string())
+            .filter(|number| (1..YEAR_DIGITS).contains(&number.len()))
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        Tail { words, numbers }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    /// A brand like `Chicken Soup for the Soul` alone is none of its many books.
+    pub fn is_like(&self, other: &Tail, is_brand: bool) -> bool {
+        let is_numbered = !self.numbers.is_empty() && !other.numbers.is_empty();
+        if is_numbered && self.numbers != other.numbers {
+            return false;
+        }
+        if self.is_empty() || other.is_empty() {
+            return !is_brand || self.words == other.words;
+        }
+        let shared = self.words.iter().filter(|word| other.words.contains(word)).count();
+        shared * 2 > self.words.len().min(other.words.len())
+    }
+}
+
+/// A work too little known to be listed, by hashes of what tells it from others.
+pub struct Unlisted {
+    work: u32,
+    title: u64,
+    tail: u32,
+    numbers: u32,
+}
+
+impl Unlisted {
+    pub fn of(book: (u32, &str, &str), author: u32, name: &str) -> Option<Unlisted> {
+        let (work, title, subtitle) = book;
+        let main = title_key(title, &[name]);
+        if main.is_empty() {
+            return None;
+        }
+        let tail = Tail::of(title, subtitle);
+        let short = |words: &[String]| match words {
+            [] => 0,
+            words => hash(&[words.join(" ").as_bytes()]) as u32 | 1,
+        };
+        Some(Unlisted {
+            work,
+            title: hash(&[&author.to_le_bytes(), main.as_bytes()]),
+            tail: short(&tail.words),
+            numbers: short(&tail.numbers),
+        })
+    }
+}
+
+/// The listed book each unlisted copy of it belongs to, by author and title.
+pub fn copies_of_listed(
+    unlisted: &[Unlisted],
+    books: &[Book],
+    authors: &Authors,
+) -> Vec<(u32, u32)> {
+    let identified = parallel::map(books, |book| {
+        let author = *book.authors.first()?;
+        let name = authors.get(author)?.name;
+        let listed = (book.work, book.title.as_str(), book.subtitle.as_str());
+        Some((Unlisted::of(listed, author, name)?, book.signal.readers()))
+    });
+    let mut listed: HashMap<u64, Vec<(Unlisted, u32)>> = HashMap::new();
+    for (book, readers) in identified.into_iter().flatten() {
+        listed.entry(book.title).or_default().push((book, readers));
+    }
+    let mut tails: HashMap<u64, HashSet<u32>> = HashMap::new();
+    for book in unlisted.iter().chain(listed.values().flatten().map(|(book, _)| book)) {
+        if book.tail != 0 && listed.contains_key(&book.title) {
+            tails.entry(book.title).or_default().insert(book.tail);
+        }
+    }
+
+    let owner = |copy: &Unlisted| {
+        let is_brand =
+            tails.get(&copy.title).is_some_and(|tails| tails.len() >= BRAND_TAILS);
+        let is_same = |book: &Unlisted| {
+            let is_open = !is_brand && (book.tail == 0 || copy.tail == 0);
+            book.numbers == copy.numbers && (book.tail == copy.tail || is_open)
+        };
+        let known = listed.get(&copy.title)?.iter().filter(|(book, _)| is_same(book));
+        let best = known.max_by_key(|(book, readers)| (book.tail == copy.tail, *readers));
+        best.map(|(book, _)| (copy.work, book.work))
+    };
+    parallel::map(unlisted, owner).into_iter().flatten().collect()
+}
+
+fn outside_brackets(text: &str) -> String {
+    let parts = text.split('(');
+    let outside = parts.enumerate().filter_map(|(index, part)| match index {
+        0 => Some(part),
+        _ => part.split_once(')').map(|(_, outside)| outside),
+    });
+    outside.collect::<Vec<_>>().join(" ")
 }
 
 struct Listed<'a> {
@@ -275,6 +407,66 @@ mod tests {
         ] {
             assert!(!is_like(left, right), "{left} / {right}");
         }
+    }
+
+    #[test]
+    fn tails_tell_the_books_of_one_main_title_apart() {
+        let is_like = |left: (&str, &str), right: (&str, &str), is_brand| {
+            Tail::of(left.0, left.1).is_like(&Tail::of(right.0, right.1), is_brand)
+        };
+        let harbour = ("The Harbour", "");
+        for (left, right) in [
+            (harbour, ("The Harbour: A Novel", "")),
+            (harbour, ("The Harbour (Coast Library)", "")),
+            (harbour, ("The Harbour", "how the coast was won")),
+            (("The Harbour (1941)", ""), ("The Harbour (Coast Library)", "")),
+            (
+                ("The Harbour", "coast stories of love"),
+                ("The Harbour: Coast stories", ""),
+            ),
+        ] {
+            assert!(is_like(left, right, false), "{left:?} / {right:?}");
+        }
+        for (left, right) in [
+            (("The Harbour", "Shadowland"), ("The Harbour", "Darkest Hour")),
+            (("The Harbour: (Book 2: Dawn)", ""), ("The Harbour: (Book 3: Dawn)", "")),
+            (("Harbour Tales (Gulls / Tide)", ""), ("Harbour Tales (Fog / Rain)", "")),
+        ] {
+            assert!(!is_like(left, right, false), "{left:?} / {right:?}");
+        }
+        assert!(!is_like(harbour, ("The Harbour", "Darkest Hour"), true));
+        assert!(is_like(harbour, ("The Harbour", "a novel"), true));
+    }
+
+    #[test]
+    fn unlisted_copies_belong_to_the_listed_book_of_their_author() {
+        let mut authors = Authors::default();
+        authors.add(7, "Mara Vell");
+        let book = |work, title: &str, subtitle: &str| Book {
+            work,
+            title: title.to_string(),
+            subtitle: subtitle.to_string(),
+            authors: vec![7],
+            ..Book::default()
+        };
+        let books = [
+            book(1, "The Harbour", ""),
+            book(2, "Coast Tales", "Gulls"),
+            book(3, "Coast Tales", "Tide"),
+            book(4, "Coast Tales", "Fog"),
+        ];
+        let unlisted = |work, title, subtitle, author| {
+            Unlisted::of((work, title, subtitle), author, "Mara Vell").unwrap()
+        };
+        let copies = [
+            unlisted(11, "Harbour: a novel", "", 7),
+            unlisted(12, "The Harbour", "", 8),
+            unlisted(13, "The Harbour", "book 2", 7),
+            unlisted(14, "Coast tales", "tide", 7),
+            unlisted(15, "Coast Tales", "Rain", 7),
+            unlisted(16, "Coast Tales", "", 7),
+        ];
+        assert_eq!(copies_of_listed(&copies, &books, &authors), [(11, 1), (14, 3)]);
     }
 
     #[test]

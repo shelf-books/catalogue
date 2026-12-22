@@ -417,7 +417,7 @@ fn number_stated_volumes(entries: &mut [Entry], books: &[Book]) {
 /// The books one language selects from the sources.
 fn build_language(job: &Job) -> Language {
     let code = LANGUAGES[job.language];
-    let mut entries = timed(&format!("{code} candidates"), || {
+    let (mut entries, copies) = timed(&format!("{code} candidates"), || {
         catalog::candidates(job.books, job.titles, job.authors, job.language)
     });
     localize(job, &mut entries);
@@ -431,6 +431,7 @@ fn build_language(job: &Job) -> Language {
         job.language,
     );
     merged.extend(catalog::merge_spellings(&mut entries, job.books));
+    merged.extend(copies);
     eprintln!("{code}: {} candidates, {} duplicates merged", entries.len(), merged.len());
     catalog::number_volumes(&mut entries, job.books);
     let aliases = libraries::with_merges(job.aliases, &merged);
@@ -842,9 +843,16 @@ fn scan_group(
     let unlisted = |book: &mut Book| book.eligible.is_empty();
     let claimants: Vec<Book> = books.extract_if(.., unlisted).collect();
     books.shrink_to_fit();
-    let kept = books.iter().chain(&claimants).map(|book| book.work).collect();
+    let copies = timed("find unlisted copies", || {
+        duplicates::copies_of_listed(&works.unlisted, &books, &base.authors)
+    });
+    drop(works.unlisted);
+    let kept = books.iter().chain(&claimants).map(|book| book.work);
+    let mut kept: HashSet<u32> = kept.collect();
     titles.keep_only(&kept);
+    kept.extend(copies.iter().map(|&(copy, _)| copy));
     isbns.keep_only(&kept);
+    eprintln!("{} unlisted copies of listed books", copies.len());
     eprintln!("dumps of {}, {} books", works.month, books.len());
     base.enrichment.wikidata.unlink_strangers(&books);
     base.enrichment.wikidata.drop_unpublished(&mut books, &base.facts);
@@ -879,6 +887,7 @@ fn scan_group(
         tags::fill_author_tags(&mut books);
         tags::rank_themes(&mut books);
     }
+    languages.iter().for_each(|&language| renamed[language].extend(&copies));
     let wikidata = &base.enrichment.wikidata;
     wikidata.find_original_years(&mut books, &titles, &base.authors);
     Group { titles, isbns, books, details, renamed, people }
