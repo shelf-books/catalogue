@@ -75,9 +75,11 @@ Anyone else harvests it with `scripts/lnb.py`, see the README.
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
+| `translations.tar.gz` | machine translations of descriptions, bios and titles |
 | `SHA256SUMS` | checksums of all of them |
 
-Machine translations are in <https://dl.shlf.bid/translations/>.
+Machine translations are in `translations.tar.gz`, one file per kind and language. A text must
+stay in it: books.bin only has the translations this archive holds.
 
 
 ### Extracts
@@ -131,7 +133,8 @@ only those languages' libraries and books are in memory.
    editions of a book state is left out.
    A title like `Harbour 5: The Storm` gives series and number if the author has that
    series and the number is free. Volumes without a number fill a gap if exactly as many are
-   missing and their years fit.
+   missing and their years fit. Titles lose the name of a series of three or more books:
+   `Fox Runner - Der Ruf des Falken` is `Der Ruf des Falken`.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
    translation.
 7. **Extras and people.** Identifiers, editions with publishers written one way per book,
@@ -189,6 +192,13 @@ Merged and redirected ids stay in `ids` and `author_ids` of books.bin, as do the
 library record of a book would have on its own, so old links keep working.
 
 ## App catalogues
+
+books.bin has no themes, as only phones show them: `catalogue sources` writes them to
+`themes/<language>.json` beside it (`themes.rs`), which is not published.
+
+`statistics.json` counts the books, descriptions and books with themes of each language. A
+release without themes, or with less than 80 % of what the last one had, fails
+(`statistics.rs`).
 
 `catalogue app` turns a books.bin into the files phones download (`app.rs`). Per language:
 

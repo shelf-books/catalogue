@@ -123,15 +123,13 @@ jobs:
           path: work/wikidata
       - name: Wikidata, Gutenberg and translations
         run: |
-          mkdir -p work/static work/translations work/wikidata
-          for name in wikidata.tar.gz gutenberg.rdf.gz; do
+          mkdir -p work/static work/wikidata
+          for name in wikidata.tar.gz gutenberg.rdf.gz translations.tar.gz; do
             curl --fail --location --retry 5 --retry-all-errors --continue-at - \
               --silent --show-error --output "work/static/$name" \
               "https://dl.shlf.bid/sources/$name"
           done
-          wget --quiet --execute robots=off --recursive --no-parent --no-directories \
-            --accept '*.bin' \
-            --directory-prefix work/translations https://dl.shlf.bid/translations/
+          tar --extract --gzip --file work/static/translations.tar.gz --directory work
           if [ ! -s work/wikidata/label.tsv ]; then
             tar --extract --gzip --file work/static/wikidata.tar.gz \
               --directory work/wikidata --strip-components 1
@@ -175,6 +173,7 @@ jobs:
               | xargs curl --fail --silent --show-error --retry 5 --remote-name-all \
                 --create-dirs --output-dir work/ranks
           done
+          gh release download --pattern statistics.json --dir work/ranks || true
 
       - name: Publish
         run: |
@@ -183,4 +182,5 @@ jobs:
           gh release create "catalogue-$RELEASE" --title "Catalogue $RELEASE" \
             --notes "books.bin in parts of 256 MiB (books.json), app catalogues (manifest.json)." \
             output/books.bin.* app/*.bin
-          gh release upload "catalogue-$RELEASE" output/books.json app/manifest.json
+          gh release upload "catalogue-$RELEASE" output/books.json \
+            app/manifest.json app/statistics.json

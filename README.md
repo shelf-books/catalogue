@@ -102,7 +102,9 @@ catalogue app <books dir> <output dir> <url> <earlier ranks dir>
 
 Reads a books.bin and writes, per language, a core, genre packs and ranks, plus
 `manifest.json` listing every file under `<url>`. `<earlier ranks dir>` holds the
-`<language>-ranks-*.bin` of the releases apps still use, so their ids keep working. See
+`<language>-ranks-*.bin` of the releases apps still use, so their ids keep working, and the
+`statistics.json` of the last release. Themes come from `<books dir>/themes/`, which
+`catalogue sources` writes. See
 [App catalogues](docs/pipeline.md#app-catalogues) for how books are chosen and split, and
 [docs/app.md](docs/app.md) for the releases the app depends on.
 

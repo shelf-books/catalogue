@@ -5,12 +5,15 @@ use catalogue::database::{self, PART_BYTES, Writer};
 use catalogue::libraries::{self, Source};
 use catalogue::model;
 use catalogue::sources::{self, Options};
+use catalogue::statistics;
 use catalogue::timed;
 use catalogue::union;
 use catalogue::{LANGUAGES, authors, language_index};
 use catalogue::{translations, write};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+
+const THEMES: &str = "themes";
 
 const USAGE: &str = "usage:
   catalogue sources --open-library <dir> --release <label> --output <dir> \
@@ -99,6 +102,7 @@ fn build(arguments: &[String]) {
         wikidata: options.wikidata.clone(),
         gutenberg: options.gutenberg.clone(),
         translations: options.translations.clone(),
+        themes: output.join(THEMES),
         parallel: options.parallel.unwrap_or(2),
     });
     eprintln!(
@@ -193,9 +197,12 @@ fn app(books: &Path, output: &Path, url: &str, earlier: &Path) {
     let catalogue = timed("read books", || model::Catalogue::read(&database));
     drop(database);
     std::fs::remove_dir_all(&work).expect("remove work directory");
-    let build = || catalogue::app::build(&catalogue, output, url, earlier);
-    let total = timed("app catalogues", build);
+    let themes = books.join(THEMES);
+    let build = || catalogue::app::build(&catalogue, output, url, earlier, &themes);
+    let counts = timed("app catalogues", build);
+    let total: usize = counts.values().map(|counts| counts.books).sum();
     eprintln!("{} of {} editions on phones", total, catalogue.editions.len());
+    statistics::check(&counts, output, earlier);
 }
 
 fn main() {

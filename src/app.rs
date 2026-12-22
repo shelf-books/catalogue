@@ -3,7 +3,8 @@ use crate::model::{Catalogue, Details, Edition};
 use crate::reader::{PACKS, Ranks};
 use crate::release::Series;
 use crate::segment::{self, Meta, Popularity, Work};
-use crate::{language_index, tags};
+use crate::statistics::{Counts, Languages};
+use crate::{language_index, tags, themes};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
@@ -43,10 +44,11 @@ struct Language<'a> {
     places: Vec<Option<(usize, u16)>>,
     credits: Vec<Vec<u32>>,
     authors: Authors,
+    themes: FxHashMap<u32, Vec<(u16, u8)>>,
 }
 
 impl<'a> Language<'a> {
-    fn new(catalogue: &'a Catalogue, index: usize) -> Language<'a> {
+    fn new(catalogue: &'a Catalogue, index: usize, themes: &Path) -> Language<'a> {
         let mut editions: Vec<&Edition> = catalogue
             .editions
             .iter()
@@ -91,7 +93,8 @@ impl<'a> Language<'a> {
             .map(|edition| edition.credits.iter().map(|credit| credit.author).collect());
         let credits = credits.collect();
         let code = &catalogue.languages[index];
-        Language { code, editions, details, series, places, credits, authors }
+        let themes = themes::read(themes, code);
+        Language { code, editions, details, series, places, credits, authors, themes }
     }
 
     fn work(&self, number: usize) -> Work<'_> {
@@ -106,13 +109,27 @@ impl<'a> Language<'a> {
             year: edition.year,
             cover: if is_open_library { edition.cover } else { 0 },
             tags: &edition.tags,
-            themes: &[],
+            themes: self.themes.get(&edition.work).map_or(&[], Vec::as_slice),
             series: self.places[number].map(|(slot, at)| (&self.series[slot], at)),
             description: &details.description,
             translated: details.translated,
             isbns: &details.isbns,
             library_cover: (!is_open_library && edition.cover != 0)
                 .then_some((edition.cover_source, edition.cover)),
+        }
+    }
+
+    fn counts(&self) -> Counts {
+        let is_described = |details: &&Details| !details.description.is_empty();
+        let is_themed = |edition: &&&Edition| {
+            self.themes.get(&edition.work).is_some_and(|themes| {
+                !tags::chosen_themes(&edition.tags, themes).is_empty()
+            })
+        };
+        Counts {
+            books: self.editions.len(),
+            descriptions: self.details.iter().filter(is_described).count(),
+            themed: self.editions.iter().filter(is_themed).count(),
         }
     }
 
@@ -293,8 +310,9 @@ fn build_language(
     output: &Path,
     url: &str,
     earlier: &Path,
-) -> (usize, Vec<Value>) {
-    let language = Language::new(catalogue, index);
+    themes: &Path,
+) -> (Counts, Vec<Value>) {
+    let language = Language::new(catalogue, index, themes);
     let release = catalogue.release.as_str();
     let write = |pack: &str, bytes: &[u8]| {
         entry(output, url, language.code, pack, release, bytes)
@@ -320,18 +338,25 @@ fn build_language(
         language.code,
         language.editions.len()
     );
-    (language.editions.len(), entries)
+    (language.counts(), entries)
 }
 
 /// Writes every language's core, genre packs and ranks to `output`, and `manifest.json`
-/// listing them under `url`. Old ids are kept if ranks in `earlier` list them. Returns how
-/// many editions the catalogues hold.
-pub fn build(catalogue: &Catalogue, output: &Path, url: &str, earlier: &Path) -> usize {
+/// listing them under `url`. Old ids are kept if ranks in `earlier` list them. Returns what
+/// the catalogues hold.
+pub fn build(
+    catalogue: &Catalogue,
+    output: &Path,
+    url: &str,
+    earlier: &Path,
+    themes: &Path,
+) -> Languages {
     std::fs::create_dir_all(output).expect("create output directory");
-    let built: Vec<(usize, Vec<Value>)> = (0..catalogue.languages.len())
-        .map(|index| build_language(catalogue, index, output, url, earlier))
+    let built: Vec<(Counts, Vec<Value>)> = (0..catalogue.languages.len())
+        .map(|index| build_language(catalogue, index, output, url, earlier, themes))
         .collect();
-    let total = built.iter().map(|(count, _)| count).sum();
+    let counts = built.iter().map(|(counts, _)| *counts);
+    let counts = catalogue.languages.iter().cloned().zip(counts).collect();
     let segments: Vec<Value> =
         built.into_iter().flat_map(|(_, entries)| entries).collect();
     let manifest = json!({
@@ -342,7 +367,7 @@ pub fn build(catalogue: &Catalogue, output: &Path, url: &str, earlier: &Path) ->
     let text =
         serde_json::to_string_pretty(&manifest).expect("serialize manifest") + "\n";
     std::fs::write(output.join("manifest.json"), text).expect("write manifest");
-    total
+    counts
 }
 
 /// books.bin keeps the logarithm of a score scaled to 0–1; the app takes the logarithm
@@ -401,8 +426,11 @@ mod tests {
         let output =
             std::env::temp_dir().join(format!("app-test-{}", std::process::id()));
         let earlier = output.with_extension("earlier");
-        build(&before, &earlier, "https://example.org", &std::env::temp_dir());
-        assert_eq!(build(&catalogue, &output, "https://example.org", &earlier), 3);
+        build(&before, &earlier, "https://example.org", &earlier, &earlier);
+        themes::write(&earlier, "en", [(5, vec![3, 0]), (6, Vec::new())].into_iter());
+        let url = "https://example.org";
+        let counts = build(&catalogue, &output, url, &earlier, &earlier)["en"];
+        assert_eq!((counts.books, counts.descriptions, counts.themed), (3, 3, 1));
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         assert_eq!(read.work_count(), 3);
@@ -414,6 +442,7 @@ mod tests {
         assert_eq!(read.series(6).expect("series").members, [5, 6]);
         assert_eq!(read.book(3).map(|book| book.work), Some(5));
         assert!(read.book(4).is_none(), "no phone has seen this id");
+        assert_eq!(read.book(5).map(|book| book.themes), Some(vec![3, 0]));
         let core = read.segments.iter().find(|segment| segment.pack == "core");
         let scanned = core.expect("core").isbn_owners();
         assert!(scanned.iter().any(|&(isbn, _)| isbn == 6000), "{scanned:?}");
@@ -437,7 +466,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-close-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org", &output);
+        build(&catalogue, &output, "https://example.org", &output, &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         let scores: Vec<f64> = (1..=4).map(|work| read.score(work)).collect();
@@ -459,7 +488,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-order-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org", &output);
+        build(&catalogue, &output, "https://example.org", &output, &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         for work in works {
