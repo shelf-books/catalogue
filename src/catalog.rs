@@ -1,7 +1,7 @@
 use crate::dumps::{
     Authors, Book, FLAG_COVER, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, FLAG_SCAN,
 };
-use crate::dumps::{Facts, Signal, TitleRecord, Titles};
+use crate::dumps::{FLAG_CHOSEN, Facts, Signal, TitleRecord, Titles};
 use crate::duplicates::Tail;
 use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
@@ -526,6 +526,21 @@ const ESSAY_MILLS: [&str; 21] = [
     "scholars' press",
 ];
 
+const SELF_PUBLISHERS: &[&str] = &[
+    "publishamerica",
+    "authorhouse",
+    "xlibris",
+    "iuniverse",
+    "1st books",
+    "1stbooks",
+    "trafford",
+    "writers club press",
+    "booksurge",
+    "adamant media",
+    "lulu.com",
+    "g.p.o.",
+];
+
 const PRINT_ON_DEMAND: &[&str] = &[
     "book on demand",
     "books on demand",
@@ -746,6 +761,10 @@ pub struct Traits {
     pub has_cover: bool,
 }
 
+/// Books of these years were in bookshops, whether or not anyone here has read them:
+/// they have ISBNs, and hardly any are self-published yet.
+const SHELVED_YEARS: std::ops::Range<u16> = 1970..2008;
+
 pub fn is_eligible(
     traits: &Traits,
     facts: &Facts,
@@ -768,7 +787,12 @@ pub fn is_eligible(
     let translated = facts.translated_languages & 1 << language != 0;
     let popular = score(traits, facts, signal, language) >= MIN_SCORE
         || translated && best_score(traits, facts, signal) >= MIN_SCORE;
-    named && published && described && wanted && !junk && popular
+    let has_cover = facts.has(FLAG_COVER) || traits.has_cover;
+    let shelved = has_cover
+        && facts.has(FLAG_ISBN)
+        && facts.has(FLAG_CHOSEN)
+        && SHELVED_YEARS.contains(&facts.first_year);
+    named && published && !junk && (described && wanted && popular || shelved)
 }
 
 fn best_score(traits: &Traits, facts: &Facts, signal: &Signal) -> f32 {
@@ -928,6 +952,13 @@ pub fn publisher_key(name: &str) -> String {
 pub fn is_essay_mill(publisher: &str) -> bool {
     let publisher = publisher.to_lowercase();
     ESSAY_MILLS.iter().any(|mill| publisher.contains(mill))
+}
+
+/// Neither prints on demand nor for the author.
+pub fn is_choosing(publisher: &str) -> bool {
+    let lowered = publisher.to_ascii_lowercase();
+    let is_paid = SELF_PUBLISHERS.iter().any(|paid| lowered.contains(paid));
+    !is_paid && !is_reprinter(publisher) && !is_essay_mill(publisher)
 }
 
 pub fn is_reprinter(publisher: &str) -> bool {
@@ -3846,6 +3877,35 @@ mod tests {
         assert!(eligible(both, english));
         assert!(eligible(both, german));
         assert!(!eligible(1 << english, german));
+    }
+
+    #[test]
+    fn unread_books_of_publishers_with_a_cover_are_eligible() {
+        let traits = Traits {
+            has_author: true,
+            good_title: true,
+            has_subjects: false,
+            bad_subject: false,
+            has_description: false,
+            has_cover: true,
+        };
+        let eligible = |first_year: u16, flags: u8| {
+            let mut language_editions = [0; LANGUAGE_COUNT];
+            language_editions[0] = 1;
+            let flags = FLAG_READABLE | FLAG_ISBN | flags;
+            let facts = Facts {
+                editions: 1,
+                languages: language_bit("eng"),
+                first_year,
+                language_editions,
+                flags,
+                ..Facts::default()
+            };
+            is_eligible(&traits, &facts, &Signal::default(), 0)
+        };
+        assert!(eligible(1994, FLAG_CHOSEN));
+        assert!(!eligible(1994, 0) && !eligible(2015, FLAG_CHOSEN));
+        assert!(is_choosing("Harbour Press") && !is_choosing("AuthorHouse"));
     }
 
     #[test]

@@ -89,6 +89,22 @@ pub struct Catalogue {
     pub machine_titles: FxHashMap<u32, Vec<(String, String)>>,
 }
 
+/// The ISBNs of the first editions, which a book states only when its own differ.
+fn printed_isbns(extras: &[u8]) -> Vec<u32> {
+    if extras.is_empty() {
+        return Vec::new();
+    }
+    let mut cursor = books::Cursor(extras);
+    cursor.pairs();
+    cursor.texts();
+    cursor.pairs();
+    cursor.texts();
+    cursor.text();
+    let count = cursor.number();
+    let printings = (0..count).map(|_| books::Printing::read(&mut cursor).isbn);
+    books::own_isbns(printings)
+}
+
 impl Details {
     pub fn is_empty(&self) -> bool {
         self.description.is_empty() && self.isbns.is_empty() && self.extras.is_empty()
@@ -100,7 +116,9 @@ impl Details {
         }
         let mut record = vec![u8::from(self.translated)];
         put_text(&mut record, &self.description);
-        put_numbers(&mut record, &self.isbns);
+        let is_repeated = printed_isbns(&self.extras) == self.isbns;
+        let isbns = if is_repeated { &[][..] } else { &self.isbns };
+        put_numbers(&mut record, isbns);
         put_pairs(&mut record, machine_titles);
         match self.extras.is_empty() {
             true => record.extend(EMPTY_EXTRAS),
@@ -120,12 +138,15 @@ impl Details {
         let mut cursor = Cursor(record);
         let translated = cursor.byte() == 1;
         let description = cursor.text();
-        let isbns = cursor.numbers();
+        let mut isbns = cursor.numbers();
         let machine_titles = cursor.pairs();
         let extras = match cursor.0 == EMPTY_EXTRAS {
             true => Vec::new(),
             false => cursor.0.to_vec(),
         };
+        if isbns.is_empty() {
+            isbns = printed_isbns(&extras);
+        }
         (Details { translated, description, isbns, extras }, machine_titles)
     }
 
@@ -393,5 +414,29 @@ impl Catalogue {
 
     pub fn language(&self, code: &str) -> Option<u8> {
         self.languages.iter().position(|known| known == code).map(|index| index as u8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sidecar::{Edition, Extras};
+
+    #[test]
+    fn isbns_the_editions_repeat_are_left_out_and_come_back() {
+        let printed =
+            |isbn: &str| Edition { isbn: isbn.to_string(), ..Edition::default() };
+        let editions = ["9783803121448", "", "9780950953113"].map(printed).to_vec();
+        let extras = Extras { editions, ..Extras::default() }.encode();
+        let own = printed_isbns(&extras);
+        assert_eq!(own.len(), 2);
+        for isbns in [own.clone(), vec![own[1], own[0]], vec![7]] {
+            let details = Details { isbns, extras: extras.clone(), ..Details::default() };
+            assert_eq!(Details::unpacked(&details.encode(&[])), details);
+        }
+        let repeated =
+            Details { isbns: own, extras: extras.clone(), ..Details::default() };
+        let stated = Details { isbns: vec![7], extras, ..Details::default() };
+        assert!(repeated.encode(&[]).len() < stated.encode(&[]).len());
     }
 }

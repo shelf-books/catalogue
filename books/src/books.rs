@@ -1,4 +1,5 @@
 use crate::Database;
+use crate::isbn::isbn_key;
 use crate::words::{ARTICLES, hash, tokenize};
 use bytemuck::{Pod, Zeroable};
 use std::cell::RefCell;
@@ -11,6 +12,9 @@ use zstd::zstd_safe::{DCtx, DDict, get_frame_content_size};
 pub const TITLE_END: u32 = u32::MAX - 1;
 pub const COVERED: u16 = 1 << 15;
 pub const POPULAR: usize = 2500;
+pub const OWN_ISBNS: usize = 3;
+/// Works with a higher number come from libraries, not from Open Library.
+pub const LIBRARY_WORKS: u32 = 1_000_000_000;
 const CARD_BYTES: usize = 128;
 
 #[repr(C)]
@@ -133,7 +137,8 @@ pub struct Details {
 }
 
 impl Details {
-    fn new(record: Vec<u8>) -> Details {
+    /// The record of a work, with its own id and ISBNs where the record leaves them out.
+    fn new(record: Vec<u8>, work: u32) -> Details {
         let mut bytes = Cursor(&record);
         let details = Details {
             translated: bytes.byte() == 1,
@@ -152,7 +157,15 @@ impl Details {
         (0..count).for_each(|_| Printing::read(&mut bytes).ignore());
         let printings = start..record.len() - bytes.0.len();
         let contributors = bytes.pairs();
-        Details { printings, contributors, record, ..details }
+        let mut details = Details { printings, contributors, record, ..details };
+        if details.isbns.is_empty() {
+            details.isbns = own_isbns(details.printings().map(|printing| printing.isbn));
+        }
+        let own = format!("ol:OL{work}W");
+        if work < LIBRARY_WORKS && !details.identifiers.contains(&own) {
+            details.identifiers.insert(0, own);
+        }
+        details
     }
 
     pub fn printings(&self) -> impl Iterator<Item = Printing<'_>> {
@@ -174,8 +187,12 @@ pub struct Printing<'a> {
     pub price: &'a str,
 }
 
+pub fn own_isbns<'a>(printed: impl Iterator<Item = &'a str>) -> Vec<u32> {
+    printed.filter_map(isbn_key).take(OWN_ISBNS).collect()
+}
+
 impl<'a> Printing<'a> {
-    fn read(bytes: &mut Cursor<'a>) -> Printing<'a> {
+    pub fn read(bytes: &mut Cursor<'a>) -> Printing<'a> {
         Printing {
             year: bytes.number(),
             publisher: bytes.text(),
@@ -579,7 +596,9 @@ impl Books {
     }
 
     pub fn details(&self, number: u32) -> Details {
-        self.record(&self.details, number).map(Details::new).unwrap_or_default()
+        let work = self.edition(number).work;
+        let record = self.record(&self.details, number);
+        record.map(|record| Details::new(record, work)).unwrap_or_default()
     }
 
     pub fn credit_name(&self, credit: u32) -> &str {

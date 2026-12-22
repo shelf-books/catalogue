@@ -202,7 +202,6 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
 }
 
 const OPEN_LIBRARY_COVER: u8 = 5;
-const OWN_ISBNS: usize = 3;
 
 fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
     let (work, book) = (&placed.work, placed.book);
@@ -218,7 +217,7 @@ fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
     let details = model::Details {
         translated: work.translated,
         description: work.description.to_string(),
-        isbns: work.isbns.iter().take(OWN_ISBNS).copied().collect(),
+        isbns: work.isbns.iter().take(::books::OWN_ISBNS).copied().collect(),
         extras: extras_of(job, placed).encode(),
     };
     let full_title = format!("{} {}", work.title, work.subtitle);
@@ -473,10 +472,14 @@ fn merged_isbns(job: &Job, merged: &HashMap<u32, Vec<u32>>) -> HashMap<u32, Vec<
     joined.collect()
 }
 
-fn open_library_ids(job: &Job, work: u32) -> Vec<u32> {
+fn merged_open_library_ids(job: &Job, work: u32) -> impl Iterator<Item = u32> {
     let merged = job.merged_ids.get(&work).into_iter().flatten().copied();
-    let ids = std::iter::once(work).chain(merged);
-    ids.filter(|&id| is_open_library(id)).collect()
+    merged.filter(|&id| is_open_library(id))
+}
+
+fn open_library_ids(job: &Job, work: u32) -> Vec<u32> {
+    let own = Some(work).filter(|&work| is_open_library(work));
+    own.into_iter().chain(merged_open_library_ids(job, work)).collect()
 }
 
 fn original_title(job: &Job, work: u32, details: Option<&Details>) -> String {
@@ -634,7 +637,7 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
     let details = job.details.get(&work.id);
     let linked = job.enrichment.wikidata.works.get(&work.id);
     let mut identifiers: Vec<String> =
-        open_library_ids(job, work.id).iter().map(|id| format!("ol:OL{id}W")).collect();
+        merged_open_library_ids(job, work.id).map(|id| format!("ol:OL{id}W")).collect();
     identifiers.extend(linked.map(|linked| format!("wikidata:Q{}", linked.item)));
     identifiers.extend(gutenberg_ids(job, work.id).iter().map(|id| format!("pg:{id}")));
     let own = |(language, edition): &(usize, Edition)| {

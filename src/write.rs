@@ -15,9 +15,9 @@ const TYPO_PREFIX: usize = 7;
 const COMMON_TERM: usize = 4;
 const FOREIGN_TITLES: usize = 20;
 const TITLE_END: u32 = u32::MAX - 1;
-const DICTIONARY_BYTES: usize = 112 << 10;
-const DICTIONARY_SAMPLES: usize = 20_000;
-const COMPRESSION: i32 = 12;
+const DICTIONARY_BYTES: usize = 1 << 20;
+const DICTIONARY_SAMPLES: usize = 40_000;
+const COMPRESSION: i32 = 19;
 const CHUNK: usize = 1 << 14;
 const COMPRESSED_BLOCK: usize = 1 << 16;
 
@@ -300,7 +300,7 @@ impl Vocabulary {
             .flat_map_iter(|(number, term)| {
                 let length = term.chars().count();
                 let removed = match postings[number].len() {
-                    0 => 0,
+                    0 | 1 => 0,
                     COMMON_TERM.. if length >= 5 => 2,
                     _ => 1,
                 };
@@ -396,6 +396,7 @@ fn compressed(
             zstd::bulk::Compressor::with_prepared_dictionary(&prepared).expect("zstd");
         compressor.include_contentsize(true).expect("zstd sizes");
         compressor.include_checksum(false).expect("zstd checksums");
+        compressor.include_dictid(false).expect("zstd dictionary ids");
         compressor
     };
     let (mut starts, mut bytes) = (vec![0], Vec::new());

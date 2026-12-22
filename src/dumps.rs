@@ -157,6 +157,8 @@ pub const FLAG_SCAN: u8 = 16;
 pub const FLAG_RECORDED: u8 = 32;
 /// Some edition is known from more than booksellers.
 pub const FLAG_SOURCED: u8 = 64;
+/// Some edition is of a publisher who chooses its books.
+pub const FLAG_CHOSEN: u8 = 128;
 const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
 /// A helper named as an author by fewer than one in this many editions is none.
 const COAUTHOR_SHARE: usize = 4;
@@ -1612,6 +1614,7 @@ fn edition_flags(edition: &Value) -> u8 {
         (!text(edition, "ocaid").is_empty(), FLAG_SCAN),
         (!is_announcement(edition), FLAG_RECORDED),
         (!is_from_sellers(edition), FLAG_SOURCED),
+        (strings(edition, "publishers").any(catalog::is_choosing), FLAG_CHOSEN),
     ];
     flags.iter().filter(|(set, _)| *set).fold(0, |all, (_, flag)| all | flag)
 }
