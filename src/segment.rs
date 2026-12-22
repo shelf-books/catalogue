@@ -1168,6 +1168,25 @@ mod tests {
             },
         ]);
         assert_eq!(found(&tie_ins, "harry potter"), [1, 2, 3]);
+        let starts = reader_catalogue(&[
+            Fixture {
+                series: Some("Lantern Isles"),
+                ..fixture(1, "The Keeper Files", "Rick Riordan", 5)
+            },
+            Fixture {
+                series: Some("Lantern Isles and the Tides"),
+                ..fixture(2, "The Ferry Thief", "Rick Riordan", 9)
+            },
+            Fixture {
+                series: Some("Lantern Isles Mysteries"),
+                ..fixture(3, "The Weeping Statue", "Ann Author", 9)
+            },
+            Fixture { series: Some("Ember"), ..fixture(4, "Ember", "Frank Herbert", 9) },
+            fixture(6, "Ember Rising", "Frank Herbert", 8),
+            fixture(7, "Star Crossed", "Heather Ember Macadam", 5),
+        ]);
+        assert_eq!(found(&starts, "lantern isles")[0], 2);
+        assert_eq!(found(&starts, "ember")[..2], [4, 6]);
         for (title, companion) in [
             ("The Hobbit and The Lord of the Rings", true),
             ("The Hobbit / The Lord of the Rings", true),

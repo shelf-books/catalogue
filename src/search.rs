@@ -314,14 +314,30 @@ impl<'a> Searcher<'a> {
         series.is_some_and(|series| tokenize(&series.name).join(" ") == query)
     }
 
-    fn series_bonus(&self, book: &Book, query: &str) -> f64 {
-        let Some(series) = self.catalogue.series(book.work) else {
-            return 0.0;
+    /// The best known first volume of the series the query names, or of a longer named one
+    /// by its author, as `Percy Jackson and the Olympians` is for `percy jackson`.
+    fn series_start<'b>(
+        &self,
+        books: &'b [(Book, f64)],
+        query: &str,
+    ) -> Option<&'b Book> {
+        let best_start = |is_named: &dyn Fn(&Book, &str) -> bool| {
+            let is_start = |book: &&Book| {
+                self.catalogue.series(book.work).is_some_and(|series| {
+                    series.members.first() == Some(&book.work)
+                        && is_named(book, &tokenize(&series.name).join(" "))
+                })
+            };
+            let popularity = |book: &Book| self.catalogue.popularity(book.work);
+            let starts = books.iter().map(|(book, _)| book).filter(is_start);
+            starts.max_by(|a, b| popularity(a).total_cmp(&popularity(b)))
         };
-        if tokenize(&series.name).join(" ") != query {
-            return 0.0;
-        }
-        if series.members.first() == Some(&book.work) { SERIES_START } else { 0.0 }
+        let named = best_start(&|_, name| name == query)?;
+        let longer = format!("{query} ");
+        best_start(&|book, name| {
+            let is_longer = name.starts_with(&longer);
+            name == query || is_longer && book.authors.first() == named.authors.first()
+        })
     }
 
     fn query_of(book: &Book, per_token: &[TokenScores]) -> Vec<String> {
@@ -361,7 +377,7 @@ impl<'a> Searcher<'a> {
             .collect()
     }
 
-    fn bonus(&self, book: &Book, per_token: &[TokenScores]) -> f64 {
+    fn bonus(&self, book: &Book, per_token: &[TokenScores], names_a_title: bool) -> f64 {
         let query = Self::query_of(book, per_token);
         let confidence: f64 = per_token
             .iter()
@@ -406,7 +422,9 @@ impl<'a> Searcher<'a> {
         if (1..size).contains(&title_hits) && size <= title_hits + author_hits {
             bonus += COMBO;
         }
-        if author_hits == size && title_hits < size {
+        let is_other_word =
+            completing && self.exact_frequency(last_token) >= SPARSE_EXACT;
+        if author_hits == size && title_hits < size && !names_a_title && !is_other_word {
             bonus += AUTHOR * confidence;
         }
         bonus
@@ -462,9 +480,14 @@ impl<'a> Searcher<'a> {
             books.iter().any(|(book, _)| self.is_in_series_named(book, &joined));
         let is_about_the_series = |book: &Book| {
             names_a_series
-                && tokenize(main_title(&book.title)).join(" ") == joined
+                && without_article(&tokenize(main_title(&book.title)).join(" "))
+                    == without_article(&joined)
                 && !self.is_in_series_named(book, &joined)
         };
+        let series_start = self.series_start(&books, &joined);
+        let names_a_title = series_start
+            .is_some_and(|book| tokenize(main_title(&book.title)).join(" ") == joined);
+        let series_start = series_start.map(|book| book.work);
         let mut ranked: Vec<(Book, f64)> = books
             .into_iter()
             .map(|(book, score)| {
@@ -477,10 +500,11 @@ impl<'a> Searcher<'a> {
                     (RANK_POPULARITY + POPULARITY) * popularity(book.work) * matched;
                 let is_companion = book.is_companion() || is_about_the_series(&book);
                 let penalty = if is_companion { COMPANION_PENALTY } else { 0.0 };
+                let is_start = series_start == Some(book.work);
                 let score = score
-                    + self.bonus(&book, &per_token)
+                    + self.bonus(&book, &per_token, names_a_title)
                     + boost
-                    + self.series_bonus(&book, &joined)
+                    + if is_start { SERIES_START } else { 0.0 }
                     - penalty;
                 (book, score)
             })

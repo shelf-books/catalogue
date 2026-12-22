@@ -339,6 +339,7 @@ impl<'a> Query<'a> {
         if !self.wants_companion && scored.iter().any(Scored::is_wanted_title) {
             scored.retain(|found| found.is_named || !found.is_companion);
         }
+        self.prefer_series(&mut scored);
 
         scored.sort_unstable_by_key(|found| {
             (found.group, found.is_foreign, found.language)
@@ -356,6 +357,28 @@ impl<'a> Query<'a> {
         hits.retain(|hit| hit.score >= relevant);
         hits
     }
+
+    /// Where the query names a series, its best known first volume comes first and other
+    /// books of that title, like an exhibition guide, count as companions.
+    fn prefer_series(&self, scored: &mut [Scored]) {
+        if !scored.iter().any(|found| found.is_in_series) {
+            return;
+        }
+        let popularity = |found: &&Scored| self.books.edition(found.edition).popularity;
+        let start = scored
+            .iter()
+            .filter(|found| found.is_first)
+            .max_by(|a, b| popularity(a).total_cmp(&popularity(b)))
+            .map(|found| found.group);
+        for found in scored {
+            if found.is_first && start == Some(found.group) {
+                found.score += SERIES_START;
+            }
+            if found.is_titled && !found.is_in_series && !found.is_companion {
+                found.score -= COMPANION;
+            }
+        }
+    }
 }
 
 struct Scored {
@@ -368,6 +391,9 @@ struct Scored {
     is_named: bool,
 
     is_foreign: bool,
+    is_titled: bool,
+    is_in_series: bool,
+    is_first: bool,
 }
 
 impl Scored {
@@ -412,6 +438,9 @@ impl<'a> Scorer<'a> {
             true => (card.title.as_slice(), card.subtitle.as_slice()),
             false => (card.main_title(), &[][..]),
         };
+        let is_in_series = self.is_query(&card.series);
+        let articles = &self.query.books.articles;
+        let own_title = without_article(card.main_title(), articles);
         Some(Scored {
             edition: number,
             group: edition.group,
@@ -420,6 +449,9 @@ impl<'a> Scorer<'a> {
             is_companion,
             is_named: self.names(title.iter().chain(subtitle)),
             is_foreign: self.is_foreign(),
+            is_titled: own_title == without_article(&self.terms, articles),
+            is_in_series,
+            is_first: is_in_series && self.is_first_of_series(edition),
         })
     }
 
@@ -438,9 +470,6 @@ impl<'a> Scorer<'a> {
         score += self.title_score();
         if edition.is_companion() {
             score -= COMPANION;
-        }
-        if self.is_first_of_series(edition) {
-            score += SERIES_START;
         }
         Some(score)
     }
@@ -498,18 +527,15 @@ impl<'a> Scorer<'a> {
         score
     }
 
-    fn is_first_of_series(&self, edition: &Edition) -> bool {
-        let Some(series) = edition.series() else {
-            return false;
-        };
+    fn is_query(&self, title: &[u32]) -> bool {
         let query = self.query.words.iter().map(|word| word.exact);
-        query.eq(self.card.series.iter().copied().map(Some))
-            && self
-                .query
-                .books
-                .volumes(series)
-                .first()
-                .is_some_and(|[_, group]| *group == edition.group)
+        query.eq(title.iter().copied().map(Some))
+    }
+
+    fn is_first_of_series(&self, edition: &Edition) -> bool {
+        let volumes = edition.series().map(|series| self.query.books.volumes(series));
+        let first = volumes.and_then(|volumes| volumes.first());
+        first.is_some_and(|[_, group]| *group == edition.group)
     }
 
     fn is_foreign(&self) -> bool {

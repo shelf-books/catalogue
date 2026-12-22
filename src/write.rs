@@ -787,6 +787,11 @@ mod tests {
                 edition(1, 1, 0, "The Quiet Harbour"),
                 edition(2, 1, 1, "Der stille Hafen"),
                 edition(3, 3, 0, "Salt Roads"),
+                Edition {
+                    series: None,
+                    popularity: 0.2,
+                    ..edition(4, 4, 0, "Harbour Tales: The Exhibition")
+                },
             ],
             series: vec![Series {
                 name: "Harbour Tales".into(),
@@ -806,7 +811,7 @@ mod tests {
         let books = books::Books::open(&directory).expect("read");
 
         assert_eq!(books.release, "2026-01-01");
-        assert_eq!(books.editions().len(), 3);
+        assert_eq!(books.editions().len(), 4);
         let group = books.group(1).expect("work 1");
         assert_eq!(books.members(group).len(), 2);
         let german = books.member(group, books.language("de").unwrap()).unwrap();
@@ -818,13 +823,18 @@ mod tests {
         let author = books.author_of_number(7).expect("author 7");
         assert_eq!(books.author(author).born, 1950);
         assert_eq!(books.author_name(author, None), "Mara Vell");
-        assert_eq!(books.author_works(author).len(), 2);
+        assert_eq!(books.author_works(author).len(), 3);
         let series = books.edition(german).series().expect("series");
         assert_eq!(books.series_name(series), "Harbour Tales");
         assert_eq!(books.languages[0].tags[0].slug, "sea");
         let hits =
             books::search::Query::new(&books, "quiet harbor").search(5, |_, _| true);
         assert_eq!(books.edition(hits[0].edition).group, group);
+        let hits =
+            books::search::Query::new(&books, "harbour tales").search(5, |_, _| true);
+        let ids: Vec<u32> =
+            hits.iter().map(|hit| books.id(books.edition(hit.edition).group)).collect();
+        assert_eq!(ids, [1, 3, 4], "volumes come before books about the series");
         std::fs::remove_dir_all(directory).expect("clean up");
     }
 }
