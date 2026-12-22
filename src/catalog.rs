@@ -2843,6 +2843,7 @@ pub fn candidates(
     let mut seen: HashMap<_, Vec<&Volume>> = HashMap::new();
     let mut matched: HashMap<(String, &String, u16), (bool, u32)> = HashMap::new();
     let mut aliases = Vec::new();
+    let mut covers: HashMap<u32, u32> = HashMap::new();
     let mut known_entries = known.iter();
     entries.retain(|entry| {
         let Some((key, writer, volume)) = known_entries.next() else { return false };
@@ -2867,8 +2868,14 @@ pub fn candidates(
             return true;
         };
         aliases.push((volume.work, kept));
+        if entry.cover > 0 {
+            covers.entry(kept).or_insert(entry.cover);
+        }
         false
     });
+    for entry in entries.iter_mut().filter(|entry| entry.cover == 0) {
+        entry.cover = covers.get(&books[entry.book].work).copied().unwrap_or(0);
+    }
     let is_library = |entry: &Entry| !is_open_library(books[entry.book].work);
     let read = entries.iter().filter(|entry| {
         let book = &books[entry.book];

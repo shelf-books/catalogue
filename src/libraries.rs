@@ -4228,11 +4228,14 @@ mod tests {
             titles.add((book.work, 1), &book.title, ("", 0), 2000);
         }
         titles.sort();
+        books[1].covers = vec![70];
         let (entries, copies) = catalog::candidates(&books, &titles, &authors, 1);
         let mut kept: Vec<&str> = entries.iter().map(|entry| &entry.title[..]).collect();
         kept.sort_unstable();
         assert_eq!(kept, ["Hannibal", "Ivanhoe", "Königliche Hoheit", "Tonio Kröger"]);
         assert_eq!(copies, [(2, 1), (6, 5), (SYNTHETIC + 4, 3)]);
+        let hannibal = entries.iter().find(|entry| entry.title == "Hannibal");
+        assert_eq!(hannibal.map(|entry| entry.cover), Some(70));
     }
 
     fn entries_of(

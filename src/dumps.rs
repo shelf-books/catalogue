@@ -2056,6 +2056,20 @@ struct Draft<'a> {
     signal: Signal,
 }
 
+const KNOWN_READERS: u32 = 20;
+const FIRST_STRAY: u16 = 1920;
+const STRAY_GAP: u16 = 5;
+
+/// The year three editions share, after a single one dated years before. For a book with
+/// readers that date is wrong; one hardly read was reissued.
+fn year_after_stray(dated: &[u16]) -> Option<u16> {
+    let &[first, launch, _, third, ..] = dated else {
+        return None;
+    };
+    let is_stray = first >= FIRST_STRAY && launch >= first + STRAY_GAP;
+    (is_stray && launch == third).then_some(launch)
+}
+
 fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     let facts = context.facts.of(id);
     let signal = context.signals.get(&id).copied().unwrap_or_default();
@@ -2092,8 +2106,9 @@ fn book_from(id: u32, work: &Value, context: &Context) -> Option<Book> {
     dated.sort_unstable();
     let is_possible = |year: u16| work_year(&[year], birth) > 0;
     let possible = years.iter().copied().filter(|&year| is_possible(year)).min();
+    let launch = year_after_stray(&dated).filter(|_| signal.readers() >= KNOWN_READERS);
     let first_year = match is_possible(facts.first_year) {
-        true => facts.launch_year(),
+        true => launch.unwrap_or_else(|| facts.launch_year()),
         false => possible.unwrap_or(0),
     };
     let year = work_year(&[published, first_year], birth);
@@ -2344,6 +2359,16 @@ mod tests {
         assert_eq!(launched(&[(1813, 1), (1894, 12)]), 1813);
         assert_eq!(launched(&[(0, 3), (2014, 1), (2016, 5)]), 2014);
         assert_eq!(launched(&[]), 0);
+    }
+
+    #[test]
+    fn a_single_edition_years_before_the_launch_is_a_stray() {
+        assert_eq!(year_after_stray(&[2000, 2011, 2011, 2011]), Some(2011));
+        assert_eq!(year_after_stray(&[2000, 2011, 2011, 2012]), None);
+        assert_eq!(year_after_stray(&[2000, 2000, 2011, 2011, 2011]), None);
+        assert_eq!(year_after_stray(&[1813, 1894, 1894, 1894]), None);
+        assert_eq!(year_after_stray(&[2009, 2011, 2011, 2011]), None);
+        assert_eq!(year_after_stray(&[]), None);
     }
 
     #[test]
