@@ -190,12 +190,11 @@ library record of a book would have on its own, so old links keep working.
    its most popular 62 % of editions, and all of them up to 20,000. About 4.1 of 6.5 million
    editions remain.
 2. **Core.** The most popular editions, as many as fit an allowance of
-   √(editions ÷ 100,000) MB, between 1 and 3 MB: about 3 MB and 33,000 books for English,
-   1 MB and 8,000 to 13,000 books for small languages. Core records are light: title,
-   authors, cover, year, tags, series and ISBNs for the scanner, but no description. The
-   cores of all languages together are small enough to ship with the app.
+   √(editions ÷ 100,000) MB, between 1 and 4 MB, with their descriptions: 4 MB and 15,000
+   books for English, 3 MB and 28,000 books for German, 1 MB and about 8,000 books for small
+   languages. The app ships with the cores of all languages, together about 50 MB.
 3. **Genre packs.** Every kept edition, the core ones too, in full. The app shows the copy
-   of an installed pack over the light one in the core. A book goes into the pack of its
+   of an installed pack over the one in the core. A book goes into the pack of its
    tags (`tags::pack_slug`):
 
    | Pack | Books |
@@ -214,9 +213,12 @@ library record of a book would have on its own, so old links keep working.
    A pack under 2 MB joins its parent (`comics`, `poetry`, `other` → `general`; `history`,
    `science`, `society`, `arts` → `nonfiction`), at last `general`. Where all of a
    language's books take less than 1 MB, they all go into the core and no pack is written.
-4. **Ranks.** Readers, ratings and popularity of every kept edition, the search terms, and
-   the old ids that lead to its works. Popularity is stored as a score up to 2,000, to a
-   tenth; the app takes its logarithm, which gives back the 0–1 of `books.bin`.
+4. **Ranks.** Readers, ratings and popularity of every kept edition, the search terms
+   that more than one book has, and the old ids that lead to its works. Popularity is stored
+   as a score up to 2,000 with three digits; the app takes its logarithm, which gives back
+   the 0–1 of `books.bin`. Of the old ids only those are kept that the ranks of a release
+   apps still use list (`<earlier ranks dir>`), as no phone holds another: all ids of merged
+   library records would take 200 MB. The app ships with the ranks too, about 40 MB.
 5. **Manifest.** `manifest.json` (format 2) lists every file with language, pack, release,
    size, SHA-256 and URL.
 

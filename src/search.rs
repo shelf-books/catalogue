@@ -188,11 +188,13 @@ impl<'a> Searcher<'a> {
             .collect()
     }
 
+    /// The ranks leave out words of a single book or author, so those are counted here.
     pub fn frequency(&self, text: &str) -> u32 {
-        match &self.catalogue.ranks {
-            Some(ranks) => ranks.frequency(text),
-            None => self.exact_frequency(text),
-        }
+        let ranks = self.catalogue.ranks.as_ref();
+        ranks
+            .map(|ranks| ranks.frequency(text))
+            .filter(|&count| count > 0)
+            .unwrap_or_else(|| self.exact_frequency(text))
     }
 
     fn exact_frequency(&self, text: &str) -> u32 {

@@ -18,7 +18,7 @@ const USAGE: &str = "usage:
 [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue extract <output>.records.gz <name>=<file>[,<file>]...
   catalogue union <output dir> <union>=<dump>...
-  catalogue app <books dir> <output dir> <url>
+  catalogue app <books dir> <output dir> <url> <earlier ranks dir>
   catalogue check <dir>";
 
 fn usage() -> ! {
@@ -185,7 +185,7 @@ fn union(arguments: &[String]) {
     union::extract(Path::new(output), &inputs);
 }
 
-fn app(books: &Path, output: &Path, url: &str) {
+fn app(books: &Path, output: &Path, url: &str, earlier: &Path) {
     let work = output.join("work");
     std::fs::create_dir_all(&work).expect("create work directory");
     let database = timed("map books", || database::open(books, &work))
@@ -193,8 +193,8 @@ fn app(books: &Path, output: &Path, url: &str) {
     let catalogue = timed("read books", || model::Catalogue::read(&database));
     drop(database);
     std::fs::remove_dir_all(&work).expect("remove work directory");
-    let total =
-        timed("app catalogues", || catalogue::app::build(&catalogue, output, url));
+    let build = || catalogue::app::build(&catalogue, output, url, earlier);
+    let total = timed("app catalogues", build);
     eprintln!("{} of {} editions on phones", total, catalogue.editions.len());
 }
 
@@ -203,8 +203,9 @@ fn main() {
     match arguments.first().map(String::as_str) {
         Some("sources") => build(&arguments[1..]),
         Some("extract") => extract(&arguments[1..]),
-        Some("app") if arguments.len() == 4 => {
-            app(Path::new(&arguments[1]), Path::new(&arguments[2]), &arguments[3])
+        Some("app") if arguments.len() == 5 => {
+            let [books, output, earlier] = [1, 2, 4].map(|at| Path::new(&arguments[at]));
+            app(books, output, &arguments[3], earlier)
         }
         Some("union") => union(&arguments[1..]),
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),

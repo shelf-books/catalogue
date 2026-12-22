@@ -165,9 +165,21 @@ jobs:
           target/release/catalogue check output
           echo "RELEASE=$release" >> "$GITHUB_ENV"
 
+      - name: Ranks of the releases apps still use
+        run: |
+          for release in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4; do
+            files=https://dl.shlf.bid/catalogue-$release
+            curl --fail --silent --show-error --retry 5 "$files/manifest.json" \
+              | jq --raw-output '.segments[] | select(.pack == "ranks") | .id' \
+              | sed "s|.*|$files/&.bin|" \
+              | xargs curl --fail --silent --show-error --retry 5 --remote-name-all \
+                --create-dirs --output-dir work/ranks
+          done
+
       - name: Publish
         run: |
-          target/release/catalogue app output app "https://dl.shlf.bid/catalogue-$RELEASE"
+          target/release/catalogue app output app \
+            "https://dl.shlf.bid/catalogue-$RELEASE" work/ranks
           gh release create "catalogue-$RELEASE" --title "Catalogue $RELEASE" \
             --notes "books.bin in parts of 256 MiB (books.json), app catalogues (manifest.json)." \
             output/books.bin.* app/*.bin

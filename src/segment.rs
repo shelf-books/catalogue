@@ -681,7 +681,8 @@ pub fn ranks(
     aliases: &[(u32, u32)],
 ) -> Vec<u8> {
     let (order, _) = author_slots(works);
-    let terms = collect_terms(works, &order, authors);
+    let mut terms = collect_terms(works, &order, authors);
+    terms.retain(|_, lists| lists.titles.len() + lists.authors.len() > 1);
     let meta_lines = [
         ("format", VERSION.to_string()),
         ("language", crate::LANGUAGES[language].to_string()),
@@ -1022,7 +1023,8 @@ mod tests {
             (popularity.score, popularity.readers, popularity.rating),
             (12.5, 30, 4.25)
         );
-        assert_eq!((ranks.frequency("emma"), ranks.alias(1_000_000_001)), (1, Some(4)));
+        assert_eq!(ranks.alias(1_000_000_001), Some(4));
+        assert_eq!((ranks.frequency("emma"), ranks.frequency("novels")), (0, 2));
     }
 
     #[test]

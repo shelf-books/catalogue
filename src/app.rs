@@ -1,18 +1,18 @@
 use crate::dumps::Authors;
 use crate::model::{Catalogue, Details, Edition};
-use crate::reader::PACKS;
+use crate::reader::{PACKS, Ranks};
 use crate::release::Series;
 use crate::segment::{self, Meta, Popularity, Work};
 use crate::{language_index, tags};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const OPEN_LIBRARY_COVER: u8 = 5;
 const CORE_MIN_BYTES: f64 = 1_000_000.0;
-const CORE_MAX_BYTES: f64 = 3_000_000.0;
+const CORE_MAX_BYTES: f64 = 4_000_000.0;
 const CORE_SCALE_EDITIONS: f64 = 100_000.0;
 const CORE_WORKS: usize = 12_000;
 const CORE_ROUNDS: usize = 8;
@@ -25,6 +25,7 @@ const KEPT_SHARE: f64 = 0.62;
 const MIN_KEPT: usize = 20_000;
 /// The best score of the ranks, which store scores to a tenth.
 const BEST_RANK_SCORE: f32 = 2000.0;
+const SCORE_DIGITS: f32 = 3.0;
 
 /// How many of a language's editions go on phones: its most popular share, but at least
 /// `MIN_KEPT` or all it has.
@@ -93,9 +94,7 @@ impl<'a> Language<'a> {
         Language { code, editions, details, series, places, credits, authors }
     }
 
-    /// The work of an edition; a light one leaves out the description, which its genre
-    /// pack carries. ISBNs stay for the scanner.
-    fn work(&self, number: usize, light: bool) -> Work<'_> {
+    fn work(&self, number: usize) -> Work<'_> {
         let (edition, details) = (self.editions[number], &self.details[number]);
         let is_open_library = edition.cover_source == OPEN_LIBRARY_COVER;
         Work {
@@ -109,8 +108,8 @@ impl<'a> Language<'a> {
             tags: &edition.tags,
             themes: &[],
             series: self.places[number].map(|(slot, at)| (&self.series[slot], at)),
-            description: if light { "" } else { &details.description },
-            translated: details.translated && !light,
+            description: &details.description,
+            translated: details.translated,
             isbns: &details.isbns,
             library_cover: (!is_open_library && edition.cover != 0)
                 .then_some((edition.cover_source, edition.cover)),
@@ -124,18 +123,9 @@ impl<'a> Language<'a> {
         sorted
     }
 
-    fn segment(
-        &self,
-        pack: &str,
-        release: &str,
-        numbers: &[usize],
-        light: bool,
-    ) -> Vec<u8> {
-        let works: Vec<Work> = self
-            .by_work(numbers)
-            .into_iter()
-            .map(|number| self.work(number, light))
-            .collect();
+    fn segment(&self, pack: &str, release: &str, numbers: &[usize]) -> Vec<u8> {
+        let works: Vec<Work> =
+            self.by_work(numbers).into_iter().map(|number| self.work(number)).collect();
         let language = language_index(self.code);
         let meta = Meta { language, pack, month: release, base: release };
         segment::segment(&meta, &works, &[], &self.authors)
@@ -144,8 +134,7 @@ impl<'a> Language<'a> {
     fn ranks(&self, release: &str, aliases: &[(u32, u32)]) -> Vec<u8> {
         let all: Vec<usize> = (0..self.editions.len()).collect();
         let numbers = self.by_work(&all);
-        let works: Vec<Work> =
-            numbers.iter().map(|&number| self.work(number, true)).collect();
+        let works: Vec<Work> = numbers.iter().map(|&number| self.work(number)).collect();
         let rows: Vec<Popularity> = numbers
             .iter()
             .map(|&number| self.editions[number])
@@ -175,7 +164,7 @@ impl<'a> Language<'a> {
         let mut best = (0, Vec::new());
         for _ in 0..CORE_ROUNDS {
             let numbers: Vec<usize> = (0..count).collect();
-            let bytes = self.segment("core", release, &numbers, true);
+            let bytes = self.segment("core", release, &numbers);
             let fits = bytes.len() <= allowed;
             if fits && count >= best.0 {
                 best = (count, bytes.clone());
@@ -225,7 +214,7 @@ impl<'a> Language<'a> {
                 let numbers =
                     packs.iter().enumerate().filter(|(_, known)| **known == pack);
                 let numbers: Vec<usize> = numbers.map(|(at, _)| at).collect();
-                (pack, self.segment(pack, release, &numbers, false))
+                (pack, self.segment(pack, release, &numbers))
             })
             .collect()
     }
@@ -239,8 +228,24 @@ fn shortened(name: &str) -> &str {
     &name[..end]
 }
 
-/// Old ids that lead to a work of the language: aliases and the unified ids of its works.
-fn aliases(catalogue: &Catalogue, language: &Language) -> Vec<(u32, u32)> {
+/// The works that the ranks in `earlier`, of the releases apps still use, have listed.
+fn shown_before(earlier: &Path, code: &str) -> FxHashSet<u32> {
+    let files = std::fs::read_dir(earlier).expect("read earlier ranks").flatten();
+    let prefix = format!("{code}-ranks-");
+    files
+        .filter(|file| file.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|file| Ranks::open(&file.path()).expect("earlier ranks"))
+        .flat_map(|ranks| ranks.rows())
+        .map(|(work, _)| work)
+        .collect()
+}
+
+/// Ids a phone may still hold that now lead to another work of the language.
+fn aliases(
+    catalogue: &Catalogue,
+    language: &Language,
+    shown: &FxHashSet<u32>,
+) -> Vec<(u32, u32)> {
     let works: FxHashMap<u32, u32> =
         language.editions.iter().map(|edition| (edition.unified, edition.work)).collect();
     let unified = works.iter().filter(|(unified, work)| unified != work);
@@ -250,7 +255,7 @@ fn aliases(catalogue: &Catalogue, language: &Language) -> Vec<(u32, u32)> {
         .filter_map(|(&id, unified)| Some((id, *works.get(unified)?)));
     let mut aliases: Vec<(u32, u32)> =
         unified.map(|(&unified, &work)| (unified, work)).chain(old).collect();
-    aliases.retain(|(from, to)| from != to);
+    aliases.retain(|(from, to)| from != to && shown.contains(from));
     aliases.sort_unstable();
     aliases.dedup_by_key(|(from, _)| *from);
     aliases
@@ -287,6 +292,7 @@ fn build_language(
     index: usize,
     output: &Path,
     url: &str,
+    earlier: &Path,
 ) -> (usize, Vec<Value>) {
     let language = Language::new(catalogue, index);
     let release = catalogue.release.as_str();
@@ -299,15 +305,16 @@ fn build_language(
     if rest > 0 && rest < FOLDED_BYTES {
         core = language.editions.len();
         let all: Vec<usize> = (0..core).collect();
-        bytes = language.segment("core", release, &all, false);
+        bytes = language.segment("core", release, &all);
         packs.clear();
     }
     let mut entries = vec![write("core", &bytes)];
     for (pack, bytes) in packs {
         entries.push(write(pack, &bytes));
     }
-    entries
-        .push(write("ranks", &language.ranks(release, &aliases(catalogue, &language))));
+    let shown = shown_before(earlier, language.code);
+    let aliases = aliases(catalogue, &language, &shown);
+    entries.push(write("ranks", &language.ranks(release, &aliases)));
     eprintln!(
         "{}: {} editions, {core} in the core",
         language.code,
@@ -317,11 +324,12 @@ fn build_language(
 }
 
 /// Writes every language's core, genre packs and ranks to `output`, and `manifest.json`
-/// listing them under `url`. Returns how many editions the catalogues hold.
-pub fn build(catalogue: &Catalogue, output: &Path, url: &str) -> usize {
+/// listing them under `url`. Old ids are kept if ranks in `earlier` list them. Returns how
+/// many editions the catalogues hold.
+pub fn build(catalogue: &Catalogue, output: &Path, url: &str, earlier: &Path) -> usize {
     std::fs::create_dir_all(output).expect("create output directory");
     let built: Vec<(usize, Vec<Value>)> = (0..catalogue.languages.len())
-        .map(|index| build_language(catalogue, index, output, url))
+        .map(|index| build_language(catalogue, index, output, url, earlier))
         .collect();
     let total = built.iter().map(|(count, _)| count).sum();
     let segments: Vec<Value> =
@@ -338,9 +346,11 @@ pub fn build(catalogue: &Catalogue, output: &Path, url: &str) -> usize {
 }
 
 /// books.bin keeps the logarithm of a score scaled to 0–1; the app takes the logarithm
-/// itself, of a score it reads to a tenth.
+/// itself, of a score it reads to a tenth. Three digits keep the order and compress well.
 fn rank_score(popularity: f32) -> f32 {
-    (1.0 + BEST_RANK_SCORE).powf(popularity) - 1.0
+    let score = (1.0 + BEST_RANK_SCORE).powf(popularity) - 1.0;
+    let unit = 10f32.powf((score.max(1.0).log10()).floor() + 1.0 - SCORE_DIGITS);
+    (score / unit).round() * unit
 }
 
 #[cfg(test)]
@@ -379,12 +389,20 @@ mod tests {
                 name: "Moon".to_string(),
                 volumes: vec![(1, 5), (2, 6)],
             }],
-            ids: FxHashMap::from_iter([(3, 5)]),
+            ids: FxHashMap::from_iter([(3, 5), (4, 5)]),
+            ..Catalogue::default()
+        };
+        let before = Catalogue {
+            release: "2000-01-01".to_string(),
+            languages: vec!["en".to_string()],
+            editions: vec![edition(3, "Moon Garden", 0.9)],
             ..Catalogue::default()
         };
         let output =
             std::env::temp_dir().join(format!("app-test-{}", std::process::id()));
-        assert_eq!(build(&catalogue, &output, "https://example.org"), 3);
+        let earlier = output.with_extension("earlier");
+        build(&before, &earlier, "https://example.org", &std::env::temp_dir());
+        assert_eq!(build(&catalogue, &output, "https://example.org", &earlier), 3);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         assert_eq!(read.work_count(), 3);
@@ -395,6 +413,7 @@ mod tests {
         );
         assert_eq!(read.series(6).expect("series").members, [5, 6]);
         assert_eq!(read.book(3).map(|book| book.work), Some(5));
+        assert!(read.book(4).is_none(), "no phone has seen this id");
         let core = read.segments.iter().find(|segment| segment.pack == "core");
         let scanned = core.expect("core").isbn_owners();
         assert!(scanned.iter().any(|&(isbn, _)| isbn == 6000), "{scanned:?}");
@@ -402,6 +421,7 @@ mod tests {
             std::fs::read_to_string(output.join("manifest.json")).expect("manifest");
         assert!(manifest.contains("en-core-2000-01-02") && manifest.contains("en-ranks"));
         std::fs::remove_dir_all(output).expect("remove output");
+        std::fs::remove_dir_all(earlier).expect("remove earlier");
     }
 
     #[test]
@@ -417,7 +437,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-close-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org");
+        build(&catalogue, &output, "https://example.org", &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         let scores: Vec<f64> = (1..=4).map(|work| read.score(work)).collect();
@@ -439,7 +459,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-order-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org");
+        build(&catalogue, &output, "https://example.org", &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         for work in works {
