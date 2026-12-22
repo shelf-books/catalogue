@@ -7,6 +7,7 @@ exists. Needed are:
 | --- | --- |
 | `catalogue-2026-12-03-1` | app 1.8.0, which is built with it (`catalogueRelease` in `app/build.gradle.kts`) |
 | `catalogue-2026-12-12`, `catalogue-2026-12-13`, `catalogue-2026-12-13-4` | app 1.8.0, which updates from `dl.shlf.bid/catalogue/`: that is `2026-12-13-4`, whose `manifest.json` also names packs of the other two |
+| `catalogue-2026-12-21-25` | app 1.9.0, which is built with it |
 | the newest | the website, the crawler and the next app |
 
 - Apps up to 1.7.0 read the releases of `shelf-books/android` on GitHub, not `dl.shlf.bid`.
