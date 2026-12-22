@@ -14,5 +14,7 @@ exists. Needed are:
   They are built with `2026-09-18`, `2026-10-07`, `2026-10-10`, `2026-10-17`, `2026-10-31`,
   `2026-11-03`, `2026-11-17-1` and `2026-11-25`.
 - Before deleting a release, look for its name in the `url`s of every kept `manifest.json`.
-- A new app version adds the release it is built with. Once `dl.shlf.bid/catalogue/` moves on,
-  1.8.0 follows it and the three December releases can go.
+- A new app version adds the release it is built with.
+- `dl.shlf.bid/catalogue/` stays on `2026-12-13-4` until most people use 1.9.0: 1.8.0 deletes
+  downloaded packs a manifest lacks, like `nonfiction`, and does not know the packs that
+  replace it. Once it moves on, the three December releases can go.
