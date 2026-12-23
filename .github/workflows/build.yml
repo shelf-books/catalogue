@@ -87,9 +87,6 @@ jobs:
 
   build:
     needs: [extract, openlibrary, wikidata]
-    if: >-
-      !cancelled() && needs.openlibrary.result == 'success'
-      && needs.wikidata.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
