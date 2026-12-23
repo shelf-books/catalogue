@@ -40,7 +40,7 @@ done
 "$catalogue" check output
 
 # Ranks of the releases apps still use.
-for earlier in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4; do
+for earlier in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4 2026-12-23; do
   files=https://dl.shlf.bid/catalogue-$earlier
   for id in $(fetch "$files/manifest.json" |
     jq --raw-output '.segments[] | select(.pack == "ranks") | .id'); do
