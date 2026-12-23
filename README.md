@@ -49,18 +49,16 @@ catalogue extract <output>.records.gz <name>=<file>[,<file>]...
 
 ### 2. Build books.bin
 
-A release is built in two steps, because the homeserver has more memory and time than
-GitHub's runners. GitHub makes the extracts, the homeserver builds, and this computer
-publishes, so the homeserver needs no token:
+GitHub makes the extracts, because its runners work on all sources at once. The homeserver
+downloads them, builds and publishes, with a token in `/etc/shelf-build/github-token`:
 
 ```sh
-gh workflow run build.yml                     # the extracts, 1 to 2 hours
+gh workflow run extract.yml                   # 1 to 2 hours
 scripts/homeserver.sh start <run id> [lt ru]  # about 2 hours; languages that may lose books
 scripts/homeserver.sh publish                 # once /srv/catalogue/done exists there
 ```
 
-`gh workflow run build.yml -f build=true` does it all on GitHub instead. Both run
-`scripts/build.sh`, which calls:
+`start` runs `scripts/build.sh`, which calls:
 
 ```sh
 catalogue sources --open-library <dir> --release <label> --output <dir> \
