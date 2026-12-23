@@ -13,7 +13,7 @@ fetch() {
 
 mkdir -p work/static work/ranks
 for name in wikidata.tar.gz gutenberg.rdf.gz translations.tar.gz; do
-  fetch --output "work/static/$name" "https://dl.shlf.bid/sources/$name"
+  fetch --output "work/static/$name" "https://dl.shlf.bid/sources/$name?$(date +%s)"
 done
 tar -xzf work/static/translations.tar.gz -C work
 if [ ! -s work/wikidata/label.tsv ]; then
