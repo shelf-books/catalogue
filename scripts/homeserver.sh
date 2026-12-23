@@ -38,7 +38,7 @@ start() {
     rm -rf output app done work/extracts work/wikidata work/build
     mkdir -p work/extracts work/wikidata work/openlibrary
     if [ ! -e swap ]; then
-      fallocate -l 16G swap && chmod 600 swap && mkswap swap && swapon swap
+      fallocate -l 32G swap && chmod 600 swap && mkswap swap && swapon swap
     fi"
   tar --create --directory "${CARGO_TARGET_DIR:-target}/$target/release" catalogue |
     ssh "$host" "tar -x -C $directory"

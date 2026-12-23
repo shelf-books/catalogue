@@ -732,6 +732,11 @@ pub fn is_open_library(id: u32) -> bool {
 }
 
 impl Record {
+    /// Can be a book of its own.
+    fn is_usable(&self) -> bool {
+        self.author > 0 && !self.joins_only
+    }
+
     fn is_late(&self) -> bool {
         self.source.is_late(self.language)
     }
@@ -2649,14 +2654,15 @@ fn named_authors(
 }
 
 fn usable_isbns(records: &[Record]) -> impl Iterator<Item = u32> {
-    let usable = records.iter().filter(|record| record.author > 0 && !record.joins_only);
+    let usable = records.iter().filter(|record| record.is_usable());
     usable.flat_map(|record| record.isbns.iter().copied())
 }
 
 impl Library {
     /// Loads at most `LOADS` dumps at a time; sources reading the same files share a scan.
     /// Late records mostly repeat the others, so they follow one dump after the other, each
-    /// with only the records that have an ISBN no dump before it has.
+    /// with only the records that have an ISBN no dump before it has. Pooled records also
+    /// need an author.
     pub fn load(
         sources: &[(Source, String)],
         languages: &[usize],
@@ -2683,7 +2689,8 @@ impl Library {
             let part = cached_source(&sources, location, cache, &|record| {
                 let pooled = record.source.is_pooled(record.language);
                 record.is_late()
-                    && (!pooled || languages.contains(&record.language))
+                    && (!pooled
+                        || record.is_usable() && languages.contains(&record.language))
                     && record.isbns.iter().any(|isbn| !known.contains(isbn))
             });
             known.extend(usable_isbns(&part));
@@ -5715,6 +5722,7 @@ mod tests {
                 &[
                     held(Source::Skc, german, 4),
                     held(Source::Skc, crate::language_index("cs"), 5),
+                    Record { author: 0, ..held(Source::Skc, german, 6) },
                 ],
             ),
         ];
