@@ -53,6 +53,14 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Hungarian National Museum library | `hnm` | CC0 | static (OAI-PMH harvest) |
 | Norwegian national bibliography (Nasjonalbiblioteket via Sikt) | `nb` | NLOD 2.0 | static (OAI-PMH harvest) |
 | ÖNB Austria | `onb` | CC0 | static (OAI-PMH harvest) |
+| Princeton University Library | `princeton` | CC0 | lib-jobs.princeton.edu (2023) |
+| University of Michigan Library | `michigan` | CC0 | archive.org (2010) |
+| HathiTrust | `hathi` | CC0 for its own share, others may have limits | hathitrust.org (Hathifiles) |
+| Seattle Public Library | `seattle` | public domain | data.seattle.gov |
+| DOAB open access books | `doab` | CC0 | directory.doabooks.org |
+| UFG, Federal University of Goiás, Brazil | `ufg` | CC BY | dados.ufg.br (2023) |
+| National Central Library and union catalogue, Taiwan | `taiwan` | Open Government Data License 1.0 | data.gov.tw (7502, 27311) |
+| Polish ISBN agency (e-ISBN) | `eisbn` | open data portal dane.gov.pl, licence not stated | static (API harvest) |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
@@ -67,6 +75,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `bne-monomodernas.mrc.zst.part00`, `bne-persona.mrc.zst.part00`, `bne-recelectronicos.mrc.zst.part00` | BNE |
 | `Fennica-bib-<date>.zip` | Fennica |
 | `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
+| `eisbn.xml.gz` | Polish ISBN agency, made with `scripts/marcxml.py` |
 | `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
@@ -86,10 +95,15 @@ descriptions, subjects. An extract is a small fraction of its dump, so the build
 every library next to the Open Library dumps. When the build loads an extract it keeps the
 records of the library names it is given.
 
-The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), and `hbz`
-mostly repeat the other libraries. They are loaded last, one after the other, and only add
-records with an ISBN that no library before them has. The 16 `SHARED_LANGUAGES`, which have
-no large library of their own, take every record of the first five but `yale`.
+Sources without MARC records are converted to MARCXML first (`scripts/marcxml.py`), so one
+parser reads them all.
+
+The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), `hbz`, and
+the sources from `princeton` to `eisbn` in the table above mostly repeat the other
+libraries. They are loaded last, one after the other, and only add records with an ISBN that
+no library before them has. The 16 `SHARED_LANGUAGES`, which have no large library of their
+own, take every record of the first five but `yale`. The prices of records that are left out
+are kept by ISBN and fill the editions that have none.
 
 ## Selecting books per language
 

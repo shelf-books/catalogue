@@ -2,6 +2,7 @@ use crate::LANGUAGES;
 use crate::catalog;
 use crate::cyrillic::{cyrillic, marked_cyrillic, unmixed};
 use crate::dumps;
+use crate::indic::indic_script;
 use crate::libraries::{
     self, COMIC, EBOOK, ERB_IDS, HARDCOVER, MAX_VOLUME, Record, SYNTHETIC, Source, clean,
     first_number, folded, format_of, hash, is_genre, is_numbered_genre, match_key,
@@ -1393,7 +1394,7 @@ fn language_of(marc: &Marc) -> Option<usize> {
 
 /// A record of a source that feeds several catalogues. Languages with a script of their
 /// own read the original-script 880 fields and keep only what is written in it: Library
-/// of Congress romanisation is turned back where that is reliable (`cyrillic.rs`), a
+/// of Congress romanisation is turned back where that is reliable (`unromanized`), a
 /// translated author keeps the name of the original, anything else is dropped. Serbian
 /// is printed in both scripts and stays as catalogued.
 pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Record> {
@@ -1413,7 +1414,7 @@ pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Re
         return Some(record);
     }
     let own = |text: &str| catalog::is_own_script(text, language);
-    let reversed = |text: &str| cyrillic(text, code).filter(|_| source.is_american());
+    let reversed = |text: &str| unromanized(text, code).filter(|_| source.is_american());
     let written = |text: &str| match own(text) {
         true => Some(unmixed(text)),
         false => reversed(text),
@@ -1448,6 +1449,10 @@ pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Re
 /// A romanised heading in Cyrillic. Russian headings often keep the English form of a
 /// famous name (`Tolstoy, Leo`), so only those spelled in the scheme or as on the title
 /// page are turned back.
+fn unromanized(text: &str, code: &str) -> Option<String> {
+    cyrillic(text, code).or_else(|| indic_script(text, code))
+}
+
 fn written_heading(
     heading: &str,
     statement: &str,
@@ -1458,7 +1463,7 @@ fn written_heading(
         "ru" => stated_heading(heading, statement)
             .and_then(|stated| cyrillic(&stated, code))
             .or_else(|| marked_cyrillic(heading, code)),
-        _ => cyrillic(heading, code),
+        _ => unromanized(heading, code),
     };
     written.filter(|_| source.is_american()).map(|name| heading_name(&name))
 }

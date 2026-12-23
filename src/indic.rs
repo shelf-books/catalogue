@@ -107,7 +107,8 @@ const TELUGU_CONSONANTS: [(&str, u32); 37] = [
     ("h", 0x39),
 ];
 
-const HINDI_CONSONANTS: [(&str, u32); 37] = [
+const HINDI_CONSONANTS: [(&str, u32); 38] = [
+    ("sh", 0x37),
     ("ṛh", 0x5d),
     ("ṛ", 0x5c),
     ("z", 0x5b),
@@ -297,6 +298,7 @@ mod tests {
             ("Rāga darabārī", "राग दरबारी"),
             ("Baṛe ghara kī beṭī", "बड़े घर की बेटी"),
             ("Zindagī", "ज़िंदगी"),
+            ("Samīkshā", "समीक्षा"),
             ("Marḍara ôna Orienṭa Eksapresa", "मर्डर ऑन ओरिएंट एक्सप्रेस"),
         ] {
             assert_eq!(

@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Convert the files of a source that has no MARC records to MARCXML, on stdout."""
+
+import argparse
+import csv
+import gzip
+import itertools
+import json
+import re
+import sys
+import xml.etree.ElementTree as ElementTree
+from xml.sax.saxutils import escape
+
+ISBN = re.compile(r"97[89]\d{10}|\d{9}[\dX]")
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+NATIVE = re.compile(
+    r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u097f\u3040-\u9fff\uac00-\ud7af]"
+)
+CHINESE_ROLE = re.compile(r"\s+\S*(?:作者|著|編|繪|作|撰)$")
+ONIX = "{http://ns.editeur.org/onix/3.0/reference}"
+ONIX_ROLES = {"A01": "aut", "A12": "ill", "B01": "edt", "B06": "trl", "E07": "nrt"}
+ONIX_BINDINGS = {"BB": "twarda", "BC": "brosz", "E": "e-book"}
+ISBN_LANGUAGES = {
+    "9780": "eng", "9781": "eng", "9798": "eng", "9782": "fre", "97910": "fre",
+    "9783": "ger", "9784": "jpn", "9785": "rus", "9787": "chi", "97880": "cze",
+    "97882": "nor", "97883": "pol", "97884": "spa", "97885": "por", "97887": "dan",
+    "97888": "ita", "97889": "kor", "97890": "dut", "97891": "swe", "978607": "spa",
+    "978950": "spa", "978956": "spa", "978957": "chi", "978958": "spa",
+    "978968": "spa", "978970": "spa", "978986": "chi", "978987": "spa",
+}
+LANGUAGE_NAMES = {
+    "Arabic": "ara", "Chinese": "chi", "French": "fre", "German": "ger",
+    "Hebrew": "heb", "Hindi": "hin", "Italian": "ita", "Japanese": "jpn",
+    "Korean": "kor", "Polish": "pol", "Portuguese": "por", "Russian": "rus",
+    "Spanish": "spa", "Swedish": "swe", "Telugu": "tel", "Turkish": "tur",
+    "Ukrainian": "ukr",
+}
+
+
+def isbns(text):
+    return ISBN.findall(text.replace("-", "").upper())
+
+
+def year_of(text):
+    found = re.search(r"(?:1[5-9]|20)\d\d", text)
+    return found.group() if found else "    "
+
+
+def field(tag, *subfields):
+    texts = ((code, CONTROL.sub("", text or "").strip()) for code, text in subfields)
+    inner = "".join(
+        f'<subfield code="{code}">{escape(text)}</subfield>'
+        for code, text in texts
+        if text
+    )
+    opening = f'<datafield tag="{tag}" ind1=" " ind2=" ">'
+    return f"{opening}{inner}</datafield>" if inner else ""
+
+
+def title_field(statement):
+    statement = statement.replace(" ／ ", " / ").replace(" ： ", " : ")
+    title, _, credit = statement.partition(" / ")
+    main, _, rest = title.rstrip(" /").partition(" : ")
+    return field("245", ("a", main), ("b", rest), ("c", credit))
+
+
+def number_fields(text, price=""):
+    return [field("020", ("a", isbn), ("c", price)) for isbn in isbns(text)]
+
+
+def record(control, language, year, fields):
+    leader = "<leader>00000nam a2200000   4500</leader>"
+    fixed = f"000000s{year}    xx            000 | {language}  "
+    controls = [("001", control), ("008", fixed)]
+    tags = "".join(
+        f'<controlfield tag="{tag}">{escape(text)}</controlfield>'
+        for tag, text in controls
+    )
+    return f"<record>{leader}{tags}{''.join(fields)}</record>"
+
+
+def table(path, delimiter=","):
+    csv.field_size_limit(1 << 30)
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as file:
+        yield from csv.DictReader(file, delimiter=delimiter)
+
+
+def doab(path):
+    for row in table(path):
+        values = {key: (value or "").split("||") for key, value in row.items() if key}
+        language = re.search(r"\[(\w{3})\]", values["dc.language"][0])
+        if values["dc.type"][0] != "book" or not language:
+            continue
+        numbers = " ".join(values["oapen.relation.isbn"] + values["dc.identifier.isbn"])
+        publisher = values["oapen.relation.isPublishedBy_publisher.name"][0]
+        yield record(row["id"], language[1], year_of(values["dc.date.issued"][0]), [
+            *number_fields(numbers),
+            field("100", ("a", values["dc.contributor.author"][0])),
+            field("245", ("a", values["dc.title"][0]),
+                  ("b", values["dc.title.alternative"][0])),
+            field("264", ("b", publisher)),
+            field("520", ("a", values["dc.description.abstract"][0])),
+            *(field("700", ("a", name), ("4", "edt"))
+              for name in values["dc.contributor.editor"] if name),
+        ])
+
+
+def seattle_language(numbers, subjects):
+    materials = re.search(r"(\w+) language materials", subjects)
+    if materials:
+        return LANGUAGE_NAMES.get(materials[1])
+    known = (ISBN_LANGUAGES.get(numbers[0][:length]) for length in (6, 5, 4))
+    return next(filter(None, known), None)
+
+
+def seattle(path):
+    with open(path, encoding="utf-8") as file:
+        for book in json.load(file):
+            numbers = [isbn for isbn in isbns(book.get("isbn", "")) if len(isbn) == 13]
+            subjects = book.get("subjects", "")
+            language = seattle_language(numbers, subjects) if numbers else None
+            if not language or "title" not in book:
+                continue
+            year = year_of(book.get("publicationyear", ""))
+            yield record(book["bibnum"], language, year, [
+                *number_fields(" ".join(numbers)),
+                field("100", ("a", book.get("author", ""))),
+                title_field(book["title"]),
+                field("264", ("b", book.get("publisher", ""))),
+                *(field("655", ("a", subject)) for subject in subjects.split(", ")),
+            ])
+
+
+def ufg_fields(rows):
+    """One row is one subfield, and an `a` starts the next field of the same tag."""
+    fields = []
+    previous = None
+    for _, tag, _, _, code, text in rows:
+        if tag != previous or code == "a":
+            fields.append((tag, []))
+        fields[-1][1].append((code, text))
+        previous = tag
+    return [field(tag.zfill(3), *subfields) for tag, subfields in fields]
+
+
+def ufg(path):
+    with open(path, encoding="utf-8", errors="replace", newline="") as file:
+        rows = (row for row in csv.reader(file) if len(row) == 6)
+        for control, lines in itertools.groupby(rows, key=lambda row: row[0]):
+            lines = list(lines)
+            fixed = next((text for _, tag, *_, text in lines if tag == "8"), "")
+            fields = ufg_fields(line for line in lines if line[4])
+            yield record(control, fixed[35:38].lower(), year_of(fixed[7:11]), fields)
+
+
+def chinese_name(text):
+    credits = [credit.strip(" ,") for credit in re.split(r"[;；]", text)]
+    author = next((credit for credit in credits if "譯" not in credit), "")
+    name = re.sub(r"[,\s]*\d{4}\s*-\s*(?:\d{4})?[,.]?", " ", author)
+    return CHINESE_ROLE.sub("", name).strip(" ,")
+
+
+def taiwan(path):
+    for row in table(path):
+        title = re.split(r"\s=|\. ", row["題名"] or "")[0]
+        author = row.get("編著者") or row.get("作者") or ""
+        if not NATIVE.search(title) or "學位論文" in author:
+            continue
+        number = row["ISBN"] or ""
+        price = re.search(r"NT\$\s*[\d,]+", number)
+        place, _, imprint = (row.get("出版項") or "").partition(" : ")
+        publisher = row.get("出版者") or re.sub(r",[^,]*$", "", imprint) or place
+        control = row.get("系統號") or "".join(isbns(number)[:1])
+        yield record(control, "chi", year_of(row["出版年"] or ""), [
+            *number_fields(number, price.group() if price else ""),
+            field("100", ("a", chinese_name(author))),
+            title_field(title),
+            field("264", ("b", publisher)),
+        ])
+
+
+def original_script(text):
+    """`Kalyāṇa.,कल्याण.` is a romanised text and the original."""
+    parts = re.split(r"(?<=[.\])?!]),\s?(?=\S)", text)
+    return next((part for part in parts if NATIVE.search(part)), parts[0])
+
+
+def hathi(path):
+    previous = None
+    with gzip.open(path, "rt", encoding="utf-8", errors="replace") as file:
+        for line in file:
+            columns = line.rstrip("\n").split("\t")
+            control, numbers, language = columns[3], columns[8], columns[18]
+            if control == previous or not numbers or columns[19] != "BK":
+                continue
+            previous = control
+            imprint = original_script(columns[12]).rpartition(",")[0]
+            yield record(control, language, year_of(columns[16]), [
+                *number_fields(numbers),
+                field("100", ("a", original_script(columns[25]))),
+                title_field(original_script(columns[11])),
+                field("264", ("b", imprint)),
+            ])
+
+
+def onix_text(element, path):
+    found = element.find("/".join(ONIX + name for name in path.split("/")))
+    return (found.text or "").strip() if found is not None else ""
+
+
+def eisbn_record(product):
+    details = product.find(f"{ONIX}DescriptiveDetail")
+    form = onix_text(details, "ProductForm")
+    is_single = onix_text(details, "ProductComposition") == "00"
+    if not is_single or form[:1] not in ("B", "E", "0"):
+        return None
+    titles = {
+        onix_text(title, "TitleType"): title.find(f"{ONIX}TitleElement")
+        for title in details.iter(f"{ONIX}TitleDetail")
+    }
+    languages = {
+        onix_text(language, "LanguageRole"): onix_text(language, "LanguageCode")
+        for language in details.iter(f"{ONIX}Language")
+    }
+    main = titles.get("01")
+    if main is None:
+        return None
+    credits = [
+        (onix_text(credit, "PersonNameInverted"),
+         ONIX_ROLES.get(onix_text(credit, "ContributorRole")))
+        for credit in details.iter(f"{ONIX}Contributor")
+    ]
+    author = next((name for name, role in credits if role == "aut"), "")
+    prices = product.iter(f"{ONIX}Price")
+    price = next((onix_text(price, "PriceAmount") for price in prices), "")
+    subjects = [
+        (onix_text(subject, "SubjectSchemeIdentifier"),
+         onix_text(subject, "SubjectHeadingText") or onix_text(subject, "SubjectCode"))
+        for subject in details.iter(f"{ONIX}Subject")
+    ]
+    series = [
+        collection.find(f".//{ONIX}TitleElement")
+        for collection in details.findall(f"{ONIX}Collection")
+        if onix_text(collection, "CollectionType") == "10"
+    ]
+    series = [element for element in series if element is not None]
+    year = onix_text(product, "PublishingDetail/PublishingDate/Date")
+    imprint = onix_text(product, "PublishingDetail/Imprint/ImprintName")
+    binding = ONIX_BINDINGS.get(form, ONIX_BINDINGS.get(form[:1], ""))
+    original = titles.get("03")
+    return record(
+        onix_text(product, "RecordReference").removeprefix("pl-eisbn-"),
+        languages.get("01", "pol"),
+        year_of(year),
+        [
+            field("020", ("a", onix_text(product, "ProductIdentifier/IDValue")),
+                  ("q", binding), ("c", price and f"PLN {price}")),
+            field("041", ("h", languages.get("02", ""))),
+            *(field("080", ("a", text)) for scheme, text in subjects if scheme == "09"),
+            field("100", ("a", author)),
+            field("240", ("a", onix_text(original, "TitleText")))
+            if original is not None and "02" in languages else "",
+            field("245", ("a", onix_text(main, "TitleText")),
+                  ("n", onix_text(main, "PartNumber")),
+                  ("b", onix_text(main, "Subtitle"))),
+            field("264", ("b", imprint)),
+            *(field("490", ("a", onix_text(element, "TitleText")),
+                    ("v", onix_text(element, "PartNumber"))) for element in series),
+            *(field("655", ("a", text)) for scheme, text in subjects if scheme == "20"),
+            *(field("700", ("a", name), ("4", role)) for name, role in credits
+              if role and name != author),
+        ],
+    )
+
+
+def eisbn(path):
+    with gzip.open(path, "rb") as file:
+        for _, element in ElementTree.iterparse(file):
+            if element.tag != f"{ONIX}Product":
+                continue
+            found = eisbn_record(element)
+            element.clear()
+            if found:
+                yield found
+
+
+def main():
+    sources = [doab, seattle, ufg, taiwan, hathi, eisbn]
+    converters = {source.__name__: source for source in sources}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", choices=converters)
+    parser.add_argument("files", nargs="+")
+    arguments = parser.parse_args()
+
+    for path in arguments.files:
+        for found in converters[arguments.source](path):
+            sys.stdout.write(found + "\n")
+
+
+if __name__ == "__main__":
+    main()

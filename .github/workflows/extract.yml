@@ -31,7 +31,8 @@ jobs:
       matrix:
         source: [bnb, loc, bne, cinii, lnb, fennica, ncl, ndl, hnm, nb, onb, swiss,
           harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
-          banq, bnf, b3kat, k10plus, columbia, hbz, yale, skc]
+          banq, bnf, b3kat, k10plus, columbia, hbz, yale, skc,
+          princeton, michigan, hathi, seattle, doab, ufg, taiwan, eisbn]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4

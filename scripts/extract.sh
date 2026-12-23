@@ -50,6 +50,12 @@ extract() {
   "$catalogue" extract "$output/$source.records.gz" "${arguments[@]}"
 }
 
+# Extracts files that `marcxml.py` reads.
+convert() {
+  python3 "$root/scripts/marcxml.py" "$source" "$@" | gzip -1 > "$source.xml.gz"
+  extract "$PWD/$source.xml.gz" "$source"
+}
+
 case $source in
   bnb)
     static BNBLODBooks_201805_nt.zip
@@ -121,6 +127,51 @@ case $source in
   skc)
     fetch --remote-name https://aleph.nkp.cz/data/skc.xml.gz
     extract "$PWD/skc.xml.gz" skc ;;
+  princeton)
+    for part in {0..30}; do
+      fetch --output "$part.xml.gz" \
+        "https://lib-jobs.princeton.edu/open-marc-records/download/$part"
+    done
+    files=("$PWD"/*.xml.gz)
+    extract "$(joined "${files[@]}")" princeton ;;
+  michigan)
+    fetch --remote-name \
+      https://archive.org/download/UniversityOfMichiganMarcCatalogRecords/umich_bib.xml.gz
+    extract "$PWD/umich_bib.xml.gz" michigan ;;
+  hathi)
+    files=https://www.hathitrust.org/files/hathifiles
+    fetch --output hathi.txt.gz \
+      "$(fetch $files/hathi_file_list.json | jq --raw-output 'map(select(.full).url) | max')"
+    convert hathi.txt.gz ;;
+  seattle)
+    table=https://data.seattle.gov/resource/6vkj-f5xf.json
+    month=$(fetch "$table?\$select=max(reportdate)" | jq --raw-output '.[0].max_reportdate')
+    columns=bibnum,title,author,isbn,publicationyear,publisher,subjects
+    for page in {0..29}; do
+      fetch --get --output "$page.json" "$table" \
+        --data-urlencode "\$select=distinct $columns" \
+        --data-urlencode "\$where=reportdate='$month' AND isbn IS NOT NULL" \
+        --data-urlencode "\$order=bibnum" --data-urlencode "\$limit=50000" \
+        --data-urlencode "\$offset=$((page * 50000))"
+      [ "$(jq length "$page.json")" -gt 0 ] || break
+    done
+    convert ./*.json ;;
+  doab)
+    fetch --output doab.csv 'https://directory.doabooks.org/download-export?format=csv'
+    convert doab.csv ;;
+  ufg)
+    dataset=https://dados.ufg.br/dataset/8b2fe084-c02d-4af2-8ae8-a65eafb83b29
+    fetch --remote-name "$dataset/resource/384cbebe-6814-461f-a91b-7193bd3cbb7c/download/da_registros_bibliograficos_2023.csv"
+    convert ./*.csv ;;
+  taiwan)
+    for number in 7502 27311; do
+      fetch --output "$number.csv" "$(fetch "https://data.gov.tw/api/v2/rest/dataset/$number" |
+        jq --raw-output '.result.distribution[0].resourceDownloadUrl')"
+    done
+    convert ./*.csv ;;
+  eisbn)
+    static eisbn.xml.gz
+    extract "$PWD/eisbn.xml.gz" eisbn ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
     [ -s libris-instances.ndjsonld.gz ] ||

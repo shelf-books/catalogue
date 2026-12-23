@@ -331,6 +331,14 @@ pub enum Source {
     HbzFr,
     Yale,
     Skc,
+    Princeton,
+    Michigan,
+    Hathi,
+    Seattle,
+    Doab,
+    Eisbn,
+    Ufg,
+    Taiwan,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -338,7 +346,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 39] = [
+const NAMES: [(&str, Source); 47] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -378,6 +386,14 @@ const NAMES: [(&str, Source); 39] = [
     ("hbz_fr", Source::HbzFr),
     ("yale", Source::Yale),
     ("skc", Source::Skc),
+    ("princeton", Source::Princeton),
+    ("michigan", Source::Michigan),
+    ("hathi", Source::Hathi),
+    ("seattle", Source::Seattle),
+    ("doab", Source::Doab),
+    ("eisbn", Source::Eisbn),
+    ("ufg", Source::Ufg),
+    ("taiwan", Source::Taiwan),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -457,7 +473,7 @@ impl Source {
             Source::Dnb | Source::SwissDe | Source::Onb | Source::HbzDe => "de",
             Source::Erb => "et",
             Source::Libris => "sv",
-            Source::Bnp => "pl",
+            Source::Bnp | Source::Eisbn => "pl",
             Source::Nkp | Source::Skc => "cs",
             Source::Nlk => "ko",
             Source::Fennica => "fi",
@@ -466,17 +482,19 @@ impl Source {
             Source::Bne => "es",
             Source::Cinii | Source::Ndl => "ja",
             Source::LnbLv => "lv",
-            Source::BnPt | Source::LocPt => "pt",
+            Source::BnPt | Source::LocPt | Source::Ufg => "pt",
             Source::LnbRu | Source::LocRu => "ru",
             Source::LocIt | Source::SwissIt => "it",
             Source::LocHi => "hi",
-            Source::LocZh | Source::Ncl => "zh",
+            Source::LocZh | Source::Ncl | Source::Taiwan => "zh",
             Source::Nbt => "nl",
             Source::Hnm => "hu",
             Source::Nb => "no",
             Source::B3kat | Source::K10plus => "de",
             Source::Loc | Source::Harvard | Source::Columbia => "en",
             Source::Yale | Source::Inventaire => "en",
+            Source::Princeton | Source::Michigan | Source::Hathi => "en",
+            Source::Seattle | Source::Doab => "en",
         };
         crate::language_index(code)
     }
@@ -485,7 +503,27 @@ impl Source {
     /// many of them for its range.
     pub fn is_pooled(self, language: usize) -> bool {
         let shared = SHARED_LANGUAGES.contains(&LANGUAGES[language]);
-        self == Source::Skc || self.is_union() && !shared
+        self.is_supplement() || self.is_union() && !shared
+    }
+
+    /// Adds only the books no other library has.
+    fn is_supplement(self) -> bool {
+        self == Source::Skc || self.is_newcomer()
+    }
+
+    /// Has no id range of its own.
+    fn is_newcomer(self) -> bool {
+        matches!(
+            self,
+            Source::Princeton
+                | Source::Michigan
+                | Source::Hathi
+                | Source::Seattle
+                | Source::Doab
+                | Source::Eisbn
+                | Source::Ufg
+                | Source::Taiwan
+        )
     }
 
     /// Added after books were published under the ids of the other libraries.
@@ -498,7 +536,7 @@ impl Source {
     }
 
     fn has_early(self) -> bool {
-        !self.came_late() && self != Source::Skc
+        !self.came_late() && !self.is_supplement()
     }
 
     fn has_late(self) -> bool {
@@ -510,22 +548,30 @@ impl Source {
     }
 
     pub fn is_union(self) -> bool {
-        matches!(
+        let is_early = matches!(
             self,
             Source::B3kat
                 | Source::K10plus
                 | Source::Harvard
                 | Source::Columbia
                 | Source::Yale
-                | Source::Skc
-        )
+        );
+        is_early || self.is_supplement()
     }
 
     /// Catalogued to Library of Congress rules: 240 `$l` marks a translation, non-Latin
     /// scripts are romanised the LC way.
     pub fn is_american(self) -> bool {
         let congress = matches!(self, Source::Loc | Source::LocRu);
-        congress || matches!(self, Source::Harvard | Source::Columbia | Source::Yale)
+        let universities = [
+            Source::Harvard,
+            Source::Columbia,
+            Source::Yale,
+            Source::Princeton,
+            Source::Michigan,
+            Source::Hathi,
+        ];
+        congress || universities.contains(&self) || self == Source::Seattle
     }
 
     pub fn feeds(self, language: usize) -> bool {
@@ -533,8 +579,9 @@ impl Source {
             source if source.is_union() => true,
             Source::Loc => {
                 let own = [Source::LocIt.language(), Source::LocRu.language()];
-                SHARED_LANGUAGES.contains(&LANGUAGES[language])
-                    && !own.contains(&language)
+                let code = LANGUAGES[language];
+                let is_indic = matches!(code, "hi" | "te");
+                (SHARED_LANGUAGES.contains(&code) || is_indic) && !own.contains(&language)
             }
             Source::Inventaire => true,
             _ => language == self.language(),
@@ -567,6 +614,9 @@ impl Source {
             | Source::Onb => b"</record>",
             Source::SwissDe | Source::SwissFr | Source::SwissIt => b"</record>",
             Source::Nkp | Source::Skc | Source::LnbLv | Source::LnbRu => b"</record>",
+            Source::Princeton | Source::Michigan | Source::Hathi => b"</record>",
+            Source::Seattle | Source::Doab | Source::Eisbn => b"</record>",
+            Source::Ufg | Source::Taiwan => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -613,7 +663,21 @@ impl Source {
             Source::Loc | Source::LocRu => {
                 marc::shared_record(Marc::binary(bytes)?, self, &marc::LOC)
             }
-            Source::Harvard | Source::Columbia | Source::Yale => {
+            Source::Doab | Source::Ufg | Source::Taiwan => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::UNION)
+            }
+            Source::Eisbn => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::BNP)
+            }
+            Source::Harvard
+            | Source::Columbia
+            | Source::Yale
+            | Source::Princeton
+            | Source::Michigan
+            | Source::Hathi
+            | Source::Seattle => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::AMERICAN)
             }
@@ -641,7 +705,8 @@ impl Source {
     }
 
     fn id_range(self) -> (u32, u32) {
-        let found = ID_RANGES.iter().find(|(source, ..)| *source == self);
+        let owner = if self.is_newcomer() { Source::Fennica } else { self };
+        let found = ID_RANGES.iter().find(|(source, ..)| *source == owner);
         found.map(|&(_, base, size)| (base, size)).expect("id range")
     }
 
@@ -5712,6 +5777,30 @@ mod tests {
 
         let (fennica, fennica_size) = Source::Fennica.id_range();
         assert!(base >= fennica && base + size <= fennica + fennica_size);
+    }
+
+    #[test]
+    fn romanised_hindi_is_written_in_devanagari() {
+        let title = ("245", &[('a', "Prācīna samīkshā")][..]);
+        let author = ("100", &[('a', "Śarmā, Rāma, 1933-")][..]);
+        let hindi = DANISH.replace("dan", "hin");
+        let record = union(Source::Harvard, &hindi, &[FARM, author, title]);
+        let record = record.expect("record");
+        assert_eq!(record.title, "प्राचीन समीक्षा");
+        assert_eq!(record.name, "राम शर्मा");
+        assert!(union(Source::B3kat, &hindi, &[FARM, author, title]).is_none());
+    }
+
+    #[test]
+    fn newcomers_pool_their_ids_and_never_replace_other_libraries() {
+        let (base, size) = POOLED_IDS;
+        let title = ("245", &[('a', "Der Ruf der Farm")][..]);
+        for source in [Source::Hathi, Source::Doab, Source::Eisbn, Source::Taiwan] {
+            let german = DANISH.replace("dan", "ger");
+            let record = union(source, &german, &[FARM, BLIXEN, title]).expect("record");
+            assert!(record.is_late() && !source.has_early());
+            assert!((base..base + size).contains(&record.id));
+        }
     }
 
     #[test]

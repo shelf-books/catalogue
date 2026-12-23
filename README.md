@@ -143,6 +143,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/enrichment.rs` | Wikidata and Gutenberg |
 | `tags.json` | the tag taxonomy and its labels in every language |
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
+| `scripts/marcxml.py` | converts sources without MARC records to MARCXML |
 | `scripts/harvard.py`, `scripts/ncl.py`, `scripts/ndl.py` | run by hand to renew the static files of Harvard, Taiwan and NDL |
 | `scripts/translate.py` | machine translations of descriptions, titles and bios, run by hand |
 | `scripts/openlibrary.sh`, `scripts/wikidata.sh`, `scripts/wikidata/` | Open Library dumps and Wikidata TSVs for the build |
