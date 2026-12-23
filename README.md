@@ -54,8 +54,8 @@ GitHub's runners. GitHub makes the extracts, the homeserver builds, and this com
 publishes, so the homeserver needs no token:
 
 ```sh
-gh workflow run build.yml                     # the extracts, about 40 minutes
-scripts/homeserver.sh start <run id> [lt ru]  # languages that may lose books
+gh workflow run build.yml                     # the extracts, 1 to 2 hours
+scripts/homeserver.sh start <run id> [lt ru]  # about 2 hours; languages that may lose books
 scripts/homeserver.sh publish                 # once /srv/catalogue/done exists there
 ```
 
