@@ -9,7 +9,7 @@ build job:           Open Library dumps + extracts + Wikidata + Gutenberg
                        ->  languages linked into one book layer        (books.rs, unify.rs)
                        ->  authors joined, translations added          (authors.rs, translations.rs)
                        ->  books.bin in parts of 256 MiB               (write.rs)
-                       ->  app catalogues                              (app.rs)
+                       ->  edits of shlf.bid, app catalogues           (edits.rs, app.rs)
 ```
 
 ## Sources
@@ -256,7 +256,23 @@ release without themes, or with less than 80 % of what the last one had, fails
 
 There is no limit on file size.
 
+## Edits of shlf.bid
+
+`edits.rs` applies the corrections made on shlf.bid (`https://dl.shlf.bid/edits/edits.jsonl`,
+fetched by `build.sh`) before the app catalogues are written:
+
+- books: title, authors, year, summary, series and position, removed covers, merges
+- editions: wrong ISBNs
+- authors: name, year of birth, merges
+- series: name
+
+A merged book leads to the other one, which gets its ISBNs. `books.bin` stays without edits:
+the site lays them over it itself, and stops exporting those that `books.bin` already shows,
+so the next build would lose them.
+
+Not applied: uploaded covers and facts such as awards, which the packs have no place for, and
+books added on the site, whose ids from 4,000,000,000 on are above the app's limit of 2³¹.
+
 ## Not yet done
 
-Corrections and crawls exported by shlf.bid are not applied when the app catalogues are
-written; nothing exports them yet.
+Crawls exported by shlf.bid are not applied when the app catalogues are written.

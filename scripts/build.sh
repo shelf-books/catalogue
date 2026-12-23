@@ -49,4 +49,5 @@ for earlier in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4 2026-12-23; do
 done
 fetch https://github.com/shelf-books/catalogue/releases/latest/download/statistics.json |
   jq 'del(.[$ARGS.positional[]])' --args $shrinking > work/ranks/statistics.json
-"$catalogue" app output app "https://dl.shlf.bid/catalogue-$release" work/ranks
+fetch --output work/edits.jsonl https://dl.shlf.bid/edits/edits.jsonl
+"$catalogue" app output app "https://dl.shlf.bid/catalogue-$release" work/ranks work/edits.jsonl

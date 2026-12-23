@@ -322,7 +322,7 @@ fn life(born: u32, died: u32) -> (u32, u32) {
     }
 }
 
-fn distinct(credits: &mut Vec<Credit>) {
+pub fn distinct(credits: &mut Vec<Credit>) {
     let mut seen = FxHashSet::default();
     credits.retain(|credit| seen.insert(credit.author));
 }

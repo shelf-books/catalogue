@@ -2,6 +2,7 @@
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use catalogue::database::{self, PART_BYTES, Writer};
+use catalogue::edits;
 use catalogue::libraries::{self, Source};
 use catalogue::model;
 use catalogue::sources::{self, Options};
@@ -19,7 +20,7 @@ const USAGE: &str = "usage:
 [--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
 [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue extract <output>.records.gz <name>=<file>[,<file>]...
-  catalogue app <books dir> <output dir> <url> <earlier ranks dir>
+  catalogue app <books dir> <output dir> <url> <earlier ranks dir> <edits.jsonl>
   catalogue check <dir>";
 
 fn usage() -> ! {
@@ -177,14 +178,15 @@ fn extract(arguments: &[String]) {
     eprintln!("{output}: {count} records");
 }
 
-fn app(books: &Path, output: &Path, url: &str, earlier: &Path) {
+fn app(books: &Path, output: &Path, url: &str, earlier: &Path, corrections: &Path) {
     let work = output.join("work");
     std::fs::create_dir_all(&work).expect("create work directory");
     let database = timed("map books", || database::open(books, &work))
         .unwrap_or_else(|error| panic!("{}: {error}", books.display()));
-    let catalogue = timed("read books", || model::Catalogue::read(&database));
+    let mut catalogue = timed("read books", || model::Catalogue::read(&database));
     drop(database);
     std::fs::remove_dir_all(&work).expect("remove work directory");
+    timed("edits of shlf.bid", || edits::apply(&mut catalogue, corrections));
     let themes = books.join(THEMES);
     let build = || catalogue::app::build(&catalogue, output, url, earlier, &themes);
     let counts = timed("app catalogues", build);
@@ -198,9 +200,10 @@ fn main() {
     match arguments.first().map(String::as_str) {
         Some("sources") => build(&arguments[1..]),
         Some("extract") => extract(&arguments[1..]),
-        Some("app") if arguments.len() == 5 => {
-            let [books, output, earlier] = [1, 2, 4].map(|at| Path::new(&arguments[at]));
-            app(books, output, &arguments[3], earlier)
+        Some("app") if arguments.len() == 6 => {
+            let [books, output, earlier, edits] =
+                [1, 2, 4, 5].map(|at| Path::new(&arguments[at]));
+            app(books, output, &arguments[3], earlier, edits)
         }
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),
         _ => usage(),

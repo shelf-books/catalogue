@@ -6,6 +6,7 @@ pub mod cyrillic;
 pub mod database;
 pub mod dumps;
 pub mod duplicates;
+pub mod edits;
 pub mod enrichment;
 pub mod indic;
 pub mod inventaire;

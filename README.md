@@ -95,7 +95,7 @@ A translations directory may hold files written by `scripts/translate.py`:
 ### 3. Write the app catalogues
 
 ```sh
-catalogue app <books dir> <output dir> <url> <earlier ranks dir>
+catalogue app <books dir> <output dir> <url> <earlier ranks dir> <edits.jsonl>
 ```
 
 Reads a books.bin and writes, per language, a core, genre packs and ranks, plus
@@ -137,6 +137,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/translations.rs` | adding machine translations |
 | `src/model.rs`, `src/write.rs`, `src/database.rs` | the books.bin model, its writer and parts |
 | `books/` | the `books` crate: reads books.bin (mapping, rows, ids, ISBNs, authors, series, search) |
+| `src/edits.rs` | corrections made on shlf.bid, for the app catalogues |
 | `src/app.rs`, `src/segment.rs`, `src/reader.rs` | app catalogues, their writer and a reader that mirrors the app |
 | `src/dumps.rs`, `src/catalog.rs`, `src/release.rs`, `src/tags.rs`, `src/search.rs` | Open Library dumps, book selection, series, tags, search terms |
 | `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs` | library records |
