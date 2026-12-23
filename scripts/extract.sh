@@ -14,7 +14,7 @@ SOURCES=https://dl.shlf.bid/sources
 
 fetch() {
   curl --fail --location --retry 15 --retry-delay 60 --retry-all-errors --silent \
-    --show-error --continue-at - \
+    --show-error --continue-at - --speed-limit 50000 --speed-time 120 \
     --user-agent "shelf-books catalogue" "$@"
 }
 
