@@ -756,6 +756,12 @@ impl Record {
         synthetic(self.id)
     }
 
+    fn stated_price(&self) -> Option<String> {
+        let language = LANGUAGES[self.language];
+        let price = Price::read(&self.price, language, self.year.into())?;
+        Some(price.to_string())
+    }
+
     fn cover_key(&self) -> Option<u32> {
         match self.source {
             Source::Erb => Some(self.digar).filter(|&digar| digar > 0),
@@ -875,7 +881,8 @@ pub fn format_of(text: &str) -> u8 {
 }
 
 pub fn price_of(text: &str) -> String {
-    let (binding, terms) = text.split_once(" : ").unwrap_or((text, ""));
+    let text = text.replace("&#163;", "£").replace("&#322;", "ł");
+    let (binding, terms) = text.split_once(" : ").unwrap_or((&text, ""));
     let amounts = terms.split(" : ").chain([binding]).map(|part| {
         let amount = part.split('(').next().unwrap_or_default();
         amount.split(", ").next().unwrap_or_default().trim()
@@ -2411,6 +2418,8 @@ pub struct Library {
     originals: HashMap<u64, u32>,
     generic: Generic,
     rarity: Rarity,
+    /// What late records that were not loaded say an ISBN costs.
+    pub prices: HashMap<u32, String>,
     authorities: HashMap<u32, Vec<String>>,
     author_labels: HashMap<u32, Vec<(String, String)>>,
     newest: u16,
@@ -2421,6 +2430,19 @@ pub struct Writer<'a> {
     pub id: u32,
     pub name: &'a str,
     pub birth: u16,
+}
+
+/// Keeps the smallest text, as records arrive in any order and builds must repeat.
+fn keep_price(prices: &mut HashMap<u32, String>, record: &Record) {
+    let Some(price) = record.stated_price() else {
+        return;
+    };
+    for &isbn in &record.isbns {
+        let kept = prices.entry(isbn).or_insert_with(|| price.clone());
+        if price < *kept {
+            kept.clone_from(&price);
+        }
+    }
 }
 
 fn disagrees(known: &[String], found: &[String]) -> bool {
@@ -2541,8 +2563,7 @@ impl Details {
         });
         let editions = records.iter().flat_map(|record| {
             let language = language_code(record.language);
-            let price = Price::read(&record.price, &language, record.year.into());
-            let price = price.map_or_else(String::new, |price| price.to_string());
+            let price = record.stated_price().unwrap_or_default();
             record.isbns.iter().map(move |&isbn| {
                 let edition = Edition {
                     year: record.year,
@@ -2685,13 +2706,18 @@ impl Library {
         let mut late = dumps;
         late.retain(|(sources, _)| sources[0].has_late());
         late.sort_by_key(|(sources, _)| !sources[0].came_late());
+        let prices = Mutex::new(HashMap::new());
         for (sources, location) in late {
             let part = cached_source(&sources, location, cache, &|record| {
+                let is_wanted = languages.contains(&record.language);
                 let pooled = record.source.is_pooled(record.language);
-                record.is_late()
-                    && (!pooled
-                        || record.is_usable() && languages.contains(&record.language))
-                    && record.isbns.iter().any(|isbn| !known.contains(isbn))
+                let is_kept = record.is_late()
+                    && (!pooled || record.is_usable() && is_wanted)
+                    && record.isbns.iter().any(|isbn| !known.contains(isbn));
+                if record.is_late() && !is_kept && is_wanted {
+                    keep_price(&mut prices.lock().expect("prices"), record);
+                }
+                is_kept
             });
             known.extend(usable_isbns(&part));
             loaded.push(part);
@@ -2702,7 +2728,8 @@ impl Library {
             records.extend(part);
             records
         });
-        Library::from_records(records.unwrap_or_default())
+        let library = Library::from_records(records.unwrap_or_default());
+        Library { prices: prices.into_inner().expect("prices"), ..library }
     }
 
     fn from_records(mut records: Vec<Record>) -> Library {
@@ -3358,6 +3385,7 @@ mod tests {
         assert_eq!(price_of("Pp. : ca. EUR 22.60 (AT)"), "ca. EUR 22.60");
         assert_eq!(price_of("br. : 16,50 EUR"), "16,50 EUR");
         assert_eq!(price_of("£7.99"), "£7.99");
+        assert_eq!(price_of("&#163;14.95"), "£14.95");
         assert_eq!(price_of("£7.99 : CIP entry (Apr.)"), "£7.99");
         assert_eq!(price_of("CIP rev. : $12.95"), "$12.95");
         assert_eq!(price_of("kart. (Pr. nicht mitget.)"), "");
@@ -5697,6 +5725,7 @@ mod tests {
             author: 1,
             title: "Der Ruf der Farm".to_string(),
             isbns: vec![isbn],
+            price: format!("EUR {isbn}.00"),
             ..Record::default()
         };
         let directory = std::env::temp_dir().join(format!("late-{}", std::process::id()));
@@ -5736,6 +5765,7 @@ mod tests {
             (Source::HbzDe, 2),
         ];
         assert_eq!(kept.collect::<Vec<_>>(), expected);
+        assert_eq!(library.prices[&1], "EUR 1.00");
     }
 
     type Fields<'a> = &'a [(&'a str, &'a [(char, &'a str)])];

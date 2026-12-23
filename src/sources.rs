@@ -69,6 +69,7 @@ struct Group {
     details: HashMap<u32, Details>,
     renamed: Vec<Vec<(u32, u32)>>,
     people: HashMap<u32, Person>,
+    prices: HashMap<u32, String>,
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +86,7 @@ struct Job<'a> {
     enrichment: &'a Enrichment,
     details: &'a HashMap<u32, Details>,
     people: &'a HashMap<u32, Person>,
+    prices: &'a HashMap<u32, String>,
     themes: &'a Path,
 }
 
@@ -668,6 +670,11 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
         let is_announced = edition.year + 1 == work.year;
         edition.year = if is_announced { 0 } else { edition.year };
         imprinted(job.isbns, edition);
+        if edition.price.is_empty() {
+            let price =
+                catalog::isbn_key(&edition.isbn).and_then(|key| job.prices.get(&key));
+            edition.price = price.cloned().unwrap_or_default();
+        }
     }
     if editions.is_empty() {
         editions = unnumbered_editions(job, work.id);
@@ -819,6 +826,7 @@ fn build_catalogue(
         enrichment: &base.enrichment,
         details: &group.details,
         people: &group.people,
+        prices: &group.prices,
         themes: &options.themes,
     };
     build_language(&job)
@@ -887,6 +895,7 @@ fn scan_group(
         })
     });
     base.enrichment.gutenberg = gutenberg;
+    let prices = std::mem::take(&mut library.prices);
     let mut details = HashMap::new();
     let mut renamed = vec![Vec::new(); LANGUAGES.len()];
     if !library.is_empty() {
@@ -901,7 +910,7 @@ fn scan_group(
     languages.iter().for_each(|&language| renamed[language].extend(&copies));
     let wikidata = &base.enrichment.wikidata;
     wikidata.find_original_years(&mut books, &titles, &base.authors);
-    Group { titles, isbns, books, details, renamed, people }
+    Group { titles, isbns, books, details, renamed, people, prices }
 }
 
 fn scan_base(options: &Options, built: &Built) -> (Base, (Titles, Isbns)) {

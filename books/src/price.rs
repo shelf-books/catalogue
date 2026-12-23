@@ -1,6 +1,6 @@
 use std::fmt;
 
-const CURRENCIES: [(&str, &str); 98] = [
+const CURRENCIES: [(&str, &str); 102] = [
     ("€", "EUR"),
     ("eur", "EUR"),
     ("euro", "EUR"),
@@ -22,6 +22,10 @@ const CURRENCIES: [(&str, &str); 98] = [
     ("ös", "ATS"),
     ("円", "JPY"),
     ("jpy", "JPY"),
+    ("yen", "JPY"),
+    ("fmk", "FIM"),
+    ("fim", "FIM"),
+    ("R", "ZAR"),
     ("원", "KRW"),
     ("₩", "KRW"),
     ("krw", "KRW"),
@@ -101,13 +105,17 @@ const CURRENCIES: [(&str, &str); 98] = [
     ("ils", "ILS"),
 ];
 
-const LOCAL: [(&str, &str, &str); 6] = [
+const LOCAL: [(&str, &str, &str); 10] = [
     ("kr", "da", "DKK"),
     ("kr", "no", "NOK"),
     ("kr", "sv", "SEK"),
     ("M", "de", "DDM"),
     ("S", "de", "ATS"),
     ("L", "it", "ITL"),
+    ("Y", "ja", "JPY"),
+    ("W", "ko", "KRW"),
+    ("mk", "fi", "FIM"),
+    ("mk", "sv", "FIM"),
 ];
 
 const REPLACED: [(&str, u32, &str); 5] = [
@@ -137,7 +145,8 @@ impl Price {
         let is_following = !after.starts_with(['-', '+', '～']);
         let currency = stated
             .chain(following.filter(|_| is_following))
-            .find_map(|word| currency(word, language))?;
+            .find_map(|word| currency(word, language))
+            .or((language == "sv" && number.contains(':')).then_some("SEK"))?;
 
         let replaced = REPLACED
             .iter()
@@ -177,6 +186,7 @@ fn number_length(text: &str) -> usize {
         let is_joined = match separator {
             ' ' => following == 3,
             '.' | ',' | '\'' => following > 0,
+            ':' => following == 2,
             _ => false,
         };
         if !is_joined {
@@ -188,7 +198,7 @@ fn number_length(text: &str) -> usize {
 }
 
 fn amount(number: &str) -> Option<String> {
-    let decimals = number.rsplit(['.', ',']).next().unwrap_or_default().len();
+    let decimals = number.rsplit(['.', ',', ':']).next().unwrap_or_default().len();
     let has_cents = decimals < number.len() && decimals < 3;
     let cut = if has_cents { number.len() - decimals } else { number.len() };
     let (whole, cents) = number.split_at(cut);
@@ -249,6 +259,14 @@ mod tests {
         assert_eq!(read("kr640.00", "da", 2010), "DKK 640.00");
         assert_eq!(read("kr640.00", "no", 2010), "NOK 640.00");
         assert_eq!(read("kr640.00", "en", 2010), "");
+        assert_eq!(read("120:00", "sv", 1990), "SEK 120.00");
+        assert_eq!(read("90:50 exkl. moms", "sv", 1990), "SEK 90.50");
+        assert_eq!(read("120:00", "en", 1990), "");
+        assert_eq!(read("Fmk 65:50", "sv", 1990), "FIM 65.50");
+        assert_eq!(read("Mk 158:00", "sv", 1990), "FIM 158.00");
+        assert_eq!(read("Y2800", "ja", 1990), "JPY 2800.00");
+        assert_eq!(read("Y28.00", "zh", 1990), "");
+        assert_eq!(read("W5000", "ko", 1990), "KRW 5000.00");
         assert_eq!(read("M 14.70", "de", 1980), "DDM 14.70");
         assert_eq!(read("L38000", "it", 1980), "ITL 38000.00");
         assert_eq!(read("zł 45", "pl", 1985), "PLZ 45.00");
