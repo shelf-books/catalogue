@@ -1,4 +1,6 @@
-use crate::catalog::{SOURCE_LANGUAGES, detect_language};
+use crate::catalog::{
+    SOURCE_LANGUAGES, capitalized, detect_language, without_series_prefix,
+};
 use crate::duplicates::Title;
 use crate::libraries::is_open_library;
 use crate::model::{self, Author, Catalogue, Edition, Tag};
@@ -14,6 +16,8 @@ const FORM_WEIGHT: f64 = 0.25;
 const AGREEING_VOLUMES: usize = 2;
 const PLACE_VOTES: usize = 2;
 const AGREEING_LANGUAGES: usize = 3;
+/// Fewer books may only share a title, like the two volumes of a handbook.
+const MIN_NAMED_SERIES: usize = 3;
 
 /// The books one language selected from the sources, before they are linked across
 /// languages: every edition's `unified` is still its own work.
@@ -166,6 +170,18 @@ fn series(
         listed.push(model::Series { name: own.name.clone(), volumes });
     }
     listed
+}
+
+/// Cuts the name of a series off the titles of its volumes.
+fn cut_series_names(editions: &mut [Edition], series: &[model::Series]) {
+    for edition in editions {
+        let Some((number, _)) = edition.series else { continue };
+        let listed = &series[number as usize];
+        let title = without_series_prefix(&edition.title, &listed.name);
+        if listed.volumes.len() >= MIN_NAMED_SERIES && title != edition.title {
+            edition.title = capitalized(title);
+        }
+    }
 }
 
 /// The year most languages give a book, when at least `AGREEING_LANGUAGES` do, else the
@@ -445,6 +461,7 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
     let mut known = listed_series(&languages, &unified, &groups);
     agree_on_places(&mut known);
     let series = series(&mut editions, &keys, known);
+    cut_series_names(&mut editions, &series);
     let codes: Vec<usize> = languages.iter().map(|language| language.language).collect();
     Catalogue {
         release: release.to_string(),
@@ -472,6 +489,26 @@ mod tests {
     use super::*;
     use crate::language_index;
     use crate::model::Credit;
+
+    #[test]
+    fn volumes_of_a_real_series_lose_its_name() {
+        let series = [("Fox Runner", 3), ("Harbour Law", 2)].map(|(name, size)| {
+            let volumes = (1..=size).map(|at| (at, at)).collect();
+            model::Series { name: name.to_string(), volumes }
+        });
+        let title = |title: &str, number| {
+            let mut editions = [Edition {
+                title: title.to_string(),
+                series: Some((number, 1)),
+                ..Edition::default()
+            }];
+            cut_series_names(&mut editions, &series);
+            editions[0].title.clone()
+        };
+        assert_eq!(title("Fox Runner - Der Ruf des Falken", 0), "Der Ruf des Falken");
+        assert_eq!(title("Fox Runner : die Flucht", 0), "Die Flucht");
+        assert_eq!(title("Harbour Law: At Sea", 1), "Harbour Law: At Sea");
+    }
 
     fn language(code: &str, works: &[(u32, &str)]) -> Language {
         let language = language_index(code);

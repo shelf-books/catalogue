@@ -2123,10 +2123,7 @@ fn without_repeated_tail(title: &str) -> &str {
     if is_known && tail.ends_with(')') { head.trim_end() } else { title }
 }
 
-/// Fewer books than this may only share a title, like the two volumes of a handbook.
-const MIN_NAMED_SERIES: usize = 3;
-
-fn without_series_prefix<'a>(title: &'a str, series: &str) -> &'a str {
+pub fn without_series_prefix<'a>(title: &'a str, series: &str) -> &'a str {
     let head = title.get(..series.len()).unwrap_or_default();
     if series.is_empty() || head.to_lowercase() != series.to_lowercase() {
         return title;
@@ -2141,31 +2138,18 @@ fn without_series_prefix<'a>(title: &'a str, series: &str) -> &'a str {
     if is_title { remainder } else { title }
 }
 
-/// `Band 3: Analysis`, `The Deluxe Edition, Vol. 1` or `a novel in cartoons`.
+/// `Band 3: Analysis`, `The Deluxe Edition, Vol. 1`, `a novel in cartoons` or `re 4`.
 fn is_labelled(title: &str) -> bool {
     let words = tokenize(title);
-    let is_label =
-        |word: &str| PART_WORDS.contains(&word) || ["novel", "no"].contains(&word);
+    let is_label = |word: &str| {
+        PART_WORDS.contains(&word) || ["novel", "no", "books"].contains(&word)
+    };
     let is_number = |word: &String| word.bytes().all(|byte| byte.is_ascii_digit());
     let labels = words.iter().enumerate().filter(|(_, word)| is_label(word));
     let mut followers = labels.map(|(at, _)| (at, words.get(at + 1)));
-    title.to_lowercase().starts_with("a novel")
+    words.iter().all(|word| word.is_ascii() && word.len() < 4)
+        || title.to_lowercase().starts_with("a novel")
         || followers.any(|(at, next)| at == 0 || next.is_none_or(is_number))
-}
-
-/// Cuts the name of a series off the titles of its volumes, whichever source named it.
-pub fn cut_series_names(entries: &mut [Entry]) {
-    let mut sizes: HashMap<String, usize> = HashMap::new();
-    for entry in entries.iter() {
-        *sizes.entry(series_key(&entry.series)).or_default() += 1;
-    }
-    for entry in entries {
-        let title = without_series_prefix(&entry.title, &entry.series);
-        let is_series = sizes[&series_key(&entry.series)] >= MIN_NAMED_SERIES;
-        if is_series && title != entry.title {
-            entry.title = capitalized(title);
-        }
-    }
 }
 
 fn without_series_tail<'a>(title: &'a str, series: &str) -> &'a str {
@@ -2271,7 +2255,7 @@ fn is_roman_number(word: &str) -> bool {
     word.len() > 1 && word.chars().all(|letter| "IVXLC".contains(letter))
 }
 
-fn capitalized(word: &str) -> String {
+pub fn capitalized(word: &str) -> String {
     let mut letters = word.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
     first.chain(letters).collect()
@@ -3767,34 +3751,12 @@ mod tests {
             "Colloquia Attica : Band 2",
             "Harbour: a novel in cartoons",
             "Harbour: The Deluxe Edition, Vol. 1",
+            "Harbour: Books 11 & 12",
+            "Harbour : re 4",
         ] {
             let series = title.split(['\'', '/', ':']).next().unwrap_or_default().trim();
             assert_eq!(without_series_prefix(title, series), title);
         }
-    }
-
-    #[test]
-    fn volumes_of_a_real_series_lose_its_name() {
-        let entry = |title: &str, series: &str| Entry {
-            title: title.to_string(),
-            series: series.to_string(),
-            ..Entry::default()
-        };
-        let mut entries = vec![
-            entry("Fox Runner - Der Ruf des Falken", "Fox Runner"),
-            entry("Fox Runner : die Flucht", "Fox Runner"),
-            entry("Die Kraft der Verwandlung", "Fox Runner"),
-            entry("Harbour Law: Contracts at Sea", "Harbour Law"),
-        ];
-        cut_series_names(&mut entries);
-        let titles: Vec<&str> = entries.iter().map(|entry| &*entry.title).collect();
-        let expected = [
-            "Der Ruf des Falken",
-            "Die Flucht",
-            "Die Kraft der Verwandlung",
-            "Harbour Law: Contracts at Sea",
-        ];
-        assert_eq!(titles, expected);
         assert!(!is_labelled("The Book of the Harbour"));
     }
 
