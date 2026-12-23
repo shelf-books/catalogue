@@ -128,7 +128,7 @@ jobs:
           for name in wikidata.tar.gz gutenberg.rdf.gz translations.tar.gz; do
             curl --fail --location --retry 5 --retry-all-errors --continue-at - \
               --silent --show-error --output "work/static/$name" \
-              "https://dl.shlf.bid/sources/$name"
+              "https://dl.shlf.bid/sources/$name?$(date +%s)"
           done
           tar --extract --gzip --file work/static/translations.tar.gz --directory work
           if [ ! -s work/wikidata/label.tsv ]; then
