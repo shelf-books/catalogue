@@ -52,14 +52,9 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Hungarian National Museum library | `hnm` | CC0 | static (OAI-PMH harvest) |
 | Norwegian national bibliography (Nasjonalbiblioteket via Sikt) | `nb` | NLOD 2.0 | static (OAI-PMH harvest) |
 | ÖNB Austria | `onb` | CC0 | static (OAI-PMH harvest) |
-| LIBIS Lithuania (LNB) | `lnb_lt` | CC BY-NC 4.0 | static |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
-
-`lnb_lt.jsonl.gz` (CC BY-NC, may not be redistributed) is served from an unlisted path instead,
-which the repository secret `PRIVATE_SOURCES` names; `extract.sh` reads it from the environment.
-Anyone else harvests it with `scripts/lnb.py`, see the README.
 
 | Files | Source |
 | --- | --- |
@@ -198,7 +193,8 @@ books.bin has no themes, as only phones show them: `catalogue sources` writes th
 
 `statistics.json` counts the books, descriptions and books with themes of each language. A
 release without themes, or with less than 80 % of what the last one had, fails
-(`statistics.rs`).
+(`statistics.rs`). A language that is meant to shrink is exempted when starting the build:
+`gh workflow run build.yml -f shrinking="lt ru"`.
 
 `catalogue app` turns a books.bin into the files phones download (`app.rs`). Per language:
 

@@ -2,6 +2,9 @@ name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      shrinking:
+        description: Languages that may lose books, such as "lt ru"
 
 permissions:
   contents: write
@@ -31,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         source: [bnb, loc, bne, cinii, lnb, fennica, ncl, ndl, hnm, nb, onb, swiss,
-          lnb_lt, harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
+          harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
           banq, bnf, b3kat, k10plus, columbia, hbz, yale]
     steps:
       - uses: actions/checkout@v5
@@ -52,8 +55,6 @@ jobs:
           path: /mnt/work/*.gz
           key: download-${{ matrix.source }}-${{ env.MONTH }}
       - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
-        env:
-          PRIVATE_SOURCES: ${{ secrets.PRIVATE_SOURCES }}
       - uses: actions/upload-artifact@v4
         with:
           name: extract-${{ matrix.source }}
@@ -149,7 +150,6 @@ jobs:
               loc) names="loc loc_ru loc_it loc_pt loc_hi loc_zh" ;;
               swiss) names="swiss_de swiss_fr swiss_it" ;;
               lnb) names="lnb_lv lnb_ru" ;;
-              lnb_lt) names="lnb_lt lnb_lt_ru" ;;
               hbz) names="hbz_de hbz_fr" ;;
               *-electronic) names=${name%-electronic} ;;
               *) names=$name ;;
@@ -164,6 +164,8 @@ jobs:
           echo "RELEASE=$release" >> "$GITHUB_ENV"
 
       - name: Ranks of the releases apps still use
+        env:
+          SHRINKING: ${{ inputs.shrinking }}
         run: |
           for release in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4; do
             files=https://dl.shlf.bid/catalogue-$release
@@ -173,7 +175,9 @@ jobs:
               | xargs curl --fail --silent --show-error --retry 5 --remote-name-all \
                 --create-dirs --output-dir work/ranks
           done
-          gh release download --pattern statistics.json --dir work/ranks || true
+          gh release download --pattern statistics.json --output - \
+            | jq 'del(.[$ARGS.positional[]])' --args $SHRINKING \
+            > work/ranks/statistics.json
 
       - name: Publish
         run: |

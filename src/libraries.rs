@@ -325,8 +325,6 @@ pub enum Source {
     Inventaire,
     Nb,
     Onb,
-    LnbLt,
-    LnbLtRu,
     HbzDe,
     HbzFr,
     Yale,
@@ -337,7 +335,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 40] = [
+const NAMES: [(&str, Source); 38] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -373,14 +371,12 @@ const NAMES: [(&str, Source); 40] = [
     ("inventaire", Source::Inventaire),
     ("nb", Source::Nb),
     ("onb", Source::Onb),
-    ("lnb_lt", Source::LnbLt),
-    ("lnb_lt_ru", Source::LnbLtRu),
     ("hbz_de", Source::HbzDe),
     ("hbz_fr", Source::HbzFr),
     ("yale", Source::Yale),
 ];
 
-pub const ID_RANGES: [(Source, u32, u32); 40] = [
+pub const ID_RANGES: [(Source, u32, u32); 38] = [
     (Source::Dnb, 0, MAX_DNB_ID),
     (Source::Libris, 200_000_000, LOCAL_IDS),
     (Source::Bnp, 300_000_000, LOCAL_IDS),
@@ -416,15 +412,15 @@ pub const ID_RANGES: [(Source, u32, u32); 40] = [
     (Source::Loc, EXTENDED_IDS + 440_000_000, 10_000_000),
     (Source::Inventaire, EXTENDED_IDS + 470_000_000, 10_000_000),
     (Source::Onb, EXTENDED_IDS + 480_000_000, 10_000_000),
-    (Source::LnbLt, EXTENDED_IDS + 490_000_000, 5_000_000),
-    (Source::LnbLtRu, EXTENDED_IDS + 495_000_000, 5_000_000),
     (Source::HbzDe, EXTENDED_IDS + 450_000_000, 11_000_000),
     (Source::HbzFr, EXTENDED_IDS + 461_000_000, 3_000_000),
     (Source::Yale, EXTENDED_IDS + 464_000_000, 6_000_000),
 ];
 
-pub const SHARED_LANGUAGES: [&str; 14] =
-    ["da", "no", "hu", "ro", "tr", "hr", "ca", "el", "uk", "bg", "sr", "ar", "he", "it"];
+pub const SHARED_LANGUAGES: [&str; 16] = [
+    "da", "no", "hu", "ro", "tr", "hr", "ca", "el", "uk", "bg", "sr", "ar", "he", "it",
+    "lt", "ru",
+];
 const LANGUAGE_SLOTS: u32 = 40;
 
 impl Source {
@@ -461,9 +457,8 @@ impl Source {
             Source::Bne => "es",
             Source::Cinii | Source::Ndl => "ja",
             Source::LnbLv => "lv",
-            Source::LnbLt => "lt",
             Source::BnPt | Source::LocPt => "pt",
-            Source::LnbRu | Source::LnbLtRu | Source::LocRu => "ru",
+            Source::LnbRu | Source::LocRu => "ru",
             Source::LocIt | Source::SwissIt => "it",
             Source::LocHi => "hi",
             Source::LocZh | Source::Ncl => "zh",
@@ -508,7 +503,10 @@ impl Source {
         let shared = SHARED_LANGUAGES.contains(&LANGUAGES[language]);
         match self {
             source if source.is_union() => shared,
-            Source::Loc => shared && language != Source::LocIt.language(),
+            Source::Loc => {
+                let own = [Source::LocIt.language(), Source::LocRu.language()];
+                shared && !own.contains(&language)
+            }
             Source::Inventaire => true,
             _ => language == self.language(),
         }
@@ -547,7 +545,7 @@ impl Source {
             Source::Nlk => linked::NLK_SEPARATOR,
             Source::Libris | Source::Bnb | Source::Nbt => b"\n",
             Source::Cinii | Source::Ncl | Source::Ndl | Source::Banq => b"\n",
-            Source::LnbLt | Source::LnbLtRu | Source::HbzDe | Source::HbzFr => b"\n",
+            Source::HbzDe | Source::HbzFr => b"\n",
             Source::Inventaire => b"\n",
         }
     }
@@ -592,7 +590,6 @@ impl Source {
             Source::Cinii => linked::cinii_record(text()?),
             Source::Ncl => linked::ncl_record(text()?),
             Source::Ndl => linked::ndl_record(text()?),
-            Source::LnbLt | Source::LnbLtRu => linked::libis_record(text()?, self),
             Source::HbzDe | Source::HbzFr => linked::hbz_record(text()?, self),
             Source::SwissDe | Source::SwissFr | Source::SwissIt | Source::Onb => {
                 marc::marc21_record(&Marc::xml(text()?), self, &marc::UNION)
@@ -1011,7 +1008,8 @@ pub fn sanitized(text: &str) -> String {
 }
 
 pub fn clean(text: &str) -> String {
-    sanitized(&text.replace('@', "")).trim().to_string()
+    let ogoneks = text.replace('\u{31c}', "\u{328}");
+    sanitized(&ogoneks.replace('@', "")).trim().to_string()
 }
 
 pub fn capitalized(text: &str) -> String {
@@ -5157,6 +5155,12 @@ mod tests {
             [("100", "1 \u{1f}aTolstoy, Leo,\u{1f}d1828-1910."), romanised[1]];
         let record = parse(&english_heading).expect("record");
         assert_eq!(titled(&record), ("Война и мир", "Leo Tolstoy"));
+        let stated = [
+            ("100", "1 \u{1f}aZhvalevskii, Andrei"),
+            ("245", "10\u{1f}aVremi&#865;a /\u{1f}cAndre&#301; Zhvalevski&#301;."),
+        ];
+        let record = parse(&stated).expect("record");
+        assert_eq!(titled(&record), ("Время", "Андрей Жвалевский"));
         let english = [("245", "10\u{1f}aWindows for everyone.")];
         assert!(parse(&english).is_none());
     }
@@ -5561,7 +5565,7 @@ mod tests {
         for code in SHARED_LANGUAGES {
             let language = crate::language_index(code);
             assert!(Source::B3kat.feeds(language) && Source::K10plus.feeds(language));
-            assert_eq!(Source::Loc.feeds(language), code != "it");
+            assert_eq!(Source::Loc.feeds(language), code != "it" && code != "ru");
             assert_eq!(Source::LocIt.feeds(language), code == "it");
         }
         assert!(!Source::K10plus.feeds(crate::language_index("de")));
@@ -5587,6 +5591,18 @@ mod tests {
 
     fn titled(record: &Record) -> (&str, &str) {
         (&record.title, &record.name)
+    }
+
+    #[test]
+    fn k10plus_codes_and_misread_ogoneks_leave_the_title() {
+        let parse = |code: &str, title: &str| {
+            scripted(Source::K10plus, code, "9788673461236", &[("245", &[('a', title)])])
+        };
+        let coded = parse("rus", "$UCyrl$Lrus%Мойра").expect("record");
+        assert_eq!(coded.title, "Мойра");
+        let lithuanian = parse("lit", "Baltu\u{31c} tango").expect("record");
+        assert_eq!(lithuanian.title, "Baltų tango");
+        assert_eq!(lithuanian.language, crate::language_index("lt"));
     }
 
     #[test]

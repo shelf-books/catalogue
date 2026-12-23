@@ -4,8 +4,8 @@ use crate::cyrillic::{cyrillic, marked_cyrillic, unmixed};
 use crate::dumps;
 use crate::libraries::{
     self, COMIC, EBOOK, ERB_IDS, HARDCOVER, MAX_VOLUME, Record, SYNTHETIC, Source, clean,
-    first_number, format_of, hash, is_genre, is_numbered_genre, match_key, name_key,
-    normalized_name, without_series,
+    first_number, folded, format_of, hash, is_genre, is_numbered_genre, match_key,
+    name_key, normalized_name, without_series,
 };
 use crate::people;
 use crate::release;
@@ -753,6 +753,7 @@ impl<'a> Marc<'a> {
                 "datafield" => marc.fields.push(field("")),
                 "subfield" => {
                     let code = attribute(tag, "code").chars().next().unwrap_or(' ');
+                    let content = without_codes(content);
                     let last = marc.fields.last_mut();
                     last.into_iter()
                         .for_each(|field| field.subfields.push((code, content)));
@@ -910,6 +911,13 @@ fn isbn_keys<'a>(values: impl Iterator<Item = &'a str>) -> Vec<u32> {
         }
     }
     keys
+}
+
+/// K10plus leaves codes of script and language before a text: `$UCyrl$Lrus%Москва`.
+fn without_codes(text: &str) -> &str {
+    let coded = text.split_once("$L").filter(|_| text.starts_with('$'));
+    let text = coded.map_or(text, |(_, rest)| rest.get(3..).unwrap_or_default());
+    if coded.is_some() { text.trim_start_matches('%') } else { text }
 }
 
 pub fn heading_name(heading: &str) -> String {
@@ -1382,7 +1390,8 @@ pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Re
     let original = if source.is_american() { 'l' } else { 'a' };
     let translated =
         marc.values("041", 'h').chain(marc.values("240", original)).next().is_some();
-    let heading = marc.first("100", 'a');
+    let heading = clean(marc.first("100", 'a'));
+    let statement = clean(marc.first("245", 'c'));
     let record = marc21_record(&marc.vernacular(), source, profile)?;
     let code = LANGUAGES[language];
     if BISCRIPTAL.contains(&code) {
@@ -1399,10 +1408,14 @@ pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Re
     let series = written(&record.series).unwrap_or_default();
     let name = match own(&record.name) || translated {
         true => unmixed(&record.name),
-        false => written_heading(heading, code, source).unwrap_or_else(|| match code {
-            "ru" => record.name.clone(),
-            _ => String::new(),
-        }),
+        false => {
+            written_heading(&heading, &statement, code, source).unwrap_or_else(|| {
+                match code {
+                    "ru" => record.name.clone(),
+                    _ => String::new(),
+                }
+            })
+        }
     };
     let mut translators = record.translators;
     translators.retain(|name| own(name));
@@ -1418,13 +1431,39 @@ pub fn shared_record(marc: Marc, source: Source, profile: &Profile) -> Option<Re
 }
 
 /// A romanised heading in Cyrillic. Russian headings often keep the English form of a
-/// famous name (`Tolstoy, Leo`), so only those spelled in the scheme are turned back.
-fn written_heading(heading: &str, code: &str, source: Source) -> Option<String> {
+/// famous name (`Tolstoy, Leo`), so only those spelled in the scheme or as on the title
+/// page are turned back.
+fn written_heading(
+    heading: &str,
+    statement: &str,
+    code: &str,
+    source: Source,
+) -> Option<String> {
     let written = match code {
-        "ru" => marked_cyrillic(heading, code),
+        "ru" => stated_heading(heading, statement)
+            .and_then(|stated| cyrillic(&stated, code))
+            .or_else(|| marked_cyrillic(heading, code)),
         _ => cyrillic(heading, code),
     };
     written.filter(|_| source.is_american()).map(|name| heading_name(&name))
+}
+
+/// `Zhvalevskii, Andrei` spelled as in the statement `Andreĭ Zhvalevskiĭ`, if that has
+/// the surname.
+fn stated_heading(heading: &str, statement: &str) -> Option<String> {
+    let bare = |word: &str| folded(word.trim_matches(|c: char| c.is_ascii_punctuation()));
+    let stated =
+        |word: &str| statement.split(' ').find(|found| bare(found) == bare(word));
+    let surname = heading.split(',').next()?;
+    if !surname.split(' ').all(|word| stated(word).is_some()) {
+        return None;
+    }
+    let spelled = |word: &str| {
+        let ending = &word[word.trim_end_matches(['.', ',']).len()..];
+        let found = stated(word).unwrap_or(word);
+        found.trim_matches(|c: char| ".,;:/[]()".contains(c)).to_string() + ending
+    };
+    Some(heading.split(' ').map(spelled).collect::<Vec<_>>().join(" "))
 }
 
 fn unimarc_name(marc: &Marc) -> String {

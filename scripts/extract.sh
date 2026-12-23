@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Downloads one source and writes its records to <output>/<source>.records.gz.
-# Static sources come from https://dl.shlf.bid/sources/; LIBIS, which may not be
-# redistributed, from a private path named by $PRIVATE_SOURCES.
+# Static sources come from https://dl.shlf.bid/sources/.
 set -euo pipefail
 
 source=$1
@@ -12,7 +11,6 @@ output=$(realpath "$3")
 cd "$2"
 
 SOURCES=https://dl.shlf.bid/sources
-PRIVATE=https://dl.shlf.bid/${PRIVATE_SOURCES:-}
 
 fetch() {
   curl --fail --location --retry 15 --retry-delay 60 --retry-all-errors --silent \
@@ -109,9 +107,6 @@ case $source in
   swiss)
     [ -e swissbook.xml.gz ] || static swissbook.xml.gz
     extract "$PWD/swissbook.xml.gz" swiss_de swiss_fr swiss_it ;;
-  lnb_lt)
-    [ -e lnb_lt.jsonl.gz ] || SOURCES=$PRIVATE static lnb_lt.jsonl.gz
-    extract "$PWD/lnb_lt.jsonl.gz" lnb_lt lnb_lt_ru ;;
   hbz)
     page=https://lobid.org/download/dumps/lobid-resources/
     dump=$(links "$page" '[0-9-]+_lobid-resources.jsonl.gz' | sort | tail -1)
