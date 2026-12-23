@@ -27,7 +27,6 @@ pub mod text;
 pub mod themes;
 pub mod translations;
 pub mod unify;
-pub mod union;
 pub mod works;
 pub mod write;
 

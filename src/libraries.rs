@@ -14,6 +14,8 @@ use crate::sidecar::{EDITION_CAP, Edition};
 use crate::tags::{self, Classes};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
 use books::price::Price;
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -328,6 +330,7 @@ pub enum Source {
     HbzDe,
     HbzFr,
     Yale,
+    Skc,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -335,7 +338,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 38] = [
+const NAMES: [(&str, Source); 39] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -374,9 +377,10 @@ const NAMES: [(&str, Source); 38] = [
     ("hbz_de", Source::HbzDe),
     ("hbz_fr", Source::HbzFr),
     ("yale", Source::Yale),
+    ("skc", Source::Skc),
 ];
 
-pub const ID_RANGES: [(Source, u32, u32); 38] = [
+pub const ID_RANGES: [(Source, u32, u32); 39] = [
     (Source::Dnb, 0, MAX_DNB_ID),
     (Source::Libris, 200_000_000, LOCAL_IDS),
     (Source::Bnp, 300_000_000, LOCAL_IDS),
@@ -415,8 +419,13 @@ pub const ID_RANGES: [(Source, u32, u32); 38] = [
     (Source::HbzDe, EXTENDED_IDS + 450_000_000, 11_000_000),
     (Source::HbzFr, EXTENDED_IDS + 461_000_000, 3_000_000),
     (Source::Yale, EXTENDED_IDS + 464_000_000, 6_000_000),
+    (Source::Skc, EXTENDED_IDS + 490_000_000, 10_000_000),
 ];
 
+/// Numbers Fennica will not reach, for the records of `Source::is_pooled`.
+const POOLED_IDS: (u32, u32) = (630_000_000, 70_000_000);
+
+/// Languages the union catalogues have fed under ids of their own range.
 pub const SHARED_LANGUAGES: [&str; 16] = [
     "da", "no", "hu", "ro", "tr", "hr", "ca", "el", "uk", "bg", "sr", "ar", "he", "it",
     "lt", "ru",
@@ -449,7 +458,7 @@ impl Source {
             Source::Erb => "et",
             Source::Libris => "sv",
             Source::Bnp => "pl",
-            Source::Nkp => "cs",
+            Source::Nkp | Source::Skc => "cs",
             Source::Nlk => "ko",
             Source::Fennica => "fi",
             Source::Bnf | Source::SwissFr | Source::Banq | Source::HbzFr => "fr",
@@ -472,9 +481,28 @@ impl Source {
         crate::language_index(code)
     }
 
+    /// Records of a union catalogue in a language it was added for later. There are too
+    /// many of them for its range.
+    pub fn is_pooled(self, language: usize) -> bool {
+        let shared = SHARED_LANGUAGES.contains(&LANGUAGES[language]);
+        self == Source::Skc || self.is_union() && !shared
+    }
+
     /// Added after books were published under the ids of the other libraries.
-    fn is_late(self) -> bool {
+    fn came_late(self) -> bool {
         matches!(self, Source::HbzDe | Source::HbzFr | Source::Yale)
+    }
+
+    fn is_late(self, language: usize) -> bool {
+        self.came_late() || self.is_pooled(language)
+    }
+
+    fn has_early(self) -> bool {
+        !self.came_late() && self != Source::Skc
+    }
+
+    fn has_late(self) -> bool {
+        self.came_late() || self.is_union()
     }
 
     pub fn is_shared(self) -> bool {
@@ -489,6 +517,7 @@ impl Source {
                 | Source::Harvard
                 | Source::Columbia
                 | Source::Yale
+                | Source::Skc
         )
     }
 
@@ -500,12 +529,12 @@ impl Source {
     }
 
     pub fn feeds(self, language: usize) -> bool {
-        let shared = SHARED_LANGUAGES.contains(&LANGUAGES[language]);
         match self {
-            source if source.is_union() => shared,
+            source if source.is_union() => true,
             Source::Loc => {
                 let own = [Source::LocIt.language(), Source::LocRu.language()];
-                shared && !own.contains(&language)
+                SHARED_LANGUAGES.contains(&LANGUAGES[language])
+                    && !own.contains(&language)
             }
             Source::Inventaire => true,
             _ => language == self.language(),
@@ -537,7 +566,7 @@ impl Source {
             | Source::Nb
             | Source::Onb => b"</record>",
             Source::SwissDe | Source::SwissFr | Source::SwissIt => b"</record>",
-            Source::Nkp | Source::LnbLv | Source::LnbRu => b"</record>",
+            Source::Nkp | Source::Skc | Source::LnbLv | Source::LnbRu => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -562,8 +591,17 @@ impl Source {
             Source::LnbLv | Source::LnbRu => {
                 marc::marc21_record(&Marc::xml(text()?), self, &marc::LNB_LV)
             }
-            Source::B3kat | Source::K10plus => {
-                marc::shared_record(Marc::xml(text()?), self, &marc::UNION)
+            Source::B3kat => {
+                let own = marc::numbered_book(text()?, "DE-604")?;
+                marc::shared_record(Marc::xml(own), self, &marc::UNION)
+            }
+            Source::K10plus => {
+                let own = marc::numbered_book(text()?, "DE-627")?;
+                marc::shared_record(Marc::xml(own), self, &marc::UNION)
+            }
+            Source::Skc => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::NKP)
             }
             Source::LocIt | Source::LocPt => {
                 marc::marc21_record(&Marc::binary(bytes)?, self, &marc::LOC)
@@ -576,7 +614,8 @@ impl Source {
                 marc::shared_record(Marc::binary(bytes)?, self, &marc::LOC)
             }
             Source::Harvard | Source::Columbia | Source::Yale => {
-                marc::shared_record(Marc::xml(text()?), self, &marc::AMERICAN)
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::AMERICAN)
             }
             Source::LocZh => {
                 let marc = Marc::binary(bytes)?.vernacular();
@@ -618,6 +657,12 @@ impl Source {
         let slot = size / LANGUAGE_SLOTS;
         let hashed = (hash(&[raw.as_bytes()]) % u64::from(slot)) as u32;
         base + language as u32 * slot + hashed
+    }
+
+    pub fn pooled_id(self, raw: &str) -> u32 {
+        let (base, size) = POOLED_IDS;
+        let hashed = hash(&[self.name().as_bytes(), raw.as_bytes()]);
+        base + (hashed % u64::from(size)) as u32
     }
 
     pub fn author_id(self, name: &str) -> u32 {
@@ -687,6 +732,10 @@ pub fn is_open_library(id: u32) -> bool {
 }
 
 impl Record {
+    fn is_late(&self) -> bool {
+        self.source.is_late(self.language)
+    }
+
     /// Millions of records are kept at once, most with one entry in each list.
     fn drop_spare_room(&mut self) {
         self.isbns.shrink_to_fit();
@@ -2171,29 +2220,43 @@ pub fn with_merges(aliases: &[(u32, u32)], merged: &[(u32, u32)]) -> Vec<(u32, u
     all
 }
 
-fn load_source(sources: &[Source], location: &str) -> Vec<Record> {
-    let started = Instant::now();
-    let records = match sources[0] {
+/// Hands each record of the dump at `location` to `absorb` as soon as it is converted.
+fn scan_source<T: Send>(
+    sources: &[Source],
+    location: &str,
+    convert: impl Fn(Record) -> T + Sync,
+    mut absorb: impl FnMut(T) + Send,
+) {
+    let joined = match sources[0] {
         Source::Libris => linked::libris_records(location),
         Source::Bnb => linked::bnb_records(location),
         Source::Nbt => linked::nbt_records(location),
         Source::Inventaire => inventaire::records(location),
         Source::Bne => marc::bne_records(location),
         source => {
-            let mut records = Vec::new();
             let parse = |bytes: &[u8]| {
                 let parsed = sources.iter().filter_map(|source| source.parse(bytes));
-                Some(parsed.collect::<Vec<Record>>())
+                Some(parsed.map(&convert).collect::<Vec<T>>())
             };
-            for file in location.split(',') {
+            let files: Vec<&str> = location.split(',').collect();
+            let absorb = Mutex::new(absorb);
+            parallel::run(&files, LOADS, |file| {
                 let reader = dumps::open_location(file, source.separator());
                 dumps::scan_records(reader, source.separator(), parse, |parsed| {
-                    records.extend(parsed)
+                    let mut absorb = absorb.lock().expect("absorb records");
+                    parsed.into_iter().for_each(&mut *absorb);
                 });
-            }
-            records
+            });
+            return;
         }
     };
+    joined.into_iter().map(convert).for_each(&mut absorb);
+}
+
+fn load_source(sources: &[Source], location: &str) -> Vec<Record> {
+    let started = Instant::now();
+    let mut records = Vec::new();
+    scan_source(sources, location, |record| record, |record| records.push(record));
     let elapsed = started.elapsed();
     eprintln!("{location}: {} records in {elapsed:.0?}", records.len());
     records
@@ -2241,17 +2304,16 @@ fn cache_file(sources: &[Source], location: &str, cache: &Path) -> PathBuf {
     cache.join(format!("{}-{stamp:016x}.jsonl", names.join("+")))
 }
 
+fn json_line(record: &Record) -> String {
+    serde_json::to_string(record).expect("record json") + "\n"
+}
+
 fn write_cache(file: &Path, records: &[Record]) {
     let partial = file.with_extension("partial");
-    let created = BufWriter::new(File::create(&partial).expect("create library cache"));
-    let mut writer: Box<dyn Write> = match file.to_string_lossy().ends_with(EXTRACT) {
-        true => Box::new(flate2::write::GzEncoder::new(created, Default::default())),
-        false => Box::new(created),
-    };
+    let mut writer =
+        BufWriter::new(File::create(&partial).expect("create library cache"));
     for chunk in records.chunks(CACHE_CHUNK) {
-        let lines = parallel::map(chunk, |record| {
-            serde_json::to_string(record).expect("record json") + "\n"
-        });
+        let lines = parallel::map(chunk, json_line);
         let written = lines.iter().try_for_each(|line| writer.write_all(line.as_bytes()));
         written.expect("write library cache");
     }
@@ -2279,29 +2341,32 @@ pub const EXTRACT: &str = ".records.gz";
 
 /// Writes the records of the dump at `location` to `output`, which ends in `EXTRACT`.
 pub fn extract(sources: &[Source], location: &str, output: &Path) -> usize {
-    let records = load_source(sources, location);
-    write_cache(output, &records);
-    records.len()
+    let partial = output.with_extension("partial");
+    let file = BufWriter::new(File::create(&partial).expect("create extract"));
+    let mut writer = GzEncoder::new(file, Compression::default());
+    let mut count = 0;
+    let convert = |record: Record| json_line(&record);
+    scan_source(sources, location, convert, |line| {
+        writer.write_all(line.as_bytes()).expect("write extract");
+        count += 1;
+    });
+    let mut file = writer.finish().expect("write extract");
+    file.flush().expect("write extract");
+    std::fs::rename(&partial, output).expect("keep extract");
+    count
 }
 
-/// Late sources mostly repeat the others: records without an ISBN that is not in `known`
-/// are skipped.
-fn read_records(file: &str, sources: &[Source], known: &HashSet<u32>) -> Vec<Record> {
+type Kept<'a> = dyn Fn(&Record) -> bool + Sync + 'a;
+
+fn read_records(file: &str, sources: &[Source], is_kept: &Kept) -> Vec<Record> {
     let mut records = Vec::new();
     let reader = dumps::open_location(file, b"\n");
     let parse = |line: &[u8]| {
         let mut record = serde_json::from_slice::<Record>(line).ok()?;
         record.drop_spare_room();
-        Some(record)
+        (sources.contains(&record.source) && is_kept(&record)).then_some(record)
     };
-    let is_repeated = |record: &Record| {
-        record.source.is_late() && record.isbns.iter().all(|isbn| known.contains(isbn))
-    };
-    dumps::scan_records(reader, b"\n", parse, |record| {
-        if sources.contains(&record.source) && !is_repeated(&record) {
-            records.push(record);
-        }
-    });
+    dumps::scan_records(reader, b"\n", parse, |record| records.push(record));
     eprintln!("{file}: {} records", records.len());
     records.shrink_to_fit();
     records
@@ -2312,10 +2377,10 @@ fn cached_source(
     sources: &[Source],
     location: &str,
     cache: &Path,
-    known: &HashSet<u32>,
+    is_kept: &Kept,
 ) -> Vec<Record> {
     if location.ends_with(EXTRACT) {
-        return read_records(location, sources, known);
+        return read_records(location, sources, is_kept);
     }
     if !sources[0].is_cached() {
         return load_source(sources, location);
@@ -2328,7 +2393,7 @@ fn cached_source(
         remove_stale_caches(sources, &file, cache);
         return records;
     }
-    read_records(&file.to_string_lossy(), sources, known)
+    read_records(&file.to_string_lossy(), sources, is_kept)
 }
 
 #[derive(Default)]
@@ -2363,7 +2428,10 @@ fn disagrees(known: &[String], found: &[String]) -> bool {
 fn separate_collisions(records: &mut [Record]) {
     let mut taken = HashSet::new();
     for record in records.iter_mut() {
-        let (base, size) = record.source.id_range();
+        let (base, size) = match record.source.is_pooled(record.language) {
+            true => POOLED_IDS,
+            false => record.source.id_range(),
+        };
         while !taken.insert(record.id) {
             record.id = base + record.id.wrapping_sub(base).wrapping_add(1) % size;
         }
@@ -2580,9 +2648,20 @@ fn named_authors(
     named
 }
 
+fn usable_isbns(records: &[Record]) -> impl Iterator<Item = u32> {
+    let usable = records.iter().filter(|record| record.author > 0 && !record.joins_only);
+    usable.flat_map(|record| record.isbns.iter().copied())
+}
+
 impl Library {
     /// Loads at most `LOADS` dumps at a time; sources reading the same files share a scan.
-    pub fn load(sources: &[(Source, String)], cache: &Path) -> Library {
+    /// Late records mostly repeat the others, so they follow one dump after the other, each
+    /// with only the records that have an ISBN no dump before it has.
+    pub fn load(
+        sources: &[(Source, String)],
+        languages: &[usize],
+        cache: &Path,
+    ) -> Library {
         let mut dumps: Vec<(Vec<Source>, &str)> = Vec::new();
         for (source, location) in sources {
             match dumps.iter_mut().find(|(_, known)| known == location) {
@@ -2590,18 +2669,26 @@ impl Library {
                 None => dumps.push((vec![*source], location)),
             }
         }
-        let load = |dumps: &[(Vec<Source>, &str)], known: &HashSet<u32>| {
-            parallel::run(dumps, LOADS, |(sources, location)| {
-                cached_source(sources, location, cache, known)
-            })
-        };
-        let (late, early): (Vec<_>, Vec<_>) =
-            dumps.into_iter().partition(|(sources, _)| sources[0].is_late());
-        let mut loaded = load(&early, &HashSet::new());
-        let records = loaded.iter().flatten();
-        let usable = records.filter(|record| record.author > 0 && !record.joins_only);
-        let known = usable.flat_map(|record| record.isbns.iter().copied()).collect();
-        loaded.extend(load(&late, &known));
+        let early = dumps.iter().filter(|(sources, _)| sources[0].has_early());
+        let early: Vec<_> = early.collect();
+        let mut loaded = parallel::run(&early, LOADS, |(sources, location)| {
+            cached_source(sources, location, cache, &|record| !record.is_late())
+        });
+        let mut known: HashSet<u32> =
+            loaded.iter().flat_map(|part| usable_isbns(part)).collect();
+        let mut late = dumps;
+        late.retain(|(sources, _)| sources[0].has_late());
+        late.sort_by_key(|(sources, _)| !sources[0].came_late());
+        for (sources, location) in late {
+            let part = cached_source(&sources, location, cache, &|record| {
+                let pooled = record.source.is_pooled(record.language);
+                record.is_late()
+                    && (!pooled || languages.contains(&record.language))
+                    && record.isbns.iter().any(|isbn| !known.contains(isbn))
+            });
+            known.extend(usable_isbns(&part));
+            loaded.push(part);
+        }
         loaded.sort_by_key(|part| Reverse(part.len()));
         let parts = loaded.into_iter();
         let records = parts.reduce(|mut records, part| {
@@ -3047,11 +3134,10 @@ impl Library {
         })
     }
 
-    /// The smallest record id no other book has, one of hbz or Yale only if there is no
-    /// other.
+    /// The smallest record id no other book has, a late one only if there is no other.
     fn identity(&self, group: usize, taken: &HashSet<u32>) -> Option<u32> {
         let free = self.members(group).filter(|record| !taken.contains(&record.work()));
-        let first = free.min_by_key(|record| (record.source.is_late(), record.work()));
+        let first = free.min_by_key(|record| (record.is_late(), record.work()));
         first.map(Record::work)
     }
 
@@ -5326,7 +5412,9 @@ mod tests {
         fixed: &str,
         fields: &[(&str, &[(char, &str)])],
     ) -> Option<Record> {
-        source.parse(marc("BV012345678", fixed, fields).as_bytes())
+        let agency = if source == Source::K10plus { "DE-627" } else { "DE-604" };
+        let number = "BV012345678</marc:controlfield>\n<marc:controlfield tag=\"003\">";
+        source.parse(marc(&format!("{number}{agency}"), fixed, fields).as_bytes())
     }
 
     fn danish(fields: &[(&str, &[(char, &str)])]) -> Record {
@@ -5416,9 +5504,6 @@ mod tests {
         let start = base + language as u32 * slot;
         assert!((start..start + slot).contains(&record.id));
         assert!(LANGUAGE_COUNT <= LANGUAGE_SLOTS as usize);
-        let german = DANISH.replace("dan", "ger");
-        assert!(union(Source::B3kat, &german, &fields).is_none());
-        assert!(union(Source::K10plus, &german, &fields).is_none());
     }
 
     #[test]
@@ -5561,17 +5646,88 @@ mod tests {
     }
 
     #[test]
-    fn shared_sources_feed_only_the_shared_languages() {
+    fn unions_feed_every_language_and_congress_the_shared_ones() {
         for code in SHARED_LANGUAGES {
             let language = crate::language_index(code);
-            assert!(Source::B3kat.feeds(language) && Source::K10plus.feeds(language));
             assert_eq!(Source::Loc.feeds(language), code != "it" && code != "ru");
             assert_eq!(Source::LocIt.feeds(language), code == "it");
         }
-        assert!(!Source::K10plus.feeds(crate::language_index("de")));
-        assert!(!Source::Loc.feeds(crate::language_index("it")));
+        assert!(!Source::Loc.feeds(crate::language_index("de")));
+        assert!(Source::K10plus.feeds(crate::language_index("de")));
         assert_eq!(Source::named("b3kat"), Some(Source::B3kat));
         assert_eq!(Source::K10plus.name(), "k10plus");
+    }
+
+    #[test]
+    fn unions_keep_their_own_numbered_books_and_pool_the_ids_of_new_languages() {
+        let title = ("245", &[('a', "Der Ruf der Farm")][..]);
+        let parse = |source, code: &str, fields: Fields| {
+            union(source, &DANISH.replace("dan", code), fields)
+        };
+        let german = parse(Source::K10plus, "ger", &[FARM, title]).expect("record");
+        let (base, size) = POOLED_IDS;
+        assert!(german.is_late() && (base..base + size).contains(&german.id));
+        let czech = parse(Source::Skc, "cze", &[FARM, title]).expect("record");
+        assert_ne!(czech.id, german.id);
+        assert!(!parse(Source::K10plus, "dan", &[FARM, title]).unwrap().is_late());
+        assert!(parse(Source::K10plus, "ger", &[title]).is_none());
+        assert!(parse(Source::K10plus, "slo", &[FARM, title]).is_none());
+        let foreign = marc("1", &DANISH.replace("dan", "ger"), &[FARM, title]);
+        assert!(Source::K10plus.parse(foreign.as_bytes()).is_none());
+
+        let (fennica, fennica_size) = Source::Fennica.id_range();
+        assert!(base >= fennica && base + size <= fennica + fennica_size);
+    }
+
+    #[test]
+    fn late_records_need_a_new_isbn_and_a_wanted_language() {
+        let german = crate::language_index("de");
+        let held = |source, language, isbn: u32| Record {
+            source,
+            id: isbn,
+            identifier: format!("{source:?}:{isbn}"),
+            language,
+            author: 1,
+            title: "Der Ruf der Farm".to_string(),
+            isbns: vec![isbn],
+            ..Record::default()
+        };
+        let directory = std::env::temp_dir().join(format!("late-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("create directory");
+        let extract = |source: Source, records: &[Record]| {
+            let name = format!("{}{EXTRACT}", source.name());
+            let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+            let lines: String = records.iter().map(json_line).collect();
+            gzip.write_all(lines.as_bytes()).expect("write records");
+            let file = directory.join(name);
+            std::fs::write(&file, gzip.finish().expect("write records")).expect("write");
+            (source, file.to_string_lossy().into_owned())
+        };
+        let sources = [
+            extract(
+                Source::B3kat,
+                &[1, 2, 3, 4].map(|isbn| held(Source::B3kat, german, isbn)),
+            ),
+            extract(Source::Dnb, &[held(Source::Dnb, german, 1)]),
+            extract(Source::HbzDe, &[1, 2].map(|isbn| held(Source::HbzDe, german, isbn))),
+            extract(
+                Source::Skc,
+                &[
+                    held(Source::Skc, german, 4),
+                    held(Source::Skc, crate::language_index("cs"), 5),
+                ],
+            ),
+        ];
+        let library = Library::load(&sources, &[german], &directory);
+        std::fs::remove_dir_all(&directory).expect("remove directory");
+        let kept = library.records.iter().map(|record| (record.source, record.isbns[0]));
+        let expected = [
+            (Source::Dnb, 1),
+            (Source::B3kat, 3),
+            (Source::B3kat, 4),
+            (Source::HbzDe, 2),
+        ];
+        assert_eq!(kept.collect::<Vec<_>>(), expected);
     }
 
     type Fields<'a> = &'a [(&'a str, &'a [(char, &'a str)])];

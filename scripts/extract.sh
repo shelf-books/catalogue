@@ -50,14 +50,6 @@ extract() {
   "$catalogue" extract "$output/$source.records.gz" "${arguments[@]}"
 }
 
-union() {
-  local name=$1
-  shift
-  "$catalogue" union union "${@/#/$name=}"
-  local extracts=("$PWD"/union/"$name"-*.xml.gz)
-  extract "$(joined "${extracts[@]}")" "$name"
-}
-
 case $source in
   bnb)
     static BNBLODBooks_201805_nt.zip
@@ -114,7 +106,8 @@ case $source in
     extract "$PWD/hbz.jsonl.gz" hbz_de hbz_fr ;;
   harvard)
     static '*.bib.xml.gz'
-    union harvard "$PWD"/*.bib.xml.gz ;;
+    files=("$PWD"/*.bib.xml.gz)
+    extract "$(joined "${files[@]}")" harvard ;;
   dnb)
     [ -s dnb-all_lds.rdf.gz ] ||
       fetch --remote-name https://data.dnb.de/opendata/dnb-all_lds.rdf.gz
@@ -125,6 +118,9 @@ case $source in
   nkp)
     fetch --remote-name https://aleph.nkp.cz/data/nkc.xml.gz
     extract "$PWD/nkc.xml.gz" nkp ;;
+  skc)
+    fetch --remote-name https://aleph.nkp.cz/data/skc.xml.gz
+    extract "$PWD/skc.xml.gz" skc ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
     [ -s libris-instances.ndjsonld.gz ] ||
@@ -170,18 +166,21 @@ case $source in
     for name in $(links "$page" "${export}_teil[0-9]+\.xml\.gz"); do
       fetch --remote-name "https://www.bib-bvb.de/OpenData/$name"
     done
-    union b3kat "$PWD"/b3kat_export_*.xml.gz ;;
+    files=("$PWD"/b3kat_export_*.xml.gz)
+    extract "$(joined "${files[@]}")" b3kat ;;
   k10plus)
     for name in $(links https://swblod.bsz-bw.de/od/ 'SA-MARC-verbund-[0-9]+\.xml\.gz'); do
       fetch --remote-name "https://swblod.bsz-bw.de/od/$name"
     done
-    union k10plus "$PWD"/SA-MARC-verbund-*.xml.gz ;;
+    files=("$PWD"/SA-MARC-verbund-*.xml.gz)
+    extract "$(joined "${files[@]}")" k10plus ;;
   columbia)
     base=https://lito.cul.columbia.edu/extracts/ColumbiaLibraryCatalog/full/
     for name in $(links "$base" 'extract-[0-9]+\.xml\.gz'); do
       fetch --remote-name "$base$name"
     done
-    union columbia "$PWD"/extract-*.xml.gz ;;
+    files=("$PWD"/extract-*.xml.gz)
+    extract "$(joined "${files[@]}")" columbia ;;
   yale)
     page=https://metadata.library.yale.edu/MARCXML/
     folder=$(links "$page" 'bib_[0-9]+_full/' | sort | tail -1)
@@ -189,7 +188,8 @@ case $source in
     for name in $(awk 'NR > 1 {print $1}' list.tsv); do
       fetch --remote-name "$page$folder$name"
     done
-    union yale "$PWD"/bib_*.xml.gz ;;
+    files=("$PWD"/bib_*.xml.gz)
+    extract "$(joined "${files[@]}")" yale ;;
   *)
     echo "unknown source: $source" >&2
     exit 2 ;;

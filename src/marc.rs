@@ -1128,6 +1128,9 @@ fn lnb_lv_sequence(control: &str) -> Option<String> {
 }
 
 fn marc_id(source: Source, control: &str, language: usize) -> Option<u32> {
+    if source.is_pooled(language) {
+        return Some(source.pooled_id(control));
+    }
     let sequence = match source {
         Source::Erb => return erb_id(control),
         Source::K10plus | Source::Loc | Source::Harvard | Source::Columbia => {
@@ -1370,6 +1373,18 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
         joins_only: skipped,
         links: Vec::new(),
     })
+}
+
+/// `text` if it is a book of `agency` with an ISBN in one of our languages. Most records
+/// of a union catalogue are not, so this looks before the fields are parsed.
+pub fn numbered_book<'a>(text: &'a str, agency: &str) -> Option<&'a str> {
+    let after = |marker: &str| text.split_once(marker).map(|(_, rest)| rest);
+    let is_book = after("leader>")?.get(6..8) == Some("am");
+    let is_own = after("tag=\"003\">").unwrap_or_default().starts_with(agency);
+    let is_numbered = text.contains("tag=\"020\"");
+    let language = after("tag=\"008\">")?.get(35..38)?;
+    let is_ours = catalog::target_language(language).is_some();
+    (is_book && is_own && is_numbered && is_ours).then_some(text)
 }
 
 fn language_of(marc: &Marc) -> Option<usize> {

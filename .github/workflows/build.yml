@@ -5,11 +5,15 @@ on:
     inputs:
       shrinking:
         description: Languages that may lose books, such as "lt ru"
+      build:
+        description: Build here too, not only the extracts for scripts/homeserver.sh
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
-concurrency: build
+concurrency: build-${{ inputs.build }}
 
 env:
   GH_TOKEN: ${{ github.token }}
@@ -35,7 +39,7 @@ jobs:
       matrix:
         source: [bnb, loc, bne, cinii, lnb, fennica, ncl, ndl, hnm, nb, onb, swiss,
           harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
-          banq, bnf, b3kat, k10plus, columbia, hbz, yale]
+          banq, bnf, b3kat, k10plus, columbia, hbz, yale, skc]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -62,6 +66,7 @@ jobs:
           compression-level: 0
 
   openlibrary:
+    if: inputs.build
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -122,67 +127,20 @@ jobs:
         with:
           name: wikidata
           path: work/wikidata
-      - name: Wikidata, Gutenberg and translations
-        run: |
-          mkdir -p work/static work/wikidata
-          for name in wikidata.tar.gz gutenberg.rdf.gz translations.tar.gz; do
-            curl --fail --location --retry 5 --retry-all-errors --continue-at - \
-              --silent --show-error --output "work/static/$name" \
-              "https://dl.shlf.bid/sources/$name"
-          done
-          tar --extract --gzip --file work/static/translations.tar.gz --directory work
-          if [ ! -s work/wikidata/label.tsv ]; then
-            tar --extract --gzip --file work/static/wikidata.tar.gz \
-              --directory work/wikidata --strip-components 1
-          fi
-
       - name: Build
-        timeout-minutes: 240
+        timeout-minutes: 300
+        env:
+          SHRINKING: ${{ inputs.shrinking }}
         run: |
           release=$(date -u +%F)
           if gh release view "catalogue-$release" > /dev/null 2>&1; then
             release=$release-$GITHUB_RUN_NUMBER
           fi
-          libraries=()
-          for file in work/extracts/*.records.gz; do
-            name=$(basename "$file" .records.gz)
-            case $name in
-              loc) names="loc loc_ru loc_it loc_pt loc_hi loc_zh" ;;
-              swiss) names="swiss_de swiss_fr swiss_it" ;;
-              lnb) names="lnb_lv lnb_ru" ;;
-              hbz) names="hbz_de hbz_fr" ;;
-              *-electronic) names=${name%-electronic} ;;
-              *) names=$name ;;
-            esac
-            for library in $names; do libraries+=(--library "$library=$PWD/$file"); done
-          done
-          target/release/catalogue sources --open-library work/openlibrary \
-            --wikidata work/wikidata --gutenberg work/static/gutenberg.rdf.gz \
-            --translations work/translations "${libraries[@]}" \
-            --release "$release" --output output --work work/build
-          target/release/catalogue check output
           echo "RELEASE=$release" >> "$GITHUB_ENV"
-
-      - name: Ranks of the releases apps still use
-        env:
-          SHRINKING: ${{ inputs.shrinking }}
-        run: |
-          for release in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4; do
-            files=https://dl.shlf.bid/catalogue-$release
-            curl --fail --silent --show-error --retry 5 "$files/manifest.json" \
-              | jq --raw-output '.segments[] | select(.pack == "ranks") | .id' \
-              | sed "s|.*|$files/&.bin|" \
-              | xargs curl --fail --silent --show-error --retry 5 --remote-name-all \
-                --create-dirs --output-dir work/ranks
-          done
-          gh release download --pattern statistics.json --output - \
-            | jq 'del(.[$ARGS.positional[]])' --args $SHRINKING \
-            > work/ranks/statistics.json
+          scripts/build.sh target/release/catalogue "$release" $SHRINKING
 
       - name: Publish
         run: |
-          target/release/catalogue app output app \
-            "https://dl.shlf.bid/catalogue-$RELEASE" work/ranks
           gh release create "catalogue-$RELEASE" --title "Catalogue $RELEASE" \
             --notes "books.bin in parts of 256 MiB (books.json), app catalogues (manifest.json)." \
             output/books.bin.* app/*.bin

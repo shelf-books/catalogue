@@ -30,6 +30,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | LIBRIS Sweden | `libris` | CC0 | libris.kb.se |
 | BN Poland | `bnp` | CC0 | data.bn.org.pl |
 | NKP Czech Republic | `nkp` | CC0 | aleph.nkp.cz |
+| Czech union catalogue (SKC) | `skc` | CC0 | aleph.nkp.cz |
 | NLK Korea | `nlk` | KOGL type 1 | lod.nl.go.kr |
 | Fennica Finland | `fennica` | CC0 | static (Cloudflare challenge) |
 | BNB UK | `bnb` | CC0 | static (2018) |
@@ -84,6 +85,11 @@ stay in it: books.bin only has the translations this archive holds.
 descriptions, subjects. An extract is a small fraction of its dump, so the build job holds
 every library next to the Open Library dumps. When the build loads an extract it keeps the
 records of the library names it is given.
+
+The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), and `hbz`
+mostly repeat the other libraries. They are loaded last, one after the other, and only add
+records with an ISBN that no library before them has. The 16 `SHARED_LANGUAGES`, which have
+no large library of their own, take every record of the first five but `yale`.
 
 ## Selecting books per language
 
@@ -194,7 +200,7 @@ books.bin has no themes, as only phones show them: `catalogue sources` writes th
 `statistics.json` counts the books, descriptions and books with themes of each language. A
 release without themes, or with less than 80 % of what the last one had, fails
 (`statistics.rs`). A language that is meant to shrink is exempted when starting the build:
-`gh workflow run build.yml -f shrinking="lt ru"`.
+`scripts/homeserver.sh start <run id> lt ru`.
 
 `catalogue app` turns a books.bin into the files phones download (`app.rs`). Per language:
 

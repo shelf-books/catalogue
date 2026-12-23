@@ -7,7 +7,6 @@ use catalogue::model;
 use catalogue::sources::{self, Options};
 use catalogue::statistics;
 use catalogue::timed;
-use catalogue::union;
 use catalogue::{LANGUAGES, authors, language_index};
 use catalogue::{translations, write};
 use sha2::{Digest, Sha256};
@@ -20,7 +19,6 @@ const USAGE: &str = "usage:
 [--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
 [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue extract <output>.records.gz <name>=<file>[,<file>]...
-  catalogue union <output dir> <union>=<dump>...
   catalogue app <books dir> <output dir> <url> <earlier ranks dir>
   catalogue check <dir>";
 
@@ -179,16 +177,6 @@ fn extract(arguments: &[String]) {
     eprintln!("{output}: {count} records");
 }
 
-fn union(arguments: &[String]) {
-    let [output, inputs @ ..] = arguments else { usage() };
-    let inputs = inputs.iter().map(|input| {
-        let (name, dump) = input.split_once('=').unwrap_or_else(|| usage());
-        (name, PathBuf::from(dump))
-    });
-    let inputs: Vec<(&str, PathBuf)> = inputs.collect();
-    union::extract(Path::new(output), &inputs);
-}
-
 fn app(books: &Path, output: &Path, url: &str, earlier: &Path) {
     let work = output.join("work");
     std::fs::create_dir_all(&work).expect("create work directory");
@@ -214,7 +202,6 @@ fn main() {
             let [books, output, earlier] = [1, 2, 4].map(|at| Path::new(&arguments[at]));
             app(books, output, &arguments[3], earlier)
         }
-        Some("union") => union(&arguments[1..]),
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),
         _ => usage(),
     }

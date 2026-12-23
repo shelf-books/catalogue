@@ -42,16 +42,25 @@ The script runs these commands, which can also be used directly:
 
 ```sh
 catalogue extract <output>.records.gz <name>=<file>[,<file>]...
-catalogue union <output dir> <union>=<dump>...
 ```
 
 - `extract` parses one dump and writes its records. Give several names for a dump that feeds
   several libraries, all with the same files: `loc=… loc_ru=… loc_it=…`.
-- `union` splits the union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`)
-  into one file per source and shared language, `<output dir>/<union>-<language>.xml.gz`,
-  which `extract` then reads.
 
 ### 2. Build books.bin
+
+A release is built in two steps, because the homeserver has more memory and time than
+GitHub's runners. GitHub makes the extracts, the homeserver builds, and this computer
+publishes, so the homeserver needs no token:
+
+```sh
+gh workflow run build.yml                     # the extracts, about 40 minutes
+scripts/homeserver.sh start <run id> [lt ru]  # languages that may lose books
+scripts/homeserver.sh publish                 # once /srv/catalogue/done exists there
+```
+
+`gh workflow run build.yml -f build=true` does it all on GitHub instead. Both run
+`scripts/build.sh`, which calls:
 
 ```sh
 catalogue sources --open-library <dir> --release <label> --output <dir> \
@@ -132,7 +141,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `books/` | the `books` crate: reads books.bin (mapping, rows, ids, ISBNs, authors, series, search) |
 | `src/app.rs`, `src/segment.rs`, `src/reader.rs` | app catalogues, their writer and a reader that mirrors the app |
 | `src/dumps.rs`, `src/catalog.rs`, `src/release.rs`, `src/tags.rs`, `src/search.rs` | Open Library dumps, book selection, series, tags, search terms |
-| `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs`, `src/union.rs` | library records |
+| `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs` | library records |
 | `src/enrichment.rs` | Wikidata and Gutenberg |
 | `tags.json` | the tag taxonomy and its labels in every language |
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |

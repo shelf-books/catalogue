@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the Open Library dumps into <output dir>, all at once and each in parallel
-# ranges: archive.org serves one connection at well under 1 MB/s.
+# ranges: archive.org serves one connection at well under 1 MB/s. Keeps files of the same
+# size.
 set -euo pipefail
 
 output=$1
@@ -18,6 +19,7 @@ download() {
   url=$(fetch --head --output /dev/null --write-out '%{url_effective}' \
     "https://openlibrary.org/data/ol_dump_$1_latest.txt.gz")
   size=$(fetch --head "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" {print $2}')
+  [ "$(stat -c %s "$file" 2> /dev/null)" != "$size" ] || return 0
   length=$(( (size + parts - 1) / parts ))
   for part in $(seq 0 $((parts - 1))); do
     local start=$((part * length))
@@ -29,7 +31,7 @@ download() {
     cat "$file.$part" >> "$file.partial"
     rm "$file.$part"
   done
-  [ "$(stat --format %s "$file.partial")" -eq "$size" ]
+  [ "$(stat -c %s "$file.partial")" -eq "$size" ]
   mv "$file.partial" "$file"
   echo "$1: $size bytes"
 }

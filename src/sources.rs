@@ -962,7 +962,7 @@ pub fn build(options: &Options) -> Catalogue {
             languages.iter().any(|&language| source.feeds(language))
         });
         let wanted: Vec<(Source, String)> = wanted.cloned().collect();
-        Library::load(&wanted, &options.cache)
+        Library::load(&wanted, languages, &options.cache)
     };
     let (scanned, mut library) = timed("scan dumps", || {
         thread::scope(|scope| {
