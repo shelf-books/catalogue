@@ -18,4 +18,9 @@ fn a_published_release_is_read_and_searched() {
         let first = books.card(books.edition(hits[0].edition)).title;
         println!("{query}: {first} in {:?}", started.elapsed());
     }
+
+    for title in ["Der Vorleser", "Cien años de soledad", "The Little Prince"] {
+        let hits = Query::new(&books, title).search(1, |_, _| true);
+        assert_eq!(books.card(books.edition(hits[0].edition)).title, title);
+    }
 }

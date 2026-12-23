@@ -342,7 +342,8 @@ impl<'a> Query<'a> {
         self.prefer_series(&mut scored);
 
         scored.sort_unstable_by_key(|found| {
-            (found.group, found.is_foreign, found.language)
+            let titled_words = Reverse(found.titled_words);
+            (found.group, found.is_foreign, titled_words, found.language)
         });
         let books = scored.chunk_by(|one, other| one.group == other.group);
         let hits = books.map(|editions| Hit {
@@ -391,6 +392,7 @@ struct Scored {
     is_named: bool,
 
     is_foreign: bool,
+    titled_words: usize,
     is_titled: bool,
     is_in_series: bool,
     is_first: bool,
@@ -449,6 +451,7 @@ impl<'a> Scorer<'a> {
             is_companion,
             is_named: self.names(title.iter().chain(subtitle)),
             is_foreign: self.is_foreign(),
+            titled_words: self.titled_words(),
             is_titled: own_title == without_article(&self.terms, articles),
             is_in_series,
             is_first: is_in_series && self.is_first_of_series(edition),
@@ -542,6 +545,12 @@ impl<'a> Scorer<'a> {
         let found = self.matches.iter().filter_map(|found| found.term);
         let is_own = |term| self.card.own().any(|own| *own == term);
         !found.into_iter().all(is_own)
+    }
+
+    fn titled_words(&self) -> usize {
+        let CardWords { title, authors, .. } = &self.card;
+        let is_titled = |term: &&u32| title.contains(term) && !authors.contains(term);
+        self.terms.iter().filter(is_titled).count()
     }
 
     fn names<'t>(&self, title: impl Iterator<Item = &'t u32>) -> bool {
