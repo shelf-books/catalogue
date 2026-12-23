@@ -4,7 +4,7 @@ use crate::reader::{PACKS, Ranks};
 use crate::release::Series;
 use crate::segment::{self, Meta, Popularity, Work};
 use crate::statistics::{Counts, Languages};
-use crate::{language_index, tags, themes};
+use crate::{language_index, tags};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
@@ -44,11 +44,11 @@ struct Language<'a> {
     places: Vec<Option<(usize, u16)>>,
     credits: Vec<Vec<u32>>,
     authors: Authors,
-    themes: FxHashMap<u32, Vec<(u16, u8)>>,
+    themes: Vec<Vec<(u16, u8)>>,
 }
 
 impl<'a> Language<'a> {
-    fn new(catalogue: &'a Catalogue, index: usize, themes: &Path) -> Language<'a> {
+    fn new(catalogue: &'a Catalogue, index: usize) -> Language<'a> {
         let mut editions: Vec<&Edition> = catalogue
             .editions
             .iter()
@@ -93,7 +93,11 @@ impl<'a> Language<'a> {
             .map(|edition| edition.credits.iter().map(|credit| credit.author).collect());
         let credits = credits.collect();
         let code = &catalogue.languages[index];
-        let themes = themes::read(themes, code);
+        let themes = details.iter().map(|details| {
+            let themes = details.themes().into_iter().filter_map(tags::theme_of);
+            themes.map(|theme| (theme, 1)).collect()
+        });
+        let themes = themes.collect();
         Language { code, editions, details, series, places, credits, authors, themes }
     }
 
@@ -109,7 +113,7 @@ impl<'a> Language<'a> {
             year: edition.year,
             cover: if is_open_library { edition.cover } else { 0 },
             tags: &edition.tags,
-            themes: self.themes.get(&edition.work).map_or(&[], Vec::as_slice),
+            themes: &self.themes[number],
             series: self.places[number].map(|(slot, at)| (&self.series[slot], at)),
             description: &details.description,
             translated: details.translated,
@@ -121,15 +125,13 @@ impl<'a> Language<'a> {
 
     fn counts(&self) -> Counts {
         let is_described = |details: &&Details| !details.description.is_empty();
-        let is_themed = |edition: &&&Edition| {
-            self.themes.get(&edition.work).is_some_and(|themes| {
-                !tags::chosen_themes(&edition.tags, themes).is_empty()
-            })
+        let is_themed = |(edition, themes): &(&&Edition, &Vec<(u16, u8)>)| {
+            !tags::chosen_themes(&edition.tags, themes).is_empty()
         };
         Counts {
             books: self.editions.len(),
             descriptions: self.details.iter().filter(is_described).count(),
-            themed: self.editions.iter().filter(is_themed).count(),
+            themed: self.editions.iter().zip(&self.themes).filter(is_themed).count(),
         }
     }
 
@@ -310,9 +312,8 @@ fn build_language(
     output: &Path,
     url: &str,
     earlier: &Path,
-    themes: &Path,
 ) -> (Counts, Vec<Value>) {
-    let language = Language::new(catalogue, index, themes);
+    let language = Language::new(catalogue, index);
     let release = catalogue.release.as_str();
     let write = |pack: &str, bytes: &[u8]| {
         entry(output, url, language.code, pack, release, bytes)
@@ -349,11 +350,10 @@ pub fn build(
     output: &Path,
     url: &str,
     earlier: &Path,
-    themes: &Path,
 ) -> Languages {
     std::fs::create_dir_all(output).expect("create output directory");
     let built: Vec<(Counts, Vec<Value>)> = (0..catalogue.languages.len())
-        .map(|index| build_language(catalogue, index, output, url, earlier, themes))
+        .map(|index| build_language(catalogue, index, output, url, earlier))
         .collect();
     let counts = built.iter().map(|(counts, _)| *counts);
     let counts = catalogue.languages.iter().cloned().zip(counts).collect();
@@ -382,11 +382,26 @@ fn rank_score(popularity: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::model::{Credit, Series as Listed};
+    use crate::sidecar::Extras;
 
     fn edition(work: u32, title: &str, popularity: f32) -> Edition {
+        themed(work, title, popularity, [])
+    }
+
+    fn themed<const COUNT: usize>(
+        work: u32,
+        title: &str,
+        popularity: f32,
+        themes: [u16; COUNT],
+    ) -> Edition {
         let details = Details {
             description: format!("{title} by the sea"),
             isbns: vec![work * 1000],
+            extras: Extras {
+                themes: themes.map(tags::theme_tag).to_vec(),
+                ..Extras::default()
+            }
+            .encode(),
             ..Default::default()
         };
         Edition {
@@ -404,7 +419,7 @@ mod tests {
     fn phones_read_the_catalogues() {
         let mut second = edition(6, "Moon Harbour", 0.5);
         second.series = Some((0, 2));
-        let mut first = edition(5, "Moon Garden", 0.9);
+        let mut first = themed(5, "Moon Garden", 0.9, [3, 0]);
         first.series = Some((0, 1));
         let catalogue = Catalogue {
             release: "2000-01-02".to_string(),
@@ -426,10 +441,9 @@ mod tests {
         let output =
             std::env::temp_dir().join(format!("app-test-{}", std::process::id()));
         let earlier = output.with_extension("earlier");
-        build(&before, &earlier, "https://example.org", &earlier, &earlier);
-        themes::write(&earlier, "en", [(5, vec![3, 0]), (6, Vec::new())].into_iter());
+        build(&before, &earlier, "https://example.org", &earlier);
         let url = "https://example.org";
-        let counts = build(&catalogue, &output, url, &earlier, &earlier)["en"];
+        let counts = build(&catalogue, &output, url, &earlier)["en"];
         assert_eq!((counts.books, counts.descriptions, counts.themed), (3, 3, 1));
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
@@ -466,7 +480,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-close-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org", &output, &output);
+        build(&catalogue, &output, "https://example.org", &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         let scores: Vec<f64> = (1..=4).map(|work| read.score(work)).collect();
@@ -488,7 +502,7 @@ mod tests {
         };
         let output =
             std::env::temp_dir().join(format!("app-order-{}", std::process::id()));
-        build(&catalogue, &output, "https://example.org", &output, &output);
+        build(&catalogue, &output, "https://example.org", &output);
 
         let read = crate::reader::Catalogue::open(&output, "en").expect("catalogue");
         for work in works {

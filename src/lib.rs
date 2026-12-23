@@ -25,7 +25,6 @@ pub mod sources;
 pub mod statistics;
 pub mod tags;
 pub mod text;
-pub mod themes;
 pub mod translations;
 pub mod unify;
 pub mod works;

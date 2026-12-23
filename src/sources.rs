@@ -14,11 +14,10 @@ use crate::sidecar::{self, EDITION_CAP, Edition, Extras, Links, Person};
 use crate::translations::{self, Texts};
 use crate::unify::{self, Node};
 use crate::{
-    Built, LANGUAGE_COUNT, LANGUAGES, language_index, parallel, people, tags, themes,
-    timed,
+    Built, LANGUAGE_COUNT, LANGUAGES, language_index, parallel, people, tags, timed,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread;
 
 /// Languages built from one pass over the works dump: a group's library records and
@@ -46,7 +45,6 @@ pub struct Options {
     pub wikidata: Option<PathBuf>,
     pub gutenberg: Option<String>,
     pub translations: Vec<PathBuf>,
-    pub themes: PathBuf,
     pub parallel: usize,
 }
 
@@ -87,7 +85,6 @@ struct Job<'a> {
     details: &'a HashMap<u32, Details>,
     people: &'a HashMap<u32, Person>,
     prices: &'a HashMap<u32, String>,
-    themes: &'a Path,
 }
 
 #[derive(Clone, Copy)]
@@ -449,10 +446,6 @@ fn build_language(job: &Job) -> Language {
     };
     let selection = release::select(&entries, job.books);
     let placed = placed_works(job, &selection);
-    let themes = placed.iter().map(|placed| {
-        (placed.work.id, tags::chosen_themes(placed.work.tags, placed.work.themes))
-    });
-    themes::write(job.themes, code, themes);
     language_books(job, &selection, &placed)
 }
 
@@ -683,6 +676,7 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
     sidecar::with_one_spelling(&mut editions);
     editions.truncate(EDITION_CAP);
     let contributors = contributors(job, work, details);
+    let themes = tags::chosen_themes(work.tags, work.themes).into_iter();
     Extras {
         work: work.id,
         descriptions: descriptions(job, placed, details),
@@ -692,6 +686,7 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
         original_title: original_title(job, work.id, details),
         editions,
         contributors,
+        themes: themes.map(tags::theme_tag).collect(),
     }
 }
 
@@ -827,7 +822,6 @@ fn build_catalogue(
         details: &group.details,
         people: &group.people,
         prices: &group.prices,
-        themes: &options.themes,
     };
     build_language(&job)
 }
@@ -952,7 +946,6 @@ fn scan_editions(options: &Options, base: &Base, built: &Built) -> (Titles, Isbn
 /// libraries and books in memory.
 pub fn build(options: &Options) -> Catalogue {
     std::fs::create_dir_all(&options.work).expect("create work directory");
-    std::fs::create_dir_all(&options.themes).expect("create themes directory");
     let groups: Vec<Vec<usize>> = GROUPS
         .iter()
         .map(|codes| {

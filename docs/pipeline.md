@@ -208,8 +208,9 @@ library record of a book would have on its own, so old links keep working.
 
 ## App catalogues
 
-books.bin has no themes, as only phones show them: `catalogue sources` writes them to
-`themes/<language>.json` beside it (`themes.rs`), which is not published.
+Themes are the tags after the ordinary ones in the tag table of each language, with the
+category `theme`. The record of a book lists the numbers of its themes; the lists of books
+per tag hold them like every other tag, so the API of shlf.bid shows and filters by them.
 
 `statistics.json` counts the books, descriptions and books with themes of each language. A
 release without themes, or with less than 80 % of what the last one had, fails

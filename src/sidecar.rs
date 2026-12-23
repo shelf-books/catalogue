@@ -59,6 +59,8 @@ pub struct Extras {
     pub original_title: String,
     pub editions: Vec<Edition>,
     pub contributors: Vec<(String, String)>,
+    /// Numbers of tags of its language, see `tags::theme_tag`.
+    pub themes: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -210,6 +212,9 @@ impl Extras {
             put_text(&mut buffer, &edition.price);
         }
         put_pairs(&mut buffer, &self.contributors);
+        if !self.themes.is_empty() {
+            put_numbers(&mut buffer, &self.themes);
+        }
         buffer
     }
 
@@ -223,12 +228,16 @@ impl Extras {
             original_title: reader.text()?,
             editions: Vec::new(),
             contributors: Vec::new(),
+            themes: Vec::new(),
         };
         for _ in 0..reader.varint()? {
             extras.editions.push(Edition::decode(reader)?);
         }
         if reader.has_more() {
             extras.contributors = reader.pairs()?;
+        }
+        if reader.has_more() {
+            extras.themes = reader.numbers()?;
         }
         Some(extras)
     }
@@ -604,6 +613,7 @@ mod tests {
                 price: "EUR 5.95".to_string(),
             }],
             contributors: vec![("illustrator".to_string(), "Mary GrandPré".to_string())],
+            themes: Vec::new(),
         }
     }
 

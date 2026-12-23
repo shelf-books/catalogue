@@ -13,8 +13,6 @@ use catalogue::{translations, write};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-const THEMES: &str = "themes";
-
 const USAGE: &str = "usage:
   catalogue sources --open-library <dir> --release <label> --output <dir> \
 [--library <name>=<file>[,<file>]]... [--wikidata <file>] [--gutenberg <file>] \
@@ -101,7 +99,6 @@ fn build(arguments: &[String]) {
         wikidata: options.wikidata.clone(),
         gutenberg: options.gutenberg.clone(),
         translations: options.translations.clone(),
-        themes: output.join(THEMES),
         parallel: options.parallel.unwrap_or(2),
     });
     eprintln!(
@@ -187,8 +184,7 @@ fn app(books: &Path, output: &Path, url: &str, earlier: &Path, corrections: &Pat
     drop(database);
     std::fs::remove_dir_all(&work).expect("remove work directory");
     timed("edits of shlf.bid", || edits::apply(&mut catalogue, corrections));
-    let themes = books.join(THEMES);
-    let build = || catalogue::app::build(&catalogue, output, url, earlier, &themes);
+    let build = || catalogue::app::build(&catalogue, output, url, earlier);
     let counts = timed("app catalogues", build);
     let total: usize = counts.values().map(|counts| counts.books).sum();
     eprintln!("{} of {} editions on phones", total, catalogue.editions.len());

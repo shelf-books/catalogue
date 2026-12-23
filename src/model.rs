@@ -89,10 +89,11 @@ pub struct Catalogue {
     pub machine_titles: FxHashMap<u32, Vec<(String, String)>>,
 }
 
-/// The ISBNs of the first editions, which a book states only when its own differ.
-fn printed_isbns(extras: &[u8]) -> Vec<u32> {
+/// The ISBNs of the first editions, which a book states only when its own differ, and the
+/// numbers of its themes.
+fn isbns_and_themes(extras: &[u8]) -> (Vec<u32>, Vec<u32>) {
     if extras.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let mut cursor = books::Cursor(extras);
     cursor.pairs();
@@ -101,8 +102,10 @@ fn printed_isbns(extras: &[u8]) -> Vec<u32> {
     cursor.texts();
     cursor.text();
     let count = cursor.number();
-    let printings = (0..count).map(|_| books::Printing::read(&mut cursor).isbn);
-    books::own_isbns(printings)
+    let printed: Vec<&str> =
+        (0..count).map(|_| books::Printing::read(&mut cursor).isbn).collect();
+    cursor.pairs();
+    (books::own_isbns(printed.into_iter()), cursor.numbers())
 }
 
 impl Details {
@@ -116,7 +119,7 @@ impl Details {
         }
         let mut record = vec![u8::from(self.translated)];
         put_text(&mut record, &self.description);
-        let is_repeated = printed_isbns(&self.extras) == self.isbns;
+        let is_repeated = isbns_and_themes(&self.extras).0 == self.isbns;
         let isbns = if is_repeated { &[][..] } else { &self.isbns };
         put_numbers(&mut record, isbns);
         put_pairs(&mut record, machine_titles);
@@ -145,9 +148,13 @@ impl Details {
             false => cursor.0.to_vec(),
         };
         if isbns.is_empty() {
-            isbns = printed_isbns(&extras);
+            isbns = isbns_and_themes(&extras).0;
         }
         (Details { translated, description, isbns, extras }, machine_titles)
+    }
+
+    pub fn themes(&self) -> Vec<u32> {
+        isbns_and_themes(&self.extras).1
     }
 
     pub fn titles(&self) -> Vec<String> {
@@ -428,7 +435,7 @@ mod tests {
             |isbn: &str| Edition { isbn: isbn.to_string(), ..Edition::default() };
         let editions = ["9783803121448", "", "9780950953113"].map(printed).to_vec();
         let extras = Extras { editions, ..Extras::default() }.encode();
-        let own = printed_isbns(&extras);
+        let own = isbns_and_themes(&extras).0;
         assert_eq!(own.len(), 2);
         for isbns in [own.clone(), vec![own[1], own[0]], vec![7]] {
             let details = Details { isbns, extras: extras.clone(), ..Details::default() };

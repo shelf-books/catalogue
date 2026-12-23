@@ -394,6 +394,16 @@ pub fn themes() -> &'static [Rule] {
     &TAXONOMY.themes
 }
 
+/// The number of a theme among the tags of a language, which it follows.
+pub fn theme_tag(theme: u16) -> u32 {
+    rules().len() as u32 + u32::from(theme)
+}
+
+pub fn theme_of(tag: u32) -> Option<u16> {
+    let theme = tag.checked_sub(rules().len() as u32)?;
+    ((theme as usize) < themes().len()).then_some(theme as u16)
+}
+
 pub fn tag(slug: &str) -> u8 {
     rules().iter().position(|rule| rule.slug == slug).expect("known slug") as u8
 }

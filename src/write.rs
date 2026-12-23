@@ -506,12 +506,18 @@ fn languages(catalogue: &Catalogue) -> Sections {
     let (mut listed, mut years) = (vec![Vec::new(); count], vec![Vec::new(); count]);
     let mut tagged: Vec<Vec<Vec<u32>>> =
         catalogue.tags.iter().map(|tags| vec![Vec::new(); tags.len()]).collect();
+    let themes: Vec<Vec<u32>> = catalogue
+        .editions
+        .par_iter()
+        .map(|edition| Details::unpacked(&edition.details).themes())
+        .collect();
     for (number, edition) in catalogue.editions.iter().enumerate() {
         let language = usize::from(edition.language);
         let place = listed[language].len() as u32;
-        let tags: BTreeSet<&u8> = edition.tags.iter().collect();
-        for &tag in tags {
-            if let Some(list) = tagged[language].get_mut(usize::from(tag)) {
+        let tags = edition.tags.iter().copied().map(u32::from);
+        let tags: BTreeSet<u32> = tags.chain(themes[number].iter().copied()).collect();
+        for tag in tags {
+            if let Some(list) = tagged[language].get_mut(tag as usize) {
                 list.push(place);
             }
         }
@@ -563,6 +569,7 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
     catalogue.editions.par_iter_mut().for_each(|edition| distinct(&mut edition.credits));
     let groups = Groups::new(&catalogue.editions);
     let foreign = foreign_titles(catalogue, &groups);
+    writer.extend(languages(catalogue));
     writer.extend(details(catalogue, &groups));
     catalogue.machine_titles = FxHashMap::default();
     let catalogue = &*catalogue;
@@ -709,7 +716,6 @@ pub fn sections(catalogue: &mut Catalogue, writer: &mut Writer) {
     writer.add(section("credit_starts", &credit_starts));
     writer.add(("credits".to_string(), credit_rows));
     writer.extend(series_sections(catalogue, &groups, texts, series_first));
-    writer.extend(languages(catalogue));
     writer.extend(vocabulary.sections(&postings));
     drop(postings);
     writer.extend(authors.sections(catalogue, &groups));
@@ -759,12 +765,17 @@ mod tests {
     fn the_books_reader_reads_what_was_written() {
         use crate::database::Writer;
         use crate::model::{Author, Series, Tag};
+        use crate::sidecar::Extras;
         let tag = Tag {
             slug: "sea".into(),
             label: "Sea".into(),
             weight: 0.5,
             ..Tag::default()
         };
+        let theme =
+            Tag { slug: "ghosts".into(), category: "theme".into(), ..Tag::default() };
+        let themed = Extras { themes: vec![1], ..Extras::default() }.encode();
+        let themed = Details { extras: themed, ..Details::default() }.encode(&[]);
         let edition = |work: u32, unified: u32, language: u8, title: &str| Edition {
             work,
             unified,
@@ -783,11 +794,14 @@ mod tests {
         let mut catalogue = Catalogue {
             release: "2026-01-01".into(),
             languages: vec!["en".into(), "de".into()],
-            tags: vec![vec![tag.clone()], vec![tag]],
+            tags: vec![vec![tag.clone(), theme], vec![tag]],
             editions: vec![
                 edition(1, 1, 0, "The Quiet Harbour"),
                 edition(2, 1, 1, "Der stille Hafen"),
-                edition(3, 3, 0, "Salt Roads"),
+                Edition {
+                    details: themed.into_boxed_slice(),
+                    ..edition(3, 3, 0, "Salt Roads")
+                },
                 Edition {
                     series: None,
                     popularity: 0.2,
@@ -828,6 +842,14 @@ mod tests {
         let series = books.edition(german).series().expect("series");
         assert_eq!(books.series_name(series), "Harbour Tales");
         assert_eq!(books.languages[0].tags[0].slug, "sea");
+        let ghosts = books.languages[0].tag(1).expect("theme");
+        assert_eq!((&*ghosts.slug, ghosts.works), ("ghosts", 1));
+        let [place] = books.tagged(ghosts) else { panic!("one book has the theme") };
+        let number = books.listed(0)[*place as usize];
+        assert_eq!(books.edition(number).work, 3);
+        assert_eq!(books.details(number).themes, [1]);
+        assert!(books.is_tagged(number, ghosts) && !books.is_tagged(german, ghosts));
+        assert!(books.details(german).themes.is_empty());
         let hits =
             books::search::Query::new(&books, "quiet harbor").search(5, |_, _| true);
         assert_eq!(books.edition(hits[0].edition).group, group);

@@ -132,6 +132,8 @@ pub struct Details {
     pub translators: Vec<String>,
     pub original_title: String,
     pub contributors: Vec<(String, String)>,
+    /// Numbers of tags of its language.
+    pub themes: Vec<u32>,
     record: Vec<u8>,
     printings: Range<usize>,
 }
@@ -157,7 +159,8 @@ impl Details {
         (0..count).for_each(|_| Printing::read(&mut bytes).ignore());
         let printings = start..record.len() - bytes.0.len();
         let contributors = bytes.pairs();
-        let mut details = Details { printings, contributors, record, ..details };
+        let themes = bytes.numbers();
+        let mut details = Details { printings, contributors, themes, record, ..details };
         if details.isbns.is_empty() {
             details.isbns = own_isbns(details.printings().map(|printing| printing.isbn));
         }
@@ -217,6 +220,8 @@ pub struct Person {
     pub translated_bios: Vec<(String, String)>,
 }
 
+pub const THEME: &str = "theme";
+
 pub struct Tag {
     number: u32,
     pub slug: String,
@@ -239,12 +244,12 @@ pub struct Language {
 }
 
 impl Language {
-    pub fn tag(&self, number: u8) -> Option<&Tag> {
-        self.tags.get(usize::from(number))
+    pub fn tag(&self, number: u32) -> Option<&Tag> {
+        self.tags.get(number as usize)
     }
 
     pub fn importance(&self, tag: u8) -> f32 {
-        self.tag(tag).map_or(0.0, Tag::importance)
+        self.tag(tag.into()).map_or(0.0, Tag::importance)
     }
 }
 
@@ -491,6 +496,13 @@ impl Books {
 
     pub fn tagged(&self, tag: &Tag) -> &[u32] {
         self.list(&self.tagged, tag.number)
+    }
+
+    /// Whether an edition is on the list of a tag. Its card tells all tags but themes faster.
+    pub fn is_tagged(&self, number: u32, tag: &Tag) -> bool {
+        let listed = self.listed(self.edition(number).language);
+        let place = listed.binary_search(&number);
+        place.is_ok_and(|place| self.tagged(tag).binary_search(&(place as u32)).is_ok())
     }
 
     pub fn isbn(&self, key: u32) -> Option<u32> {

@@ -238,7 +238,13 @@ fn tags(index: usize, language: usize, editions: &[Edition]) -> Vec<Tag> {
             weight: weight as f32,
         }
     });
-    weighed.collect()
+    let themes = tags::themes().iter().map(|rule| Tag {
+        slug: rule.slug.clone(),
+        label: rule.labels[LANGUAGES[language]].clone(),
+        category: rule.category.name().to_string(),
+        weight: 0.0,
+    });
+    weighed.chain(themes).collect()
 }
 
 fn merged(records: Vec<Person>) -> Person {
@@ -653,6 +659,6 @@ mod tests {
         let places = catalogue.editions.iter().map(|edition| edition.series);
         assert_eq!(places.collect::<Vec<_>>(), [Some((0, 1)), Some((0, 2)), None]);
         assert!(catalogue.isbns.contains(&(105, 1, 5)));
-        assert_eq!(catalogue.tags[1].len(), tags::rules().len());
+        assert_eq!(catalogue.tags[1].len(), tags::rules().len() + tags::themes().len());
     }
 }
