@@ -74,6 +74,7 @@ build() {
   if [ -d extra ]; then cp extra/*.records.gz work/extracts; fi
   mv work/artifacts/wikidata work/wikidata
   install work/artifacts/catalogue/catalogue catalogue
+  if [ -e extra/catalogue ]; then install extra/catalogue catalogue; fi
 
   bash scripts/openlibrary.sh work/openlibrary
   bash scripts/build.sh ./catalogue "$release" "${@:2}"

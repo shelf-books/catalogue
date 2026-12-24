@@ -59,6 +59,7 @@ scripts/homeserver.sh publish                 # once /srv/catalogue/done exists 
 ```
 
 An extract in `/srv/catalogue/extra/` is used instead of the run's own, whose job may fail.
+A newer binary there, `extra/catalogue`, builds instead of the run's own.
 
 `start` runs `scripts/build.sh`, which calls:
 
