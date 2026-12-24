@@ -247,10 +247,13 @@ fn tags(index: usize, language: usize, editions: &[Edition]) -> Vec<Tag> {
     weighed.chain(themes).collect()
 }
 
+/// One person of the records merged into it, the first of which counts most.
 fn merged(records: Vec<Person>) -> Person {
     let mut person = Person::default();
     for found in records {
-        person.died = person.died.max(found.died);
+        if person.died == 0 {
+            person.died = found.died;
+        }
         if person.bio.is_empty() {
             person.bio = found.bio;
         }
@@ -276,7 +279,9 @@ fn authors(
     for language in languages {
         for &(number, born) in &language.births {
             let author = authors.entry(own(number)).or_default();
-            author.born = author.born.max(born);
+            if author.born == 0 || own(number) == number {
+                author.born = born;
+            }
         }
         for person in &language.people {
             records.entry(own(person.number)).or_default().push(person.clone());
@@ -571,6 +576,16 @@ mod tests {
         assert!(known[&(2, 0)].volumes.iter().map(|(&at, &group)| (at, group)).eq(usual));
         assert_eq!(known[&(3, 0)].volumes[&6], 11);
         assert_eq!(known[&(0, 0)].volumes[&1], 11);
+    }
+
+    #[test]
+    fn an_author_keeps_the_years_of_the_own_record() {
+        let mut english = language("en", &[(5, "The Glass Orchard")]);
+        english.births = vec![(3, 1478), (4, 1610)];
+        let person = |number, died| Person { number, died, ..Person::default() };
+        english.people = vec![person(4, 1685), person(3, 1535)];
+        let authors = authors(&[english], &FxHashMap::from_iter([(4, 3)]));
+        assert_eq!((authors[&3].born, authors[&3].died), (1478, 1535));
     }
 
     #[test]

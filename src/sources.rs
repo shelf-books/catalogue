@@ -634,6 +634,18 @@ fn unnumbered_editions(job: &Job, work: u32) -> Vec<Edition> {
     editions
 }
 
+/// Drops the years of announced editions, and those of a stray few older than the book.
+fn drop_early_years(editions: &mut [Edition], first: u16) {
+    let is_early = |edition: &Edition| edition.year > 0 && edition.year < first;
+    let are_strays = editions.iter().filter(|edition| is_early(edition)).count()
+        < dumps::FIRST_EDITIONS;
+    for edition in editions.iter_mut().filter(|edition| is_early(edition)) {
+        if are_strays || edition.year + 1 == first {
+            edition.year = 0;
+        }
+    }
+}
+
 fn extras_of(job: &Job, placed: &Placed) -> Extras {
     let work = &placed.work;
     let details = job.details.get(&work.id);
@@ -660,8 +672,6 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
         }
     }
     for edition in &mut editions {
-        let is_announced = edition.year + 1 == work.year;
-        edition.year = if is_announced { 0 } else { edition.year };
         imprinted(job.isbns, edition);
         if edition.price.is_empty() {
             let price =
@@ -672,6 +682,7 @@ fn extras_of(job: &Job, placed: &Placed) -> Extras {
     if editions.is_empty() {
         editions = unnumbered_editions(job, work.id);
     }
+    drop_early_years(&mut editions, work.year);
     sidecar::without_reprints(&mut editions);
     sidecar::with_one_spelling(&mut editions);
     editions.truncate(EDITION_CAP);
@@ -999,6 +1010,18 @@ pub fn build(options: &Options) -> Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stray_few_editions_are_not_older_than_their_book() {
+        let years = |years: &[u16]| {
+            let edition = |&year| Edition { year, ..Edition::default() };
+            let mut editions: Vec<Edition> = years.iter().map(edition).collect();
+            drop_early_years(&mut editions, 1996);
+            editions.iter().map(|edition| edition.year).collect::<Vec<_>>()
+        };
+        assert_eq!(years(&[1970, 1996, 2011, 0]), [0, 1996, 2011, 0]);
+        assert_eq!(years(&[1984, 1985, 1985, 1995]), [1984, 1985, 1985, 0]);
+    }
 
     #[test]
     fn volumes_take_the_name_and_number_of_their_stated_series() {

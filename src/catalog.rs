@@ -40,6 +40,7 @@ const UNFINISHED_BYTES: i64 = 100;
 const UNFINISHED_PENALTY: i64 = 700;
 const REPEATED_PHRASE_WORDS: usize = 6;
 const MAX_PHRASE_REPEATS: usize = 3;
+const STUCK_LETTERS: usize = 20;
 const MIN_SENTENCE_KEPT_BYTES: usize = 80;
 const JUDGED_HEAD_BYTES: usize = 40;
 const MIN_PARAGRAPH_BYTES: usize = 60;
@@ -1331,6 +1332,13 @@ fn has_repeated_phrase(text: &str) -> bool {
     })
 }
 
+fn has_stuck_letter(text: &str) -> bool {
+    let letters: Vec<char> = text.chars().collect();
+    letters
+        .chunk_by(|left, right| left == right)
+        .any(|run| run.len() >= STUCK_LETTERS && run[0].is_alphanumeric())
+}
+
 fn ends_cleanly(text: &str) -> String {
     let closers = ['.', '!', '?', '…', '"', ')', '»', '”', '“', '’', '。'];
     let unfinished = text.ends_with("...") || !text.ends_with(closers);
@@ -1413,7 +1421,8 @@ pub fn clean_description(text: &str) -> String {
     let kept = without_tail(truncate(kept));
     let kept = without_wrapping_quotes(&kept);
     let kept = ends_cleanly(without_lead_marker(kept));
-    if is_reader_comment(&kept) || is_placeholder(&kept) || has_repeated_phrase(&kept) {
+    let is_garbage = has_repeated_phrase(&kept) || has_stuck_letter(&kept);
+    if is_reader_comment(&kept) || is_placeholder(&kept) || is_garbage {
         return String::new();
     }
     kept
@@ -3723,6 +3732,8 @@ mod tests {
         assert!(!clean_description(&cut).contains("German-language"));
         let looping = "Hän oli vain yksi niistä. ".repeat(6);
         assert!(clean_description(&looping).is_empty());
+        let stuck = format!("{sentence}{}", "著".repeat(STUCK_LETTERS));
+        assert!(clean_description(&stuck).is_empty());
         let marked = format!("• {sentence}");
         assert!(clean_description(&marked).starts_with("Eine"));
     }
