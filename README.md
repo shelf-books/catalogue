@@ -58,6 +58,8 @@ scripts/homeserver.sh start <run id> [lt ru]  # about 2 hours; languages that ma
 scripts/homeserver.sh publish                 # once /srv/catalogue/done exists there
 ```
 
+An extract in `/srv/catalogue/extra/` is used instead of the run's own, whose job may fail.
+
 `start` runs `scripts/build.sh`, which calls:
 
 ```sh

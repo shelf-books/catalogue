@@ -19,8 +19,8 @@ run_there() {
 start() {
   local hour
   hour=$(date -u +%-H)
-  if ((hour < 2 || hour >= 20)); then
-    echo "The homeserver may restart at 02:00 UTC: start between 02:00 and 20:00." >&2
+  if ((hour < 2 || hour >= 22)); then
+    echo "The homeserver may restart at 02:00 UTC: start between 02:00 and 22:00." >&2
     exit 1
   fi
   run_there build "$@"
@@ -43,13 +43,22 @@ add_swap() {
   grep -q "$directory/swap" /proc/swaps || swapon swap
 }
 
+# Every job of the run must have succeeded, or its extract be in extra/.
+check_run() {
+  local failed name
+  failed=$(gh run view "$1" --json jobs \
+    --jq '.jobs[] | select(.conclusion != "success") | .name')
+  while read -r name; do
+    [[ $name =~ ^extract\ \((.+)\)$ && -e extra/${BASH_REMATCH[1]}.records.gz ]] && continue
+    echo "Run $1 lacks $name." >&2
+    exit 1
+  done < <(printf %s "${failed:+$failed$'\n'}")
+}
+
 build() {
   local run=$1 release
   use_token
-  if [ "$(gh run view "$run" --json conclusion --jq .conclusion)" != success ]; then
-    echo "Run $run lacks a source." >&2
-    exit 1
-  fi
+  check_run "$run"
   add_swap
   rm -rf output app done work/artifacts work/extracts work/wikidata work/build
   mkdir -p work/extracts work/openlibrary
@@ -62,6 +71,7 @@ build() {
 
   TMPDIR=$PWD/work gh run download "$run" --dir work/artifacts
   mv work/artifacts/extract-*/*.records.gz work/extracts
+  if [ -d extra ]; then cp extra/*.records.gz work/extracts; fi
   mv work/artifacts/wikidata work/wikidata
   install work/artifacts/catalogue/catalogue catalogue
 
