@@ -118,7 +118,10 @@ fn description<'a>(job: &Job<'a>, book: &'a Book) -> (&'a str, bool) {
     if let Some(text) = native_description(job, book) {
         return (text, false);
     }
-    let translated = job.translations.get(&book.work).map(String::as_str);
+    let merged = job.merged_ids.get(&book.work).into_iter().flatten();
+    let mut works = std::iter::once(&book.work).chain(merged);
+    let translated = works.find_map(|work| job.translations.get(work));
+    let translated = translated.map(String::as_str);
     let native = |text: &&str| {
         catalog::detect_language(text).is_none_or(|language| language == job.language)
     };
@@ -805,7 +808,7 @@ fn translations_of(options: &Options, language: usize) -> Texts {
     let mut texts = Texts::default();
     for directory in &options.translations {
         let bytes = std::fs::read(directory.join(&file)).unwrap_or_default();
-        texts.extend(translations::parse(&bytes).unwrap_or_default());
+        texts.extend(translations::parse_descriptions(&bytes).unwrap_or_default());
     }
     texts
 }

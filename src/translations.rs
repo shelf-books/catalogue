@@ -31,6 +31,11 @@ pub fn parse(bytes: &[u8]) -> Option<Texts> {
     Some(texts)
 }
 
+pub fn parse_descriptions(bytes: &[u8]) -> Option<Texts> {
+    let texts = parse(bytes)?.into_iter();
+    Some(texts.filter_map(|(id, text)| Some((id, readable(&text)?))).collect())
+}
+
 pub fn encode(texts: &Texts) -> Vec<u8> {
     let mut sorted: Vec<(&u32, &String)> = texts.iter().collect();
     sorted.sort_unstable();
@@ -179,6 +184,16 @@ mod tests {
             .collect();
         assert_eq!(parse(&encode(&texts)), Some(texts));
         assert_eq!(parse(b"SHLX\x01\0\0\0"), None);
+    }
+
+    #[test]
+    fn descriptions_of_one_repeated_letter_are_not_read() {
+        let story =
+            "Eine Gärtnerin findet im Winter einen Schlüssel, der jede Tür öffnet.";
+        let texts: Texts =
+            [(7, story.to_string()), (8, "的".repeat(90))].into_iter().collect();
+        let read = parse_descriptions(&encode(&texts)).expect("descriptions");
+        assert_eq!(read, Texts::from_iter([(7, story.to_string())]));
     }
 
     #[test]

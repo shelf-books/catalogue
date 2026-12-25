@@ -2063,6 +2063,8 @@ pub fn is_compilation_title(title: &str) -> bool {
     title.contains(" ; ") || title.contains(" / ")
 }
 
+/// How many records have a title. The Polish ISBN agency has a record for each format of a
+/// book, they count as one.
 #[derive(Default)]
 struct Rarity {
     titles: HashMap<(u64, usize), u32>,
@@ -2075,7 +2077,11 @@ impl Rarity {
         for record in records.iter().filter(|record| !record.name.is_empty()) {
             let writer = writer_key(&record.name);
             let title = title_hash(&writer, &record.title);
-            *rarity.titles.entry((title, record.language)).or_default() += 1;
+            let known = rarity.titles.entry((title, record.language)).or_default();
+            *known = match record.source {
+                Source::Eisbn => (*known).max(1),
+                _ => *known + 1,
+            };
             if !record.original.is_empty() {
                 let pair = hash(&[
                     &title.to_le_bytes(),
@@ -5010,6 +5016,19 @@ mod tests {
             },
         ];
         assert_eq!(group_count(rare), 1);
+    }
+
+    #[test]
+    fn formats_of_the_polish_agency_leave_a_title_rare() {
+        let tide = |id: u32, source: Source, original: &str| Record {
+            source,
+            original: original.to_string(),
+            ..shelf_record(id, "Przypływ", "Mara Vell")
+        };
+        let mut records = vec![tide(1, Source::Bnp, "The Tide")];
+        records.extend((2..6).map(|id| tide(id, Source::Eisbn, "")));
+        let rarity = Rarity::of(&records);
+        assert!(rarity.allows_original(&records[0], &writer_key("Mara Vell")));
     }
 
     #[test]
