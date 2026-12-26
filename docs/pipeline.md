@@ -61,7 +61,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | UFG, Federal University of Goiás, Brazil | `ufg` | CC BY | dados.ufg.br (2023) |
 | National Central Library and union catalogue, Taiwan | `taiwan` | Open Government Data License 1.0 | data.gov.tw (7502, 27311) |
 | Polish ISBN agency (e-ISBN) | `eisbn` | open data portal dane.gov.pl, licence not stated | static (API harvest) |
-| Biblioteche di Roma | `rome` | CC BY 4.0 | dati.comune.roma.it (2021) |
+| Biblioteche di Roma | `rome` | CC BY | dati.comune.roma.it (2021) |
 | Greek university textbooks (Eudoxus) and the public libraries of Drama, Kilkis, Pyrgos, Molaoi and Areopoli | `greek` | CC BY 4.0 | data.gov.gr |
 | Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
