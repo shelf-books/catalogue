@@ -12,12 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo build --release --target x86_64-unknown-linux-gnu
         env:
           CFLAGS: -O3 -march=x86-64-v3
           RUSTFLAGS: -C target-feature=+crt-static -C target-cpu=x86-64-v3
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: catalogue
           path: target/x86_64-unknown-linux-gnu/release/catalogue
@@ -35,8 +35,8 @@ jobs:
           princeton, michigan, hathi, seattle, doab, ufg, taiwan, eisbn,
           rome, greek, madrid]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: catalogue
           path: target/release
@@ -47,13 +47,13 @@ jobs:
           sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
           chmod +x target/release/catalogue
           echo "MONTH=$(date +%Y-%m)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: contains(fromJSON('["libris", "dnb"]'), matrix.source)
         with:
           path: /mnt/work/*.gz
           key: download-${{ matrix.source }}-${{ env.MONTH }}
       - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extract-${{ matrix.source }}
           path: extracts/*.records.gz
@@ -63,9 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: scripts/wikidata.sh wikidata
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wikidata
           path: wikidata/*.tsv
