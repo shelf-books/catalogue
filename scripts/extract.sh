@@ -173,7 +173,11 @@ case $source in
     package=https://dati.comune.roma.it/catalog/api/3/action/package_show?id=d879
     fetch "$package" | jq --raw-output '.result.resources[].url | select(test("exportbf"))' |
       while read -r url; do
-        fetch --output part.rdf "$url"
+        # The server once answered with status 200 but no JSON.
+        until [[ -e part.rdf && $(head -c 1 part.rdf) == "{" ]]; do
+          [ ! -e part.rdf ] || { head -c 300 part.rdf >&2; rm part.rdf; sleep 60; }
+          fetch --output part.rdf "$url"
+        done
         python3 "$root/scripts/marcxml.py" rome part.rdf < /dev/null
         rm part.rdf
       done | gzip -1 > rome.xml.gz
