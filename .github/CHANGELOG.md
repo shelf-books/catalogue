@@ -9,7 +9,8 @@ day of its build.
 - New sources: the libraries of Rome, Madrid's special libraries, and from Greece the
   university textbooks of Eudoxus and five public libraries.
 - Security: records of every source are fuzzed, CodeQL and Semgrep check every change, and
-  there is a [security policy](SECURITY.md).
+  there is a
+  [security policy](https://github.com/shelf-books/catalogue/blob/main/.github/SECURITY.md).
 
 ## 2026-12-26
 

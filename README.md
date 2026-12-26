@@ -60,6 +60,9 @@ scripts/homeserver.sh start <run id> [lt ru]  # about 2 hours; languages that ma
 scripts/homeserver.sh publish                 # once /srv/catalogue/done exists there
 ```
 
+`publish` needs a section for the release in the [changelog](.github/CHANGELOG.md), which becomes
+its release notes.
+
 An extract in `/srv/catalogue/extra/` is used instead of the run's own, whose job may fail.
 A newer binary there, `extra/catalogue`, builds instead of the run's own.
 
