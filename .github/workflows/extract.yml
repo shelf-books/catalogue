@@ -12,12 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: cargo build --release --target x86_64-unknown-linux-gnu
         env:
           CFLAGS: -O3 -march=x86-64-v3
           RUSTFLAGS: -C target-feature=+crt-static -C target-cpu=x86-64-v3
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogue
           path: target/x86_64-unknown-linux-gnu/release/catalogue
@@ -35,8 +35,8 @@ jobs:
           princeton, michigan, hathi, seattle, doab, ufg, taiwan, eisbn,
           rome, greek, madrid]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: catalogue
           path: target/release
@@ -47,13 +47,13 @@ jobs:
           sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
           chmod +x target/release/catalogue
           echo "MONTH=$(date +%Y-%m)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: contains(fromJSON('["libris", "dnb"]'), matrix.source)
         with:
           path: /mnt/work/*.gz
           key: download-${{ matrix.source }}-${{ env.MONTH }}
       - run: scripts/extract.sh ${{ matrix.source }} /mnt/work extracts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extract-${{ matrix.source }}
           path: extracts/*.records.gz
@@ -63,9 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: scripts/wikidata.sh wikidata
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wikidata
           path: wikidata/*.tsv
