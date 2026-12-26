@@ -8,12 +8,10 @@ set -euo pipefail
 host=root@homeserver
 directory=/srv/catalogue
 export GH_REPO=shelf-books/catalogue
-changelog=https://github.com/shelf-books/catalogue/blob/main/.github/CHANGELOG.md
-notes="[What changed]($changelog). Holds books.bin in parts of 256 MiB, listed in
-books.json, and the app catalogues, listed in manifest.json."
 
 run_there() {
-  tar --create scripts | ssh "$host" "mkdir -p $directory && cd $directory && tar -x
+  tar --create scripts .github/CHANGELOG.md |
+    ssh "$host" "mkdir -p $directory && cd $directory && tar -x
     setsid nohup bash scripts/homeserver.sh $* > $1.log 2>&1 &"
   echo "ssh $host tail -f $directory/$1.log"
 }
@@ -29,7 +27,11 @@ start() {
 }
 
 publish() {
-  ssh "$host" "[ -e $directory/done ]" || { echo "No finished build." >&2; exit 1; }
+  local release
+  release=$(ssh "$host" "[ -e $directory/done ] && cat $directory/release") ||
+    { echo "No finished build." >&2; exit 1; }
+  grep -qx "## $release" .github/CHANGELOG.md ||
+    { echo "The changelog lacks $release." >&2; exit 1; }
   run_there upload
 }
 
@@ -83,14 +85,19 @@ build() {
   touch done
 }
 
+notes_of() {
+  awk -v heading="## $1" '/^## / {found = $0 == heading; next} found' .github/CHANGELOG.md
+  echo "books.bin is in parts of 256 MiB (books.json), app catalogues in manifest.json."
+}
+
 upload() {
   local release
-  release=catalogue-$(cat release)
+  release=$(cat release)
   use_token
-  gh release create "$release" --title "Catalogue ${release#catalogue-}" --notes "$notes" \
-    --draft output/books.* app/*.bin app/*.json
-  gh release edit "$release" --draft=false --latest
-  echo "published $release"
+  gh release create "catalogue-$release" --title "Catalogue $release" \
+    --notes "$(notes_of "$release")" --draft output/books.* app/*.bin app/*.json
+  gh release edit "catalogue-$release" --draft=false --latest
+  echo "published catalogue-$release"
 }
 
 "$@"
