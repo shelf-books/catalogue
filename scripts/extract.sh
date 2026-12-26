@@ -40,8 +40,9 @@ links() {
 }
 
 joined() {
-  local IFS=,
-  echo "$*"
+  local list
+  printf -v list '%s,' "$@"
+  echo "${list%,}"
 }
 
 extract() {

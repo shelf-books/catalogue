@@ -161,7 +161,7 @@ only those languages' libraries and books are in memory.
 
 ## Tags
 
-`tags.json` holds the tags with their labels, the subject words they match in several
+`src/tags.json` holds the tags with their labels, the subject words they match in several
 languages and the themes. `tags::confident_tags` weighs for each book:
 
 - its subjects, as BISAC paths or word by word;

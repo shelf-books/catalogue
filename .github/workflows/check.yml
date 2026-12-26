@@ -2,18 +2,42 @@ name: Check
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup component add rustfmt clippy
+        with:
+          persist-credentials: false
+
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: python3 -m unittest discover scripts
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: python3 -W error -m unittest discover scripts
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-12-20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - run: mkdir -p scripts/fuzz/corpus/record
+      - run: >
+          cargo fuzz run --fuzz-dir scripts/fuzz --dev record
+          scripts/fuzz/corpus/record scripts/fuzz/seeds/record
+          -- -max_total_time=60 -timeout=20

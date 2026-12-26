@@ -1,0 +1,13 @@
+dnb
+<rdf:Description rdf:about="https://d-nb.info/1234567890">
+	<rdf:type rdf:resource="http://purl.org/ontology/bibo/Document"/>
+	<dcterms:medium rdf:resource="http://rdaregistry.info/termList/RDACarrierType/1049"/>
+	<rdau:P60049 rdf:resource="http://rdaregistry.info/termList/RDAContentType/1020"/>
+	<dcterms:language rdf:resource="http://id.loc.gov/vocabulary/iso639-2/ger"/>
+	<bibo:isbn13>9783499012341</bibo:isbn13>
+	<dc:title>Der stille Hafen</dc:title>
+	<rdau:P60493>Roman</rdau:P60493>
+	<rdau:P60327>Mara Muster ; aus dem Englischen von Jan Beispiel</rdau:P60327>
+	<dc:publisher>Beispielverlag</dc:publisher>
+	<dcterms:issued>2020</dcterms:issued>
+</rdf:Description>

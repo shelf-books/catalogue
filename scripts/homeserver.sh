@@ -8,7 +8,9 @@ set -euo pipefail
 host=root@homeserver
 directory=/srv/catalogue
 export GH_REPO=shelf-books/catalogue
-notes="books.bin in parts of 256 MiB (books.json), app catalogues (manifest.json)."
+changelog=https://github.com/shelf-books/catalogue/blob/main/.github/CHANGELOG.md
+notes="[What changed]($changelog). Holds books.bin in parts of 256 MiB, listed in
+books.json, and the app catalogues, listed in manifest.json."
 
 run_there() {
   tar --create scripts | ssh "$host" "mkdir -p $directory && cd $directory && tar -x

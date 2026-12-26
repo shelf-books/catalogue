@@ -66,7 +66,7 @@ struct Term {
     excluding: bool,
 }
 
-const TAXONOMY_TEXT: &str = include_str!("../tags.json");
+const TAXONOMY_TEXT: &str = include_str!("tags.json");
 
 static TAXONOMY: LazyLock<Taxonomy> =
     LazyLock::new(|| serde_json::from_str(TAXONOMY_TEXT).expect("valid tags.json"));

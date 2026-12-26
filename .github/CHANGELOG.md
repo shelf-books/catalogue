@@ -1,0 +1,41 @@
+# Changelog
+
+What changed in the [catalogue releases](https://github.com/shelf-books/catalogue/releases)
+for the website, the app and everyone else who uses the data. A release is named after the
+day of its build.
+
+## Next release
+
+- New sources: the libraries of Rome, Madrid's special libraries, and from Greece the
+  university textbooks of Eudoxus and five public libraries.
+- Security: records of every source are fuzzed, CodeQL and Semgrep check every change, and
+  there is a [security policy](SECURITY.md).
+
+## 2026-12-26
+
+- About 50,000 more descriptions, most of them in Norwegian, Polish, Italian and Danish. They
+  were mistaken for comments of readers.
+- Polish books are joined with their originals again and have their readers back.
+- Broken translations of descriptions are left out.
+
+## 2026-12-24
+
+- New sources: the libraries of Princeton and Michigan, HathiTrust, Seattle Public Library,
+  DOAB, the Federal University of Goiás, more of Taiwan and the Polish ISBN agency.
+- `books.bin` holds the themes of books, as tags after the ordinary ones.
+- The app catalogues include the corrections made on [shlf.bid](https://shlf.bid/edit).
+- Hindi titles in Latin letters are written in Devanagari.
+- Fewer wrong years for authors and editions.
+
+## 2026-12-23
+
+- New source: the Czech union catalogue. The union catalogues now add books in every language.
+- The records of the Lithuanian national library are gone, because their licence forbids
+  commercial use. Lithuanian books come from the union catalogues instead.
+- Titles no longer end with the name of their series, and more prices are read.
+- Core packs of the app have descriptions again.
+
+## Earlier
+
+`books.bin` replaced separate files per language on 2026-12-15. The
+[commits](https://github.com/shelf-books/catalogue/commits/main) list every change since.
