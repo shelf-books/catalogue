@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Reads SHLF v2 segments and ranks like the app (`Segment.kt`, `Catalogue.kt`, `Packs.kt`).
 
 use crate::search::{is_companion, is_omnibus};

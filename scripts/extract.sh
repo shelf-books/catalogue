@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 # Downloads one source and writes its records to <output>/<source>.records.gz.
 # Static sources come from https://dl.shlf.bid/sources/.
 set -euo pipefail

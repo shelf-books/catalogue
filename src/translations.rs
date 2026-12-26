@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog;
 use crate::model::{Catalogue, Details};
 use crate::text::{Cursor, put_text, put_varint};

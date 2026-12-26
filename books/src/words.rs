@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use std::ops::RangeInclusive;
 use unicode_normalization::UnicodeNormalization;
 

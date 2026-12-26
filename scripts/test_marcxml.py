@@ -1,3 +1,6 @@
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 import unittest
 import xml.etree.ElementTree as ElementTree
 

@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! One book layer across the language catalogues, see docs/pipeline.md.
 //!
 //! Unification only links across languages: a unified work holds at most one work per

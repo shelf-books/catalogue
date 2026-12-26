@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 # Builds a release from work/extracts, work/openlibrary and work/wikidata: books.bin into
 # output, the app catalogues into app. Languages named after the release may lose books.
 set -euo pipefail

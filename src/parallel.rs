@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Bounded worker threads whose results never depend on how many there are.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

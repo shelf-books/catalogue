@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::database::{Sections, Writer, section};
 use crate::model::{AuthorRow, Catalogue, Credit, Details, Edition, EditionRow, Person};
 use crate::text::{

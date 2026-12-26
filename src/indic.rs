@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use unicode_normalization::UnicodeNormalization;
 
 const VIRAMA: u32 = 0x4d;

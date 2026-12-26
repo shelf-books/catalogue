@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog::isbn_key;
 use crate::dumps;
 use crate::libraries::{Record, Source, clean, first_number, normalized_name};

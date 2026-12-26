@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Tokenizer and ranking shared with the app (`Search.kt`): same tokens, same scores.
 
 use crate::reader::{Book, Catalogue};

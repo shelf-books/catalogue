@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::books::{Books, CardWords, Edition, TITLE_END};
 use crate::words::{Pattern, allowed_typos, tokenize, typo_hashes};
 use std::{cell::OnceCell, cmp::Reverse, collections::HashSet, ops::Range};

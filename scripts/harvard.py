@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Download the Harvard Library bibliographic dataset, answering its Dataverse guestbook.
 
 The guestbook wants a name and an email: set HARVARD_NAME and HARVARD_EMAIL.
