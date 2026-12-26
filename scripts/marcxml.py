@@ -40,7 +40,8 @@ ISBN_LANGUAGES = {
     "97882": "nor", "97883": "pol", "97884": "spa", "97885": "por", "97887": "dan",
     "97888": "ita", "97889": "kor", "97890": "dut", "97891": "swe", "978607": "spa",
     "978950": "spa", "978956": "spa", "978957": "chi", "978958": "spa",
-    "978960": "gre", "978618": "gre", "978968": "spa", "978970": "spa", "978986": "chi", "978987": "spa",
+    "978960": "gre", "978618": "gre", "978968": "spa", "978970": "spa", "978986": "chi",
+    "978987": "spa",
 }
 LANGUAGE_NAMES = {
     "Arabic": "ara", "Chinese": "chi", "French": "fre", "German": "ger",
@@ -316,6 +317,7 @@ def rome(path):
             continue
         author = (bibframe(nodes, name, "creator", "label")
                   or bibframe(nodes, name, "instanceOf", "creator", "label"))
+        author = re.sub(r"\s*<.*|\*| :(?= )", "", author)
         year = year_of(bibframe(nodes, name, "publication", "providerDate"))
         title = bibframe(nodes, name, "instanceTitle", "titleValue")
         subtitle = bibframe(nodes, name, "instanceTitle", "subtitle")
@@ -326,7 +328,7 @@ def rome(path):
             *number_fields(" ".join(numbers)),
             field("082", ("a", bibframe(nodes, name, "classification",
                                         "classificationNumber"))),
-            field("100", ("a", re.sub(r"\s*<.*|\*| :(?= )", "", author).replace("_", " "))),
+            field("100", ("a", author.replace("_", " "))),
             field("240", ("a", original)) if original != title else "",
             field("245", ("a", title.replace("*", "")), ("b", subtitle)),
             field("264", ("b", bibframe(nodes, name, "publication", "providerName",
