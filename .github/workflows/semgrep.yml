@@ -24,10 +24,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # The scripts read addresses their sources list, and Python's expat limits entities.
       - run: >
           docker run --rm -v "$PWD:/src" "$IMAGE" semgrep scan --metrics off
           --config p/default --config p/rust --config p/python --config p/github-actions --config p/secrets
           --severity WARNING --severity ERROR
+          --exclude-rule python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+          --exclude-rule python.lang.security.use-defused-xml-parse.use-defused-xml-parse
           --sarif --output semgrep.sarif
 
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
