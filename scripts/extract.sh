@@ -169,6 +169,33 @@ case $source in
         jq --raw-output '.result.distribution[0].resourceDownloadUrl')"
     done
     convert ./*.csv ;;
+  rome)
+    package=https://dati.comune.roma.it/catalog/api/3/action/package_show?id=d879
+    fetch "$package" | jq --raw-output '.result.resources[].url | select(test("exportbf"))' |
+      while read -r url; do
+        fetch --output part.rdf "$url"
+        python3 "$root/scripts/marcxml.py" rome part.rdf < /dev/null
+        rm part.rdf
+      done | gzip -1 > rome.xml.gz
+    extract "$PWD/rome.xml.gz" rome ;;
+  greek)
+    libraries="books-eudoxus katalogos-tekmirion-dramalibrary
+      katalogos-tekmirion-vivliothikis
+      vivliografikos-katalogos-dimosias-kentrikis-vivliothikis-pyrgoy
+      katalogos-tekmirion-dimosias-roymaneioy-vivliothikis-molaon
+      katalogos-tekmirion-dimosias-vivliothikis-areopolis"
+    for library in $libraries; do
+      url=$(fetch "https://data.gov.gr/api/3/action/package_show?id=$library" |
+        jq --raw-output '.result.resources[0].url')
+      fetch --output "$library.${url##*.}" "$url"
+    done
+    convert ./*.xlsx ./*.csv ;;
+  madrid)
+    package=https://datos.madrid.es/api/3/action/package_show?id=300493-0-biblioteca-especializada-catalog
+    fetch --output madrid.gz "$(fetch "$package" | jq --raw-output \
+      '[.result.resources[].url | select(test("catalogo[0-9]+.xml.gz$"))] | max_by(.[-13:])')"
+    zcat madrid.gz | sed 's/" >/">/g' | gzip -1 > madrid.xml.gz
+    extract "$PWD/madrid.xml.gz" madrid ;;
   eisbn)
     static eisbn.xml.gz
     extract "$PWD/eisbn.xml.gz" eisbn ;;

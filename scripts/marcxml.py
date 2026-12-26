@@ -9,7 +9,8 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ElementTree
-from xml.sax.saxutils import escape
+import zipfile
+from xml.sax.saxutils import escape, unescape
 
 ISBN = re.compile(r"97[89]\d{10}|\d{9}[\dX]")
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -20,13 +21,26 @@ CHINESE_ROLE = re.compile(r"\s+\S*(?:作者|著|編|繪|作|撰)$")
 ONIX = "{http://ns.editeur.org/onix/3.0/reference}"
 ONIX_ROLES = {"A01": "aut", "A12": "ill", "B01": "edt", "B06": "trl", "E07": "nrt"}
 ONIX_BINDINGS = {"BB": "twarda", "BC": "brosz", "E": "e-book"}
+SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+BIBFRAME = "http://bibframe.org/vocab/"
+GREEK = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+GREEK_ROLE = re.compile(
+    r"^(?:κείμεν[οα]\b\W*|συλλογικ[όο]\b.*|(?:του|της)\s+)", re.IGNORECASE)
+GREEK_COLUMNS = {
+    "Κωδικός Βιβλίου": "code", "Κωδικός βιβλιογραφικής εγγραφής": "code",
+    "record_id": "code", "Τίτλος": "title", "Υπότιτλος": "subtitle",
+    "Συγγραφείς": "author", "Συγγραφέας ή δημιουργός": "author",
+    "contributors": "author", "isbn": "isbn", "Έτος Έκδοσης": "year",
+    "Έτος έκδοσης": "year", "publication_year": "year",
+    "Εκδοτικός Οίκος": "publisher", "Εκδότης": "publisher",
+}
 ISBN_LANGUAGES = {
     "9780": "eng", "9781": "eng", "9798": "eng", "9782": "fre", "97910": "fre",
     "9783": "ger", "9784": "jpn", "9785": "rus", "9787": "chi", "97880": "cze",
     "97882": "nor", "97883": "pol", "97884": "spa", "97885": "por", "97887": "dan",
     "97888": "ita", "97889": "kor", "97890": "dut", "97891": "swe", "978607": "spa",
     "978950": "spa", "978956": "spa", "978957": "chi", "978958": "spa",
-    "978968": "spa", "978970": "spa", "978986": "chi", "978987": "spa",
+    "978960": "gre", "978618": "gre", "978968": "spa", "978970": "spa", "978986": "chi", "978987": "spa",
 }
 LANGUAGE_NAMES = {
     "Arabic": "ara", "Chinese": "chi", "French": "fre", "German": "ger",
@@ -105,12 +119,17 @@ def doab(path):
         ])
 
 
+def isbn_language(number):
+    number = number if len(number) == 13 else f"978{number}"
+    known = (ISBN_LANGUAGES.get(number[:length]) for length in (6, 5, 4))
+    return next(filter(None, known), None)
+
+
 def seattle_language(numbers, subjects):
     materials = re.search(r"(\w+) language materials", subjects)
     if materials:
         return LANGUAGE_NAMES.get(materials[1])
-    known = (ISBN_LANGUAGES.get(numbers[0][:length]) for length in (6, 5, 4))
-    return next(filter(None, known), None)
+    return isbn_language(numbers[0])
 
 
 def seattle(path):
@@ -273,6 +292,113 @@ def eisbn_record(product):
     )
 
 
+def bibframe(nodes, name, *path):
+    """The first text or address behind a path of properties."""
+    for step in path:
+        values = nodes.get(name, {}).get(BIBFRAME + step)
+        if not values:
+            return ""
+        name = values[0]["value"]
+    return name
+
+
+def rome(path):
+    with open(path, encoding="utf-8") as file:
+        nodes = json.load(file)
+    for name, node in nodes.items():
+        numbers = isbns(" ".join(
+            isbn["value"] for isbn in node.get(f"{BIBFRAME}isbn", [])))
+        if not numbers:
+            continue
+        stated = bibframe(nodes, name, "instanceOf", "language").rpartition("/")[2]
+        language = stated.lower() or isbn_language(numbers[0])
+        if not language:
+            continue
+        author = (bibframe(nodes, name, "creator", "label")
+                  or bibframe(nodes, name, "instanceOf", "creator", "label"))
+        year = year_of(bibframe(nodes, name, "publication", "providerDate"))
+        title = bibframe(nodes, name, "instanceTitle", "titleValue")
+        subtitle = bibframe(nodes, name, "instanceTitle", "subtitle")
+        if not re.search(r"[^\W\d_]", title):
+            title, subtitle = subtitle, ""
+        original = bibframe(nodes, name, "instanceOf", "workTitle", "titleValue")
+        yield record(name.rpartition("/")[2], language, year, [
+            *number_fields(" ".join(numbers)),
+            field("082", ("a", bibframe(nodes, name, "classification",
+                                        "classificationNumber"))),
+            field("100", ("a", re.sub(r"\s*<.*|\*| :(?= )", "", author).replace("_", " "))),
+            field("240", ("a", original)) if original != title else "",
+            field("245", ("a", title.replace("*", "")), ("b", subtitle)),
+            field("264", ("b", bibframe(nodes, name, "publication", "providerName",
+                                        "label"))),
+            field("490", ("a", bibframe(nodes, name, "series", "authorizedAccessPoint")),
+                  ("v", bibframe(nodes, name, "resourcePart"))),
+        ])
+
+
+def sheet_cells(row, texts):
+    cells = {}
+    for cell in row:
+        text = cell.findtext(f"{SHEET}v", "")
+        is_shared = text and cell.get("t") == "s"
+        column = cell.get("r").rstrip("0123456789")
+        cells[column] = texts[int(text)] if is_shared else text
+    return cells
+
+
+def spreadsheet(path):
+    with zipfile.ZipFile(path) as archive:
+        strings = ElementTree.parse(archive.open("xl/sharedStrings.xml")).getroot()
+        texts = ["".join(part.text or "" for part in item.iter(f"{SHEET}t"))
+                 for item in strings]
+        header = None
+        for _, row in ElementTree.iterparse(archive.open("xl/worksheets/sheet1.xml")):
+            if row.tag != f"{SHEET}row":
+                continue
+            cells = sheet_cells(row, texts)
+            row.clear()
+            if header is None:
+                header = cells
+                continue
+            yield {title: cells.get(column, "") for column, title in header.items()}
+
+
+def greek_rows(path):
+    if path.endswith(".xlsx"):
+        return spreadsheet(path)
+    with open(path, encoding="utf-8-sig") as file:
+        delimiter = ";" if ";" in file.readline() else ","
+    return table(path, delimiter)
+
+
+def greek_author(text):
+    """`Θωίδης Ι.-Χανιωτάκης Ν.` names two authors, the surnames first."""
+    named = GREEK_ROLE.sub("", text.strip())
+    first = re.split(r"\s*[|,;&]\s*|\.\s*-\s*", named)[0]
+    return re.sub(r"^(\S{3,}) (\w)\.?$", r"\1, \2.", first)
+
+
+def greek(path):
+    library = path.rpartition("/")[2].partition(".")[0]
+    for row in greek_rows(path):
+        values = {
+            GREEK_COLUMNS.get(name, name.lower()): unescape(text or "").strip()
+            for name, text in row.items() if name
+        }
+        numbers = isbns(values["isbn"])
+        is_greek = GREEK.search(values["title"])
+        language = "gre" if is_greek else numbers and isbn_language(numbers[0])
+        if not numbers or not language or language == "gre" and not is_greek:
+            continue
+        subtitle = values.get("subtitle", "").split(" | ")[0]
+        yield record(f"{library}{values['code']}", language, year_of(values["year"]), [
+            *number_fields(" ".join(numbers)),
+            field("100", ("a", greek_author(values["author"]))),
+            field("245", ("a", values["title"]), ("b", subtitle)),
+            field("264", ("b", values["publisher"])),
+        ])
+
+
 def eisbn(path):
     with gzip.open(path, "rb") as file:
         for _, element in ElementTree.iterparse(file):
@@ -285,7 +411,7 @@ def eisbn(path):
 
 
 def main():
-    sources = [doab, seattle, ufg, taiwan, hathi, eisbn]
+    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek]
     converters = {source.__name__: source for source in sources}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=converters)

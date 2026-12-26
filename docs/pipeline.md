@@ -61,6 +61,9 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | UFG, Federal University of Goiás, Brazil | `ufg` | CC BY | dados.ufg.br (2023) |
 | National Central Library and union catalogue, Taiwan | `taiwan` | Open Government Data License 1.0 | data.gov.tw (7502, 27311) |
 | Polish ISBN agency (e-ISBN) | `eisbn` | open data portal dane.gov.pl, licence not stated | static (API harvest) |
+| Biblioteche di Roma | `rome` | CC BY 4.0 | dati.comune.roma.it (2021) |
+| Greek university textbooks (Eudoxus) and the public libraries of Drama, Kilkis, Pyrgos, Molaoi and Areopoli | `greek` | CC BY 4.0 | data.gov.gr |
+| Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
@@ -99,7 +102,7 @@ Sources without MARC records are converted to MARCXML first (`scripts/marcxml.py
 parser reads them all.
 
 The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), `hbz`, and
-the sources from `princeton` to `eisbn` in the table above mostly repeat the other
+the sources from `princeton` to `madrid` in the table above mostly repeat the other
 libraries. They are loaded last, one after the other, and only add records with an ISBN that
 no library before them has. The 16 `SHARED_LANGUAGES`, which have no large library of their
 own, take every record of the first five but `yale`. The prices of records that are left out

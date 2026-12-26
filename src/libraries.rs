@@ -339,6 +339,9 @@ pub enum Source {
     Eisbn,
     Ufg,
     Taiwan,
+    Rome,
+    Greek,
+    Madrid,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -346,7 +349,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 47] = [
+const NAMES: [(&str, Source); 50] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -394,6 +397,9 @@ const NAMES: [(&str, Source); 47] = [
     ("eisbn", Source::Eisbn),
     ("ufg", Source::Ufg),
     ("taiwan", Source::Taiwan),
+    ("rome", Source::Rome),
+    ("greek", Source::Greek),
+    ("madrid", Source::Madrid),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -479,12 +485,13 @@ impl Source {
             Source::Fennica => "fi",
             Source::Bnf | Source::SwissFr | Source::Banq | Source::HbzFr => "fr",
             Source::Bnb => "en",
-            Source::Bne => "es",
+            Source::Bne | Source::Madrid => "es",
+            Source::Greek => "el",
             Source::Cinii | Source::Ndl => "ja",
             Source::LnbLv => "lv",
             Source::BnPt | Source::LocPt | Source::Ufg => "pt",
             Source::LnbRu | Source::LocRu => "ru",
-            Source::LocIt | Source::SwissIt => "it",
+            Source::LocIt | Source::SwissIt | Source::Rome => "it",
             Source::LocHi => "hi",
             Source::LocZh | Source::Ncl | Source::Taiwan => "zh",
             Source::Nbt => "nl",
@@ -523,6 +530,9 @@ impl Source {
                 | Source::Eisbn
                 | Source::Ufg
                 | Source::Taiwan
+                | Source::Rome
+                | Source::Greek
+                | Source::Madrid
         )
     }
 
@@ -617,6 +627,7 @@ impl Source {
             Source::Princeton | Source::Michigan | Source::Hathi => b"</record>",
             Source::Seattle | Source::Doab | Source::Eisbn => b"</record>",
             Source::Ufg | Source::Taiwan => b"</record>",
+            Source::Rome | Source::Greek | Source::Madrid => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -670,6 +681,10 @@ impl Source {
             Source::Eisbn => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::BNP)
+            }
+            Source::Rome | Source::Greek | Source::Madrid => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::PLAIN)
             }
             Source::Harvard
             | Source::Columbia
@@ -5814,7 +5829,8 @@ mod tests {
     fn newcomers_pool_their_ids_and_never_replace_other_libraries() {
         let (base, size) = POOLED_IDS;
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
-        for source in [Source::Hathi, Source::Doab, Source::Eisbn, Source::Taiwan] {
+        for name in ["hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid"] {
+            let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");
             let record = union(source, &german, &[FARM, BLIXEN, title]).expect("record");
             assert!(record.is_late() && !source.has_early());

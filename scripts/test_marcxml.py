@@ -37,6 +37,23 @@ class MarcxmlTest(unittest.TestCase):
         )
         self.assertEqual(marcxml.seattle_language(["9785000000007"], ""), "rus")
 
+    def test_greek_authors_lose_roles_and_coauthors(self):
+        self.assertEqual(marcxml.greek_author("Βελής Μ.-Πορτ Ν."), "Βελής, Μ.")
+        self.assertEqual(marcxml.greek_author("Μάρα Βελή | Νίνα Πορτ"), "Μάρα Βελή")
+        self.assertEqual(marcxml.greek_author("Κείμενο: Μάρα Βελή"), "Μάρα Βελή")
+        self.assertEqual(marcxml.greek_author("Συλλογικό έργο"), "")
+
+    def test_rome_properties_are_followed_from_node_to_node(self):
+        title = marcxml.BIBFRAME + "instanceTitle"
+        value = marcxml.BIBFRAME + "titleValue"
+        nodes = {
+            "book": {title: [{"value": "title"}]},
+            "title": {value: [{"value": "La marea"}]},
+        }
+        found = marcxml.bibframe(nodes, "book", "instanceTitle", "titleValue")
+        self.assertEqual(found, "La marea")
+        self.assertEqual(marcxml.bibframe(nodes, "book", "creator", "label"), "")
+
     def test_ufg_rows_become_repeated_fields(self):
         rows = [
             ("1", "650", "", "4", "a", "Mar"),
