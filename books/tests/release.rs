@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use books::Books;
 use books::search::Query;
 use std::path::Path;

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Translate catalogue description requests into translations-<lang>.bin segments.
 
 Reads a jobs file, one JSON object per line: `requests` (requests-<lang>.jsonl),

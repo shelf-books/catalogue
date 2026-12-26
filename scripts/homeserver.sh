@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 # Builds a release on the homeserver from the extracts of a GitHub run, and publishes it:
 #   scripts/homeserver.sh start <run id> [languages that may lose books]
 #   scripts/homeserver.sh publish

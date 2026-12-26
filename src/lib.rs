@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 pub mod app;
 pub mod authors;
 pub mod books;

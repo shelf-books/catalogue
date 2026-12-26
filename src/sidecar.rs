@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Per-book records beyond the app catalogues: links to other catalogues,
 //! editions and extras, and author records. They go into books.bin.
 

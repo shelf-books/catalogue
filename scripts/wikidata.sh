@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 # Runs scripts/wikidata/*.rq on QLever into <output dir>/<name>.tsv, labels per language.
 set -euo pipefail
 

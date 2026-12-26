@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Download every file of a BnF transfer share folder (transfert.bnf.fr GoDrive)."""
 
 import argparse

@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::dumps::Book;
 use Category::{Accolade, Audience, Form, Genre, Theme, Topic};
 use serde::Deserialize;

@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog::{
     SOURCE_LANGUAGES, capitalized, detect_language, without_series_prefix,
 };

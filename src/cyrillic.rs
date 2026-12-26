@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Cyrillic from Library of Congress romanisation (ALA-LC), for Russian, Ukrainian and
 //! Bulgarian records without an original-script field. Measured against records that
 //! carry both forms, see CONTRIBUTING.

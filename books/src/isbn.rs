@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 const BASE: u64 = 978_000_000_000;
 
 pub fn isbn_key(text: &str) -> Option<u32> {

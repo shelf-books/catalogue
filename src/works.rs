@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! The book layer across language catalogues: unified works with their members
 //! and the aliases of merged ids.
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Filter the NDL full OAI-PMH dump to its own literary books as gzipped JSONL."""
 
 import argparse

@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::database::Database;
 use crate::text::{Cursor, put_numbers, put_pairs, put_text, put_texts};
 use rayon::prelude::*;

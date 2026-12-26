@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use std::fmt;
 
 const CURRENCIES: [(&str, &str); 102] = [

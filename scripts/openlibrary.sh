@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 # Downloads the Open Library dumps into <output dir>, all at once and each in parallel
 # ranges: archive.org serves one connection at well under 1 MB/s. Keeps files of the same
 # size.

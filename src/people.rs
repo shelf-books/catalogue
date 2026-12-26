@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Contributor roles (translator, illustrator, editor, narrator) from library and Open
 //! Library records, and author page data (`people` sidecar) from the Open Library authors.
 

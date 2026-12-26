@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog::{is_mostly_japanese, is_mostly_latin, tokenize};
 use crate::libraries::{is_open_library, name_key};
 use crate::model::{Author, Catalogue};

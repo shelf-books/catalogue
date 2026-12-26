@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog::{
     Entry, is_mostly_arabic, is_mostly_cyrillic, is_mostly_devanagari, is_mostly_greek,
     is_mostly_hebrew, is_mostly_japanese, is_mostly_latin, is_mostly_telugu,

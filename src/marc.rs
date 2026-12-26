@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::LANGUAGES;
 use crate::catalog;
 use crate::cyrillic::{cyrillic, marked_cyrillic, unmixed};

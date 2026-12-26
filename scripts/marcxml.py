@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Convert the files of a source that has no MARC records to MARCXML, on stdout."""
 
 import argparse

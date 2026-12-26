@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 use crate::catalog::tokenize;
 use crate::dumps::Authors;
 use crate::parallel;

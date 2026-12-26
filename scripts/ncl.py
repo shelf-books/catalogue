@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Download Taiwan NCL new-title notices (ISBN applications) as one JSONL file."""
 
 import argparse

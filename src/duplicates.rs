@@ -1,3 +1,6 @@
+// Copyright the Shelf contributors
+// SPDX-License-Identifier: MIT
+
 //! Finds the books a language lists twice, see docs/pipeline.md.
 
 use crate::catalog::{BRAND_TAILS, Entry, title_key};

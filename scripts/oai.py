@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright the Shelf contributors
+# SPDX-License-Identifier: MIT
+
 """Harvest the MARCXML records of an OAI-PMH repository into one gzipped file.
 
 Date windows are harvested in parallel: a window with more than one page splits in
