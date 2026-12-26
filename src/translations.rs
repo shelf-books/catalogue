@@ -10,7 +10,7 @@ use std::path::Path;
 const MAGIC: &[u8; 4] = b"SHLT";
 const VERSION: u32 = 1;
 
-const MIN_DESCRIPTION: usize = 60;
+const MIN_DESCRIPTION_BYTES: usize = 60;
 
 pub type Texts = FxHashMap<u32, String>;
 
@@ -117,7 +117,7 @@ fn add_descriptions(catalogue: &mut Catalogue, language: u8, texts: &Texts) -> u
 fn readable(text: &str) -> Option<String> {
     let text = catalog::clean_description(text);
     let starts_cut = text.starts_with(char::is_lowercase);
-    (text.chars().count() >= MIN_DESCRIPTION && !starts_cut).then_some(text)
+    (text.len() >= MIN_DESCRIPTION_BYTES && !starts_cut).then_some(text)
 }
 
 fn add_titles(

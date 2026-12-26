@@ -1458,7 +1458,8 @@ fn is_reader_comment(text: &str) -> bool {
     let words = spoken_words(text);
     let has = |phrases: &[&str]| phrases.iter().any(|phrase| words.contains(phrase));
     let opens = |phrases: &[&str]| phrases.iter().any(|phrase| words.starts_with(phrase));
-    let lowercase_i = without_quotations(text).contains(" i ");
+    let is_english = || detect_language(text) == Some(crate::language_index("en"));
+    let lowercase_i = without_quotations(text).contains(" i ") && is_english();
     let noise = ["!!", "??", "...."].iter().any(|mark| text.contains(mark));
     let verdict_points = if text.len() < SHORT_COMMENT_BYTES { 2 } else { 1 };
     let points = [
@@ -3542,6 +3543,7 @@ mod tests {
             "This is a very good book I read in the past. I hope to read it again.",
             "Great book about all the facets of sound. The book is a must read.",
             "xix, 442 p., p. of plates : 26 cm",
+            "When i was at school we read this and i still think about the ending.",
         ] {
             assert!(clean_description(comment).is_empty(), "{comment}");
         }
@@ -3554,6 +3556,10 @@ mod tests {
              the train pulled out of the Monte Carlo station into the night.",
             "Franklin's favorite blanket is missing. He searches everywhere because he \
              can't sleep without it.",
+            "Ogrodniczka znajduje zimą stary klucz i postanawia sprawdzić, które drzwi w \
+             mieście można nim otworzyć.",
+            "En ung kvinna hittar en nyckel i trädgården och börjar leta efter dörren som \
+             den passar till.",
         ] {
             assert!(!clean_description(blurb).is_empty(), "{blurb}");
         }
