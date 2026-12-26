@@ -640,7 +640,7 @@ impl Source {
         }
     }
 
-    fn parse(self, bytes: &[u8]) -> Option<Record> {
+    pub fn parse(self, bytes: &[u8]) -> Option<Record> {
         let text = || std::str::from_utf8(bytes).ok();
         match self {
             Source::Dnb => dnb_record(text()?),
@@ -5823,6 +5823,18 @@ mod tests {
         assert_eq!(record.title, "प्राचीन समीक्षा");
         assert_eq!(record.name, "राम शर्मा");
         assert!(union(Source::B3kat, &hindi, &[FARM, author, title]).is_none());
+    }
+
+    #[test]
+    fn every_fuzz_seed_is_a_readable_record() {
+        let seeds = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/fuzz/seeds/record");
+        for entry in std::fs::read_dir(seeds).expect("seeds") {
+            let seed = std::fs::read(entry.expect("seed").path()).expect("seed");
+            let end = seed.iter().position(|&byte| byte == b'\n').expect("line break");
+            let name = std::str::from_utf8(&seed[..end]).expect("name");
+            let source = Source::named(name).expect("source");
+            assert!(source.parse(&seed[end + 1..]).is_some(), "{name}");
+        }
     }
 
     #[test]

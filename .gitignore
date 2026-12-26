@@ -2,3 +2,5 @@
 /work
 __pycache__/
 /openlibrary
+/scripts/fuzz/artifacts
+/scripts/fuzz/corpus

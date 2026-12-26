@@ -1,7 +1,9 @@
 # catalogue
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18795/badge)](https://www.bestpractices.dev/projects/18795)
+
 Builds the book data behind [shlf.bid](https://shlf.bid) and the
-[Shelf](https://github.com/shelf-books/android) app, from open library data, on GitHub Actions.
+[Shelf](https://github.com/shelf-books/android) app, from open library data.
 
 ```
 book sources + machine translations  ->  books.bin         (website, servers)
@@ -15,7 +17,7 @@ same from build to build because they come from the source records
 ## Use
 
 ```sh
-cargo build --release
+cargo build --release --locked
 ```
 
 A build has three steps. Each is a subcommand of `target/release/catalogue`.
@@ -121,10 +123,13 @@ prints what it holds.
 
 | Workflow | Runs | Does |
 | --- | --- | --- |
-| `check` | every push and pull request | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, the test of `scripts/translate.py` |
-| `build` | by hand | one job per source runs `scripts/extract.sh`; alongside, `scripts/openlibrary.sh` downloads the Open Library dumps in parallel ranges and `scripts/wikidata.sh` queries Wikidata on QLever (the static `wikidata.tar.gz` if that fails); one job takes those, Gutenberg, the translations and all extracts, builds and checks books.bin, writes the app catalogues and publishes both as the release `catalogue-<date>`: `books.bin` in parts of 256 MiB with `books.json`, the app catalogues with `manifest.json`. tn1 mirrors it to `dl.shlf.bid/catalogue-<date>/` |
+| `check` | every push to `main` and pull request | formatting, Clippy, the tests, and one minute of fuzzing the record parsers |
+| `codeql`, `semgrep`, `scorecard` | the same, and weekly | look for security problems |
+| `extract` | by hand | one job per source runs `scripts/extract.sh`, and one queries Wikidata on QLever |
 
-A source whose extract job fails is left out of that build; the others go on.
+The homeserver refuses a run with a failed job, unless `extra/` holds the extract of that
+source. Then it builds and checks books.bin, writes the app catalogues and publishes both as the
+release `catalogue-<date>`, which tn1 mirrors to `dl.shlf.bid/catalogue-<date>/`.
 
 Static sources and translations come from <https://dl.shlf.bid/>, which lists its folders.
 
@@ -144,13 +149,20 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/dumps.rs`, `src/catalog.rs`, `src/release.rs`, `src/tags.rs`, `src/search.rs` | Open Library dumps, book selection, series, tags, search terms |
 | `src/libraries.rs`, `src/marc.rs`, `src/linked.rs`, `src/inventaire.rs` | library records |
 | `src/enrichment.rs` | Wikidata and Gutenberg |
-| `tags.json` | the tag taxonomy and its labels in every language |
+| `src/tags.json` | the tag taxonomy and its labels in every language |
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
 | `scripts/marcxml.py` | converts sources without MARC records to MARCXML |
 | `scripts/harvard.py`, `scripts/ncl.py`, `scripts/ndl.py` | run by hand to renew the static files of Harvard, Taiwan and NDL |
 | `scripts/translate.py` | machine translations of descriptions, titles and bios, run by hand |
 | `scripts/openlibrary.sh`, `scripts/wikidata.sh`, `scripts/wikidata/` | Open Library dumps and Wikidata TSVs for the build |
+| `scripts/fuzz/` | fuzzing of the record parsers |
 | `docs/` | pipeline and file format |
+
+## Contributing
+
+[Issues](https://github.com/shelf-books/catalogue/issues) and pull requests are welcome:
+see [CONTRIBUTING.md](.github/CONTRIBUTING.md). Report security problems
+[privately](.github/SECURITY.md). What changed is in the [changelog](.github/CHANGELOG.md).
 
 ## License
 

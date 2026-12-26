@@ -8,7 +8,7 @@ license = "MIT"
 publish = false
 
 [workspace]
-members = ["books"]
+members = ["books", "scripts/fuzz"]
 
 [dependencies]
 books = { path = "books" }
