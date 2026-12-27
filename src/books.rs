@@ -5,7 +5,7 @@ use crate::catalog::{
     SOURCE_LANGUAGES, capitalized, detect_language, without_series_prefix,
 };
 use crate::duplicates::Title;
-use crate::libraries::is_open_library;
+use crate::libraries::{free_id, is_open_library};
 use crate::model::{self, Author, Catalogue, Edition, Tag};
 use crate::sidecar::Person;
 use crate::unify::{self, Node};
@@ -317,7 +317,7 @@ fn ids(
     let aliases = languages.iter().flat_map(|language| &language.aliases);
     for &(old, work) in aliases {
         let group = *unified.get(&work).unwrap_or(&work);
-        if groups.contains(&group) {
+        if groups.contains(&group) && !groups.contains(&old) {
             ids.entry(old).or_insert(group);
         }
     }
@@ -437,14 +437,48 @@ fn drop_known_copies(languages: &mut [Language]) {
     }
 }
 
+/// A library book has one language, but its hashed id may be that of another book in a
+/// language that was loaded apart. The later language gives its book a free id.
+fn separate_library_books(languages: &mut [Language]) {
+    let editions = languages.iter().flat_map(|language| &language.editions);
+    let works = editions.map(|edition| edition.work);
+    let mut taken: FxHashSet<u32> =
+        works.filter(|&work| !is_open_library(work)).collect();
+    let mut seen = FxHashSet::default();
+    for language in languages {
+        let mut moved = FxHashMap::default();
+        for edition in &language.editions {
+            let work = edition.work;
+            if !is_open_library(work) && !seen.insert(work) {
+                let free = free_id(work, &taken);
+                taken.insert(free);
+                moved.insert(work, free);
+            }
+        }
+        let current = |work: u32| *moved.get(&work).unwrap_or(&work);
+        for edition in &mut language.editions {
+            edition.work = current(edition.work);
+        }
+        for node in &mut language.nodes {
+            node.work = current(node.work);
+        }
+        let volumes = language.listed.iter_mut().flat_map(|(_, volumes)| volumes);
+        for (_, work) in volumes.chain(&mut language.isbns).chain(&mut language.aliases) {
+            *work = current(*work);
+        }
+    }
+}
+
 /// Links the books of every language into one catalogue.
 pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
+    separate_library_books(&mut languages);
     drop_known_copies(&mut languages);
     let nodes: Vec<Node> = languages
         .iter_mut()
         .flat_map(|language| std::mem::take(&mut language.nodes))
         .collect();
     let copies = languages.iter().flat_map(|language| language.aliases.iter().copied());
+    let copies = copies.filter(|&(from, _)| is_open_library(from));
     let (works, stats) = unify::unify(&nodes, &copies.collect::<Vec<_>>());
     eprint!("{}", unify::summary(&works, &stats));
     drop(nodes);
@@ -502,6 +536,7 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
 mod tests {
     use super::*;
     use crate::language_index;
+    use crate::libraries::SYNTHETIC;
     use crate::model::Credit;
 
     #[test]
@@ -659,6 +694,24 @@ mod tests {
             catalogue.editions.iter().map(|edition| (edition.language, edition.work));
         assert_eq!(works.collect::<Vec<_>>(), [(0, 5), (1, 5), (2, 6), (3, 5), (3, 6)]);
         assert!(catalogue.isbns.contains(&(106, 1, 5)));
+    }
+
+    #[test]
+    fn library_books_of_two_languages_with_one_id_stay_apart() {
+        let shared = SYNTHETIC + 5;
+        let mut italian = language("it", &[(7, "Il giardino segreto")]);
+        italian.aliases = vec![(shared, 7)];
+        let english = language("en", &[(shared, "Biofuels")]);
+        let mut greek = language("el", &[(shared, "Ξένοι")]);
+        greek.listed = vec![("Ξένοι".to_string(), vec![(1, shared)])];
+        let catalogue = combine(vec![italian, english, greek], "test");
+
+        let books = catalogue.editions.iter().map(|edition| edition.unified);
+        let books: Vec<u32> = books.collect();
+        assert_eq!(books[..2], [7, shared]);
+        assert!(books[2] != shared && !is_open_library(books[2]));
+        assert!(!catalogue.ids.contains_key(&shared));
+        assert_eq!(catalogue.isbns[2].2, books[2]);
     }
 
     #[test]

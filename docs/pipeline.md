@@ -209,6 +209,10 @@ match the ids of Shelf's old builder:
 Merged and redirected ids stay in `ids` and `author_ids` of books.bin, as do the ids every
 library record of a book would have on its own, so old links keep working.
 
+The ids of libraries without a range of their own are hashes from one pool, so two books can
+get the same one. The later book takes the next free id, and languages are only linked
+by the ids of Open Library.
+
 ## App catalogues
 
 Themes are the tags after the ordinary ones in the tag table of each language, with the

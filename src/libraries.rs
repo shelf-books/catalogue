@@ -19,6 +19,7 @@ use crate::{LANGUAGE_COUNT, LANGUAGES};
 use books::price::Price;
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -2519,6 +2520,13 @@ pub struct Writer<'a> {
     pub id: u32,
     pub name: &'a str,
     pub birth: u16,
+}
+
+/// A pooled id for a book whose own id `taken` has for another one.
+pub fn free_id(work: u32, taken: &FxHashSet<u32>) -> u32 {
+    let (base, size) = POOLED_IDS;
+    let mut pooled = (1..size).map(|step| synthetic(base + (work % size + step) % size));
+    pooled.find(|id| !taken.contains(id)).expect("a free id")
 }
 
 /// Keeps the smallest text, as records arrive in any order and builds must repeat.
