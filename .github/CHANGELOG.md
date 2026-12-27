@@ -4,10 +4,13 @@ What changed in the [catalogue releases](https://github.com/shelf-books/catalogu
 for the website, the app and everyone else who uses the data. A release is named after the
 day of its build.
 
-## Next release
+## 2026-12-27
 
 - New sources: the libraries of Rome, Madrid's special libraries, and from Greece the
   university textbooks of Eudoxus and five public libraries.
+- Unrelated books of two languages are no longer shown as one. More than 15,000 library
+  books shared their number with another book, so *Atomic Habits* had a Chinese textbook on
+  banking as its Chinese edition.
 - Security: records of every source are fuzzed, CodeQL and Semgrep check every change, and
   there is a
   [security policy](https://github.com/shelf-books/catalogue/blob/main/.github/SECURITY.md).
