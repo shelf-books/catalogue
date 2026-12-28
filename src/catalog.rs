@@ -958,11 +958,20 @@ fn without_quotes(name: &str) -> &str {
     quoted.filter(|name| !name.contains(QUOTES)).unwrap_or(name)
 }
 
+/// `紀伊國屋書店 (発売)` → `紀伊國屋書店`: the note says it sells, makes or prints the book.
+fn without_role(name: &str) -> &str {
+    let noted = name.strip_suffix(')').and_then(|name| name.rsplit_once('('));
+    let is_role = |note: &str| note.chars().all(|sign| ROLE_SIGNS.contains(sign));
+    noted.filter(|(_, note)| is_role(note)).map_or(name, |(name, _)| name.trim_end())
+}
+
+const ROLE_SIGNS: &str = "発売販制作製行印刷本企画編集著所元者・";
+
 pub fn publisher_name(text: &str) -> String {
     let text = text.replace(";&", " &");
     let name = text.trim().trim_end_matches(",.");
     let name = name.trim_end_matches([',', ':', ';', '/', ' ']);
-    let name = without_quotes(name);
+    let name = without_quotes(without_role(name));
     let name = without_full_stop(without_legal_form(name));
     if is_unknown_publisher(name) { String::new() } else { name.to_string() }
 }
@@ -3423,6 +3432,8 @@ mod tests {
         assert_eq!(publisher_name("Dom \"Nauka\""), "Dom \"Nauka\"");
         assert_eq!(publisher_name("Chapman;& Hall"), "Chapman & Hall");
         assert_eq!(publisher_name("Orion,."), "Orion");
+        assert_eq!(publisher_name("ポルケ (製作・発売)"), "ポルケ");
+        assert_eq!(publisher_name("経営センター(TAC出版)"), "経営センター(TAC出版)");
         assert_eq!(publisher_name("Cape."), "Cape");
         assert_eq!(publisher_name("ISIS."), "ISIS");
         assert_eq!(publisher_name("Wheeler Pub."), "Wheeler Pub.");

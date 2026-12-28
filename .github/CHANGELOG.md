@@ -26,6 +26,9 @@ day of its build.
   readers, and no other book has their title.
 - Volumes of Japanese manga have their number again, and about 16,000 books from Taiwan
   form series instead of ending in `(第3冊)`.
+- About 3,500 volumes from Taiwan, most of them the second half `(下冊)` of a novel, are
+  listed again. They were taken for copies of the first.
+- About 4,000 Japanese publishers lose the note `(発売)` that says they sell the book.
 - Two manga of one name, like the two `風光る`, are both series with numbered volumes.
 - John Green, Plato and Christina Lauren are no longer spelled `John Gréen`, `Plató` and
   `Christina Laurén`, and the OECD is not `Oecd`.
