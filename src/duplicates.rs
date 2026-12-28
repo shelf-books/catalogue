@@ -112,6 +112,12 @@ impl Title {
                 || self.words == other.words
                 || self.is_misspelt(other))
     }
+
+    /// `Canmore` and `Canmore and Kananaskis`.
+    fn is_part_of(&self, other: &Title) -> bool {
+        self.numbers == other.numbers
+            && self.words.iter().all(|word| other.words.contains(word))
+    }
 }
 
 /// What follows the main title: a subtitle, or whatever stands behind a colon.
@@ -291,11 +297,15 @@ impl Listed<'_> {
         let is_one_subtitle = self.subtitle.is_empty()
             || other.subtitle.is_empty()
             || self.subtitle == other.subtitle;
-        if !is_one_volume || !is_one_subtitle || !self.title.is_like(&other.title) {
+        if !is_one_volume || !is_one_subtitle {
             return false;
         }
-        let shares_isbn =
-            self.isbns.iter().any(|isbn| other.isbns.binary_search(isbn).is_ok());
+        let is_shared = |isbn: &&u32| other.isbns.binary_search(isbn).is_ok();
+        let shared = self.isbns.iter().filter(is_shared).count();
+        if !self.title.is_like(&other.title) {
+            return !isbn_only && self.is_shortened(other, shared);
+        }
+        let shares_isbn = shared > 0;
         let is_named = |book: &Listed| {
             book.position == 0
                 || book.title.is_distinct() && book.series != book.title.letters
@@ -303,6 +313,14 @@ impl Listed<'_> {
         let is_certain =
             positions[0] == positions[1] || is_named(self) && is_named(other);
         shares_isbn || !isbn_only && is_certain && self.has_writer_of(other)
+    }
+
+    /// One wrong ISBN must not join a book with its sequel, so most have to be shared.
+    fn is_shortened(&self, other: &Listed, shared: usize) -> bool {
+        shared * 2 > self.isbns.len().min(other.isbns.len())
+            && self.has_writer_of(other)
+            && (self.title.is_part_of(&other.title)
+                || other.title.is_part_of(&self.title))
     }
 
     /// Two books can only be twins when they have one of these in common.
@@ -410,6 +428,27 @@ mod tests {
         ] {
             assert!(!is_like(left, right), "{left} / {right}");
         }
+    }
+
+    #[test]
+    fn shortened_titles_need_their_author_and_most_isbns() {
+        let book = |title: &str, isbns: &'static [u32], authors: &'static [u32]| Listed {
+            title: Title::of(title),
+            series: String::new(),
+            subtitle: String::new(),
+            position: 0,
+            authors,
+            name: "Mara Vell",
+            birth: 0,
+            isbns,
+        };
+        let harbour = book("The Harbour", &[1, 2, 3], &[7]);
+        let is_twin = |other: &Listed| harbour.is_twin_of(other, false);
+        assert!(is_twin(&book("The Harbour and its Gulls", &[2], &[7])));
+        assert!(!is_twin(&book("The Harbour and its Gulls", &[2], &[8])));
+        assert!(!is_twin(&book("Harbour Lights", &[3, 4, 5], &[7])));
+        assert!(!is_twin(&book("The Harbour 2", &[2], &[7])));
+        assert!(!is_twin(&book("Gulls", &[2], &[7])));
     }
 
     #[test]

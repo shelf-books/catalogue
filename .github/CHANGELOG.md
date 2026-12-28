@@ -29,6 +29,8 @@ day of its build.
 - About 3,500 volumes from Taiwan, most of them the second half `(下冊)` of a novel, are
   listed again. They were taken for copies of the first.
 - About 4,000 Japanese publishers lose the note `(発売)` that says they sell the book.
+- About 15,000 books listed twice, with a short and a long title, are one if they share
+  their author and ISBN.
 - Two manga of one name, like the two `風光る`, are both series with numbered volumes.
 - John Green, Plato and Christina Lauren are no longer spelled `John Gréen`, `Plató` and
   `Christina Laurén`, and the OECD is not `Oecd`.
