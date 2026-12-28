@@ -832,7 +832,8 @@ pub fn is_open_library(id: u32) -> bool {
 }
 
 impl Record {
-    /// Can be a book of its own.
+    /// Has an author and can be a book of its own. Only these keep a late record of the
+    /// same ISBN out, it may name the author the others lack.
     fn is_usable(&self) -> bool {
         self.author > 0 && !self.joins_only
     }
@@ -1103,25 +1104,6 @@ fn without_garbage(text: &str) -> String {
     kept.collect()
 }
 
-fn numeric_entities(text: &str) -> String {
-    let mut decoded = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("&#") {
-        let digits = &rest[start + 2..];
-        let end = digits.find(';').filter(|&end| (1..=7).contains(&end));
-        let code = end.and_then(|end| digits[..end].parse::<u32>().ok());
-        let Some((code, end)) = code.and_then(char::from_u32).zip(end) else {
-            decoded.push_str(&rest[..start + 2]);
-            rest = digits;
-            continue;
-        };
-        decoded.push_str(&rest[..start]);
-        decoded.push(code);
-        rest = &digits[end + 1..];
-    }
-    decoded + rest
-}
-
 /// Text of ASCII letters, digits and plain punctuation with single spaces.
 fn is_plain(text: &str) -> bool {
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || b" ,.:;!?()-".contains(&byte);
@@ -1154,10 +1136,7 @@ pub fn sanitized(text: &str) -> String {
     if is_plain(text) {
         return text.to_string();
     }
-    let unescaped = catalog::ENTITIES.iter().fold(
-        numeric_entities(&unmojibaked(text)).replace("&amp;amp;", "&amp;"),
-        |text, (entity, character)| text.replace(entity, character),
-    );
+    let unescaped = catalog::unescaped(&unmojibaked(text));
     let unescaped =
         unescaped.replace("\\'", "'").replace("\\\"", "\"").replace('\\', " / ");
     let garbageless = without_garbage(&unescaped).replace("<br>", " ");
@@ -1277,7 +1256,8 @@ fn with_shared_surname(names: &str) -> String {
 }
 
 static DEGREES: LazyLock<Regex> = LazyLock::new(|| {
-    let degree = r"(?:Univ|Priv|Prof|DDr|Dr|Dipl|Mag)\.(?:-\p{L}+\.)*";
+    let title = "Univ|Priv|Prof|DDr|Dr|Drs|Dra|Dipl|Ing|Mag|Mgr|MUDr|JUDr|PhDr|RNDr";
+    let degree = format!(r"(?:{title})\.(?:-\p{{L}}+\.)*");
     let name = r"\p{Lu}[\p{L}.'’-]*\s+(?:(?:von|van|de|der|zu)\s+)*\p{Lu}";
     let pattern = format!(r"\b(?:{degree}\s*(?:(?:\p{{Ll}}+|E\.\s?h)\.\s*)*)+({name})");
     Regex::new(&pattern).expect("degree pattern")
@@ -1434,7 +1414,7 @@ const NOT_PEOPLE: [&str; 13] = [
     "kidkiddos",
     "time-life",
 ];
-const NOT_NAMES: [&str; 29] = [
+const NOT_NAMES: [&str; 70] = [
     "various",
     "vv. aa",
     "v. v. a. a",
@@ -1464,6 +1444,47 @@ const NOT_NAMES: [&str; 29] = [
     "poland",
     "united states",
     "czech republic",
+    "praca zbiorowa",
+    "vários",
+    "vários autores",
+    "kolektif",
+    "kolektiv",
+    "komisyon",
+    "collective",
+    "colectivo",
+    "diverse",
+    "diversen",
+    "diverse autoren",
+    "staff",
+    "author",
+    "unknown author",
+    "author unknown",
+    "unnamed",
+    "not available",
+    "no author",
+    "no author stated",
+    "no author listed",
+    "no author credited",
+    "no author specified",
+    "no author noted",
+    "null",
+    "undefined",
+    "xxx",
+    "desconocido",
+    "inconnu",
+    "unbekannt",
+    "anoniem",
+    "okänd",
+    "tuntematon",
+    "sine nomine",
+    "bez autora",
+    "autor",
+    "verfasser",
+    "autorenkollektiv",
+    "коллектив авторов",
+    "佚名",
+    "편집부",
+    "작자미상",
 ];
 const ADDRESS_MARKS: [&str; 6] = ["www.", "http", ".com", ".org", ".net", "@"];
 const TRANSLITERATION_MARKS: [char; 5] =
@@ -2818,7 +2839,7 @@ impl Library {
     /// Loads at most `LOADS` dumps at a time; sources reading the same files share a scan.
     /// Late records mostly repeat the others, so they follow one dump after the other, each
     /// with only the records that have an ISBN no dump before it has. Pooled records also
-    /// need an author.
+    /// need an author, there are too many of them.
     pub fn load(
         sources: &[(Source, String)],
         languages: &[usize],
@@ -3169,7 +3190,9 @@ impl Library {
                         .partial_cmp(&rank(known, group, language));
                     order.is_some_and(|order| order.is_gt())
                 });
-                if better && claim.eligible.contains(language) {
+                let is_robbed =
+                    book.authors.is_empty() && self.writer(group as usize).is_some();
+                if better && !is_robbed && claim.eligible.contains(language) {
                     *slot = Some(index);
                 }
             }
@@ -3260,7 +3283,17 @@ impl Library {
         })
     }
 
-    fn orphan(&self, group: usize, work: u32, author: u32) -> Option<Book> {
+    /// Most records without an author are reports, laws and exam papers. Stories and what a
+    /// publisher describes are books for readers.
+    fn is_nameless_book(&self, group: usize, tags: &[u8]) -> bool {
+        let is_story = !tags.is_empty() && !tags.contains(&tags::tag("nonfiction"));
+        self.members(group).any(|record| {
+            catalog::is_choosing(&record.publisher)
+                && (is_story || !record.description.is_empty())
+        })
+    }
+
+    fn orphan(&self, group: usize, work: u32, author: Option<u32>) -> Option<Book> {
         if self.members(group).all(|record| record.joins_only) {
             return None;
         }
@@ -3273,18 +3306,22 @@ impl Library {
         let subjects = self.subjects(&[group as u32]);
         let themes =
             tags::theme_support(std::iter::empty(), &self.themes(&[group as u32]));
+        let tags = tags::confident_tags(
+            subjects.into_iter(),
+            &themes,
+            &facts.classes,
+            facts.editions,
+        );
+        if author.is_none() && !self.is_nameless_book(group, &tags) {
+            return None;
+        }
         let years = self.members(group).map(|record| record.year);
         Some(Book {
             work,
             title,
             subtitle: String::new(),
-            authors: vec![author],
-            tags: tags::confident_tags(
-                subjects.into_iter(),
-                &themes,
-                &facts.classes,
-                facts.editions,
-            ),
+            authors: author.into_iter().collect(),
+            tags,
             themes,
             description: String::new(),
             description_language: None,
@@ -3350,10 +3387,9 @@ impl Library {
         let mut orphans = Vec::new();
         let mut taken = HashSet::new();
         for group in (0..self.groups.len()).filter(|&group| winners[group].is_none()) {
-            let Some(writer) = self.writer(group) else {
-                continue;
-            };
-            let author = Library::author(writer, &writers, &mut names, authors);
+            let writer = self.writer(group);
+            let author = writer
+                .map(|writer| Library::author(writer, &writers, &mut names, authors));
             let Some(work) = self.identity(group, &taken) else {
                 continue;
             };
@@ -3833,6 +3869,8 @@ mod tests {
             ("Herausgeber: Prof. Dr.-Ing. Dr.-Ing. E.h. Mara Vell", "Mara Vell"),
             ("Prof. Mara Vell mit Dr. Ilo Brand", "Mara Vell"),
             ("Prof. Vell", ""),
+            ("Drs. M. J. Vell", "M. J. Vell"),
+            ("PhDr. Mgr. Mara Vell", "Mara Vell"),
         ] {
             assert_eq!(author_name(statement), name, "{statement}");
         }
@@ -4411,6 +4449,64 @@ mod tests {
     }
 
     #[test]
+    fn stories_and_described_books_need_no_author() {
+        let mut library = library(&[Edition { statement: "", ..STRAW }]);
+        let mut listed =
+            |subjects: &[&'static str], description: &str, publisher: &str| {
+                let record = &mut library.records[0];
+                // The edition is classed as a story for children.
+                record.classes = Default::default();
+                record.subjects = subjects.to_vec();
+                record.description = description.to_string();
+                record.publisher = publisher.to_string();
+                let books = run(&library, Vec::new()).books;
+                assert!(books.iter().all(|book| book.authors.is_empty()));
+                books.len()
+            };
+        assert_eq!(listed(&["juvenile fiction"], "", "Harbour Press"), 1);
+        assert_eq!(listed(&[], "All about harbours.", "Harbour Press"), 1);
+        assert_eq!(listed(&[], "", "Harbour Press"), 0);
+        assert_eq!(listed(&["history"], "", "Harbour Press"), 0);
+        assert_eq!(listed(&["juvenile fiction"], "", "AuthorHouse"), 0);
+    }
+
+    #[test]
+    fn open_library_books_without_an_author_leave_library_books_theirs() {
+        let library = matched(&[STRAW], 42);
+        let book = open_library_book(42, "The Last Straw", 7);
+        let mut book = claimed(&library, book, &Authors::default());
+        book.authors.clear();
+        let run = run(&library, vec![book]);
+        assert!(run.books.iter().any(|book| !is_open_library(book.work)
+            && book.title == "Jetzt reicht's!"
+            && !book.authors.is_empty()));
+    }
+
+    #[test]
+    fn one_book_without_an_author_is_listed_per_title() {
+        let nameless = |work, title| Book {
+            authors: Vec::new(),
+            ..open_library_book(work, title, 7)
+        };
+        let books = [
+            nameless(1, "Cinderella"),
+            nameless(2, "Cinderella"),
+            nameless(3, "Emma"),
+            open_library_book(4, "Emma", 7),
+        ];
+        let mut titles = Titles::default();
+        for book in &books {
+            titles.add((book.work, 0), &book.title, ("", 0), 1990);
+        }
+        titles.sort();
+        let (entries, aliases) =
+            catalog::candidates(&books, &titles, &Authors::default(), 0);
+        let works: Vec<u32> =
+            entries.iter().map(|entry| books[entry.book].work).collect();
+        assert_eq!((works, aliases.len()), (vec![1, 4], 0));
+    }
+
+    #[test]
     fn open_library_series_prefix_dropped_for_library_series() {
         let library = matched(&[STRAW], 42);
         let mut authors = Authors::default();
@@ -4892,6 +4988,10 @@ mod tests {
             "Kidkiddos Books",
             "dskimp2000naver.com",
             "www.kindermusik.de",
+            "Praca Zbiorowa",
+            "VÁRIOS",
+            "No Author Stated.",
+            "佚名",
         ] {
             assert_eq!(normalized_name(raw), "", "{raw}");
         }
@@ -5826,12 +5926,12 @@ mod tests {
         assert_eq!(library.groups.len(), 1);
         assert_eq!(library.members(0).count(), 3);
         assert_eq!(library.languages, [crate::language_index("da")]);
-        assert!(library.orphan(0, EXTENDED, 0).is_some());
+        assert!(library.orphan(0, EXTENDED, Some(7)).is_some());
         let unmarked = Library::from_records(vec![plain()]);
-        assert!(unmarked.orphan(0, EXTENDED, 0).is_some());
+        assert!(unmarked.orphan(0, EXTENDED, Some(7)).is_some());
         let printed = Record { publisher: "GRIN Verlag".to_string(), ..plain() };
         let essay = Library::from_records(vec![printed]);
-        assert!(essay.orphan(0, EXTENDED, 0).is_none());
+        assert!(essay.orphan(0, EXTENDED, Some(7)).is_none());
     }
 
     #[test]

@@ -121,7 +121,9 @@ only those languages' libraries and books are in memory.
    others become library-only works. Non-fiction counts like fiction. Theses, conference
    papers, reports, school material and the books of essay mills only join known works. An
    Open Library work too little read to be listed is listed once a library has a book of its
-   own by the same writer.
+   own by the same writer. A library book without an author is a book of its own if it is a
+   story or has a description, an Open Library work if it has a subject and three readers.
+   Union catalogues that add a language have to name an author.
 2. **Candidates** (`catalog.rs`). Per language the works with an edition, title or
    description in it, scored by readers, ratings, editions and library records.
    Books first printed from 1970 to 2007 are listed without any reader if they have an ISBN,
@@ -146,6 +148,7 @@ only those languages' libraries and books are in memory.
    other languages that have both. Books with one title up to the colon stay apart when
    their subtitles or numbers differ, like the volumes of `The Mediator`. A work too little
    known to be listed gives its id and ISBNs to the listed book with its author and title.
+   A book without an author is left out if another one has its title.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
    volume numbers. A volume number above 40 is only taken where the book is named like its
    series, up to 400, as publisher's series have high numbers too. Imprints, box sets and
@@ -195,7 +198,8 @@ and author if its number is free. A book has one year in every language: the one
 languages give, else the earliest.
 
 `authors.rs` joins library author numbers into the Open Library author of the same full
-name when their life dates and authority ids agree. Names of one word never join.
+name when their life dates and authority ids agree. Names of one word never join, nor do
+authors with different Wikidata items unless both were born in the same year.
 
 ## Ids
 

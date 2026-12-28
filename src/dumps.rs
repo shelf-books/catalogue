@@ -795,10 +795,14 @@ fn latin_name(author: &Value) -> Option<&str> {
         .chain(strings(author, "alternate_names").map(str::trim))
         .filter(|name| !name.is_empty() && name.len() <= 120);
     let first = names.next()?;
-    if catalog::is_mostly_latin(first) {
+    // The Latin part of `孙武 (Sun Tzu)` is cut off with its brackets.
+    if catalog::is_mostly_latin(&libraries::normalized_name(first)) {
         return Some(first);
     }
-    let latin = names.find(|name| catalog::is_mostly_latin(name));
+    let latin = names.find(|name| {
+        let name = libraries::normalized_name(name);
+        !name.is_empty() && catalog::is_mostly_latin(&name)
+    });
     Some(latin.unwrap_or(first))
 }
 
@@ -2246,6 +2250,17 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_with_their_latin_part_in_brackets_take_a_latin_spelling() {
+        let spelt = |others: &[&str]| {
+            let name = "孙武 (Sun Tzu)";
+            let record = serde_json::json!({"name": name, "alternate_names": others});
+            latin_name(&record).map(str::to_string)
+        };
+        assert_eq!(spelt(&["孙子", "Sun-Tzu"]).as_deref(), Some("Sun-Tzu"));
+        assert_eq!(spelt(&["孙子"]).as_deref(), Some("孙武 (Sun Tzu)"));
+    }
+
     #[test]
     fn long_titles_are_clipped_on_a_character_boundary() {
         let title = "Книга ".repeat(30);

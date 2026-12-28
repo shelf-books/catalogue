@@ -15,6 +15,7 @@ use crate::search::{
 };
 pub use crate::search::{is_cjk, is_kana, tokenize};
 use crate::{LANGUAGE_COUNT, LANGUAGES};
+use regex::Regex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
@@ -782,6 +783,9 @@ pub struct Traits {
 /// they have ISBNs, and hardly any are self-published yet.
 const SHELVED_YEARS: std::ops::Range<u16> = 1970..2008;
 
+/// Open Library works without an author that fewer people read mostly lack it by mistake.
+const NAMELESS_READERS: u32 = 3;
+
 pub fn is_eligible(
     traits: &Traits,
     facts: &Facts,
@@ -789,7 +793,9 @@ pub fn is_eligible(
     language: usize,
 ) -> bool {
     let readers = signal.readers();
-    let named = traits.has_author && traits.good_title;
+    let credited =
+        traits.has_author || traits.has_subjects && readers >= NAMELESS_READERS;
+    let named = credited && traits.good_title;
     let scanned = NATIVE_FIRST.contains(&LANGUAGES[language]) && facts.has(FLAG_SCAN);
     let published = facts.language_editions[language] > 0
         && facts.has(FLAG_READABLE)
@@ -936,9 +942,37 @@ pub fn publisher_name(text: &str) -> String {
     let name = text.trim().trim_end_matches(",.");
     let name = name.trim_end_matches([',', ':', ';', '/', ' ']);
     let name = without_full_stop(without_legal_form(name));
-    let unknown = name.starts_with('[') || name.eq_ignore_ascii_case("s.n.");
-    if unknown { String::new() } else { name.to_string() }
+    if is_unknown_publisher(name) { String::new() } else { name.to_string() }
 }
+
+/// `s.n.]`, `Verlag nicht ermittelbar` and the word before the name of a distributor.
+fn is_unknown_publisher(name: &str) -> bool {
+    let words = tokenize(name).join(" ");
+    let is_unnamed = UNNAMED_PUBLISHERS.contains(&words.as_str());
+    let is_year = words.len() == 4 && crate::dumps::year_of(&words) >= FIRST_PRINTED_YEAR;
+    name.starts_with('[') || is_unnamed || is_year
+}
+
+const FIRST_PRINTED_YEAR: u16 = 2000;
+const UNNAMED_PUBLISHERS: [&str; 17] = [
+    "s n",
+    "sn",
+    "s l",
+    "s l s n",
+    "distributor",
+    "unknown",
+    "unknown publisher",
+    "publisher unknown",
+    "imprint unknown",
+    "publisher not identified",
+    "publisher not indicated",
+    "verlag nicht ermittelbar",
+    "editor no identificado",
+    "editeur non identifie",
+    "editore non identificato",
+    "kustantaja tuntematon",
+    "utgivare okand",
+];
 
 const PUBLISHER_WORDS: [&str; 15] = [
     "and",
@@ -1126,15 +1160,59 @@ fn has_volume_range(title: &str) -> bool {
         .any(is_volume_range)
 }
 
-pub const ENTITIES: [(&str, &str); 7] = [
-    ("&amp;", "&"),
-    ("&lt;", "<"),
-    ("&gt;", ">"),
-    ("&quot;", "\""),
-    ("&apos;", "'"),
-    ("&#39;", "'"),
-    ("&nbsp;", " "),
-];
+/// Names of entities, each followed by its character.
+const ENTITIES: &str = "amp& lt< gt> quot\" apos' comma, period. colon: excl! quest? \
+    rsquo’ lsquo‘ ldquo“ rdquo” bdquo„ laquo« raquo» mdash\u{2014} ndash– hellip… middot· bull• \
+    reg® euro€ oeligœ aeligæ szligß aumlä oumlö uumlü AumlÄ OumlÖ UumlÜ aacuteá eacuteé \
+    iacuteí oacuteó uacuteú EacuteÉ agraveà egraveè ecircê ccedilç ntildeñ atildeã scaronš";
+
+fn entity(name: &str) -> Option<char> {
+    if ["nbsp", "NewLine"].contains(&name) {
+        return Some(' ');
+    }
+    let Some(code) = name.strip_prefix('#') else {
+        let known = ENTITIES.split(' ').filter_map(|entry| entry.strip_prefix(name));
+        return known.filter_map(|rest| rest.parse().ok()).next();
+    };
+    let code = match code.strip_prefix(['x', 'X']) {
+        Some(digits) => u32::from_str_radix(digits, 16).ok()?,
+        None => code.parse().ok()?,
+    };
+    match code {
+        0x91 | 0x92 => Some('’'),
+        0x96 | 0x97 => Some('–'),
+        _ => char::from_u32(code),
+    }
+}
+
+/// `caf&eacute;`, `&#233;` and `&#xE9;` with their characters.
+fn with_entities(text: &str) -> String {
+    let mut decoded = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        let name = &rest[start + 1..];
+        let end = name.find(';').filter(|&end| end <= MAX_ENTITY_BYTES);
+        decoded.push_str(&rest[..start]);
+        match end.and_then(|end| Some((entity(&name[..end])?, end))) {
+            Some((character, end)) => {
+                decoded.push(character);
+                rest = &name[end + 1..];
+            }
+            None => {
+                decoded.push('&');
+                rest = name;
+            }
+        }
+    }
+    decoded + rest
+}
+
+const MAX_ENTITY_BYTES: usize = 8;
+
+/// Text without entities, also those escaped twice like `&amp;eacute;`.
+pub fn unescaped(text: &str) -> String {
+    with_entities(&with_entities(text))
+}
 
 fn is_link_definition(line: &str) -> bool {
     let line = line.trim_start();
@@ -1397,14 +1475,11 @@ pub fn description_score(text: &str, title: &str) -> Option<i64> {
 }
 
 pub fn clean_description(text: &str) -> String {
-    let text = libraries::unmojibaked(text);
+    let text = unescaped(&libraries::unmojibaked(text));
     let garbage = |c: char| c == '\u{fffd}' || ('\u{80}'..='\u{9f}').contains(&c);
     let text: String = text.chars().filter(|&c| !garbage(c)).collect();
     let cut = text.find("----------").unwrap_or(text.len());
     let mut text = without_label(text[..cut].trim()).replace('\r', "");
-    for (entity, character) in ENTITIES {
-        text = text.replace(entity, character);
-    }
     for emphasis in ["**", "__"] {
         text = text.replace(emphasis, "");
     }
@@ -1978,9 +2053,14 @@ fn closing(text: &str) -> Option<usize> {
     at.map(|(index, _)| index)
 }
 
+static PRICE_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)[\s-]*\(euros? ?\d+[.,]\d+\)$").expect("price pattern")
+});
+
 fn without_noise(title: &str) -> String {
+    let title = PRICE_TAIL.replace(title, "");
     let mut kept = String::with_capacity(title.len());
-    let mut rest = title;
+    let mut rest = title.as_ref();
     while let Some(start) = rest.find(['(', '[']) {
         let end = closing(&rest[start..]).map(|end| start + end);
         kept.push_str(&rest[..start]);
@@ -2851,6 +2931,16 @@ impl Volume {
     }
 }
 
+/// Nothing tells a book without an author from another one of its title, like the hundreds
+/// of `Cendrillon`, so it is only listed when no better known or credited book has it.
+fn drop_nameless_copies(entries: &mut Vec<Entry>, books: &[Book]) {
+    let is_nameless = |entry: &Entry| books[entry.book].authors.is_empty();
+    let key = |entry: &Entry| (title_key(&entry.title, &[]), entry.series_position);
+    let credited = entries.iter().filter(|entry| !is_nameless(entry));
+    let mut taken: HashSet<(String, u16)> = credited.map(key).collect();
+    entries.retain(|entry| !is_nameless(entry) || taken.insert(key(entry)));
+}
+
 /// The books of a language, and the ids of the copies dropped for one of them.
 pub fn candidates(
     books: &[Book],
@@ -2885,6 +2975,7 @@ pub fn candidates(
         !name.is_empty() && name.chars().all(char::is_alphabetic)
     });
     entries.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.book.cmp(&b.book)));
+    drop_nameless_copies(&mut entries, books);
     let known = parallel::map(&entries, |entry| {
         let book = &books[entry.book];
         let names: Vec<&str> = book
@@ -2896,7 +2987,9 @@ pub fn candidates(
         let writer = written_out.get(&entry.book).cloned();
         let writer =
             writer.or_else(|| names.first().map(|name| libraries::writer_key(name)));
-        let author = writer.clone().or_else(|| book.authors.first().map(u32::to_string));
+        // Books without an author are not the same for having the same title.
+        let own = book.authors.first().unwrap_or(&book.work);
+        let author = writer.clone().unwrap_or_else(|| own.to_string());
         let title = title_key(&entry.title, &names);
         let volume = Volume {
             work: book.work,
@@ -3308,7 +3401,13 @@ mod tests {
             "Fischer-Taschenbuch-Verl."
         );
         assert_eq!(publisher_name("[Verlag nicht ermittelbar]"), "");
-        assert_eq!(publisher_name("S.n."), "");
+        for unknown in ["S.n.", "s.n", "s.n.]", "(s.n.)", "s. n", "Unknown", "2005."] {
+            assert_eq!(publisher_name(unknown), "", "{unknown}");
+        }
+        assert_eq!(publisher_name("publisher not identified]"), "");
+        assert_eq!(publisher_name("éditeur non identifié"), "");
+        assert_eq!(publisher_name("Editorial 3600"), "Editorial 3600");
+        assert_eq!(publisher_name("1984"), "1984");
     }
 
     #[test]
@@ -3529,6 +3628,13 @@ mod tests {
     }
 
     #[test]
+    fn entities_become_their_characters() {
+        assert_eq!(unescaped("caf&eacute;&comma; &#233; &#xE9;"), "café, é é");
+        assert_eq!(unescaped("l&#x92;été &amp;amp; Vell&nbsp;Co"), "l’été & Vell Co");
+        assert_eq!(unescaped("Vell & Brand; &unknown; &;"), "Vell & Brand; &unknown; &;");
+    }
+
+    #[test]
     fn descriptions_cleaned() {
         let lone = "\"Who is Matigari? He is young or old, dead or living. \
                     These are the questions asked by the people of a country.";
@@ -3651,6 +3757,7 @@ mod tests {
             ("Das Buch (Band 2)", "Das Buch (Band 2)"),
             ("HARBOUR (Harbour Novels (Paperback))", "HARBOUR"),
             ("Harbour (Lantern Isles Novels)", "Harbour"),
+            ("Harbour -(euro 17.46)", "Harbour"),
             ("Harbour (A (Short) Story)", "Harbour (A (Short) Story)"),
         ] {
             assert_eq!(tidy_title(title), expected, "{title}");

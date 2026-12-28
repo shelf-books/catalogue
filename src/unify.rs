@@ -571,9 +571,24 @@ fn series_merges(nodes: &[Node], clusters: &mut Clusters, stats: &mut Stats) {
     }
 }
 
+/// The Wikidata item and year of birth of an author, empty and 0 when unknown.
+pub type Identity = (String, u32);
+
+/// Namesakes like the novelist and the politician Robin Cook. One person with two items has
+/// the same year of birth in both.
+fn are_namesakes(left: &Identity, right: &Identity) -> bool {
+    let is_same_age = left.1 > 0 && left.1 == right.1;
+    !left.0.is_empty() && !right.0.is_empty() && left.0 != right.0 && !is_same_age
+}
+
 /// Author numbers with one name key credited in one unified work are one person (twin Open
 /// Library records, library ids); groups over `MAX_AUTHOR_GROUP` are kept apart.
-fn author_aliases(nodes: &[Node], clusters: &Clusters) -> Vec<(u32, u32)> {
+fn author_aliases(
+    nodes: &[Node],
+    clusters: &Clusters,
+    identities: &HashMap<u32, Identity>,
+) -> Vec<(u32, u32)> {
+    let mut identities = identities.clone();
     let mut parent: HashMap<u32, u32> = HashMap::new();
     fn root(parent: &mut HashMap<u32, u32>, mut number: u32) -> u32 {
         while let Some(&up) = parent.get(&number).filter(|&&up| up != number) {
@@ -587,9 +602,16 @@ fn author_aliases(nodes: &[Node], clusters: &Clusters) -> Vec<(u32, u32)> {
         for (number, key) in credits.filter(|(_, key)| !key.is_empty()) {
             let first = *named.entry(key.as_str()).or_insert(*number);
             let (left, right) = (root(&mut parent, first), root(&mut parent, *number));
-            if left != right {
-                parent.insert(left.max(right), left.min(right));
+            let (kept, joined) = (left.min(right), left.max(right));
+            let theirs = identities.get(&joined).cloned().unwrap_or_default();
+            let ours = identities.entry(kept).or_default();
+            if left == right || are_namesakes(ours, &theirs) {
+                continue;
             }
+            if ours.0.is_empty() {
+                *ours = theirs;
+            }
+            parent.insert(joined, kept);
         }
     }
     let numbers: Vec<u32> = parent.keys().copied().collect();
@@ -641,7 +663,11 @@ fn unified_id(nodes: &[Node], members: &[usize]) -> u32 {
 }
 
 /// `copies` are the ids each language merged into another one.
-pub fn unify(nodes: &[Node], copies: &[(u32, u32)]) -> (Works, Stats) {
+pub fn unify(
+    nodes: &[Node],
+    copies: &[(u32, u32)],
+    identities: &HashMap<u32, Identity>,
+) -> (Works, Stats) {
     let mut stats = Stats { nodes: nodes.len(), ..Stats::default() };
     let mut clusters = Clusters::new(nodes);
     same_ids(nodes, &mut clusters, &mut stats);
@@ -672,7 +698,7 @@ pub fn unify(nodes: &[Node], copies: &[(u32, u32)]) -> (Works, Stats) {
         languages,
         works,
         aliases: Vec::new(),
-        authors: author_aliases(nodes, &clusters),
+        authors: author_aliases(nodes, &clusters, identities),
     };
     (works, stats)
 }
@@ -761,7 +787,7 @@ mod tests {
     }
 
     fn unified(nodes: &[Node]) -> Works {
-        unify(nodes, &[]).0
+        unify(nodes, &[], &HashMap::new()).0
     }
 
     fn group_of(works: &Works, work: u32) -> Option<u32> {
@@ -828,7 +854,7 @@ mod tests {
             by(voted(node("cs", LIBRARY + 3, "Ticho"), &original), 3, "jonas vell"),
             node("fr", 40, "Calme"),
         ];
-        let works = unify(&nodes, &[(40, LIBRARY + 1)]).0;
+        let works = unify(&nodes, &[(40, LIBRARY + 1)], &HashMap::new()).0;
         assert_eq!(group_of(&works, LIBRARY + 2), Some(40));
         assert_eq!(group_of(&works, LIBRARY + 1), Some(40));
         assert_eq!(group_of(&works, LIBRARY + 3), None);
@@ -854,7 +880,7 @@ mod tests {
             voted(node("de", LIBRARY + 4, "Überredung"), &[("persuasion", 1)]),
             voted(node("de", LIBRARY + 5, "Überredung"), &[("persuasion", 1)]),
         ];
-        let (works, stats) = unify(&nodes, &[]);
+        let (works, stats) = unify(&nodes, &[], &HashMap::new());
         assert!(works.works.is_empty());
         assert_eq!(stats.ambiguous, 1);
         assert_eq!(stats.occupied, 2);
@@ -869,7 +895,7 @@ mod tests {
             item(voted(node("de", LIBRARY + 6, "Emma"), &[("emma", 1)]), 2),
             voted(node("es", LIBRARY + 10, "Emma"), &[("emma", 1)]),
         ];
-        let (works, stats) = unify(&nodes, &[]);
+        let (works, stats) = unify(&nodes, &[], &HashMap::new());
         assert!(works.works.is_empty());
         assert_eq!(stats.wikidata_conflicts, 1);
         assert_eq!(stats.ambiguous, 1);
@@ -893,7 +919,7 @@ mod tests {
             volume(node("fr", 41, "La porte de lune"), "jardin de nuit", 1),
             volume(node("fr", LIBRARY + 62, "La tour de verre"), "jardin de nuit", 2),
         ];
-        let (works, stats) = unify(&nodes, &[]);
+        let (works, stats) = unify(&nodes, &[], &HashMap::new());
         assert_eq!(group_of(&works, LIBRARY + 40), Some(40));
         assert_eq!(group_of(&works, LIBRARY + 42), Some(42));
         assert_eq!(group_of(&works, LIBRARY + 62), None);
@@ -913,6 +939,23 @@ mod tests {
     }
 
     #[test]
+    fn namesakes_with_items_of_their_own_stay_apart() {
+        let mut english = node("en", 70, "The Night Garden");
+        english.authors = vec![(5, "ada lane".to_string())];
+        let mut german = node("de", 70, "Der Nachtgarten");
+        german.authors = vec![(6, "ada lane".to_string())];
+        let nodes = [english, german];
+        let aliases = |born: [u32; 2]| {
+            let items = ["wikidata:Q1", "wikidata:Q2"].map(str::to_string);
+            let identities = [5, 6].into_iter().zip(items.into_iter().zip(born));
+            unify(&nodes, &[], &identities.collect()).0.authors
+        };
+        assert!(aliases([1940, 1946]).is_empty());
+        assert!(aliases([1940, 0]).is_empty());
+        assert_eq!(aliases([1940, 1940]), [(6, 5)]);
+    }
+
+    #[test]
     fn one_work_proposing_from_several_languages_joins() {
         let mut nodes = vec![];
         for (language, title) in
@@ -923,7 +966,7 @@ mod tests {
         }
         nodes.push(volume(node("sv", 81, "Molnsökarna"), "amulet", 2));
         nodes.push(volume(node("sv", LIBRARY + 80, "Stenväktaren"), "amulet", 1));
-        let (works, stats) = unify(&nodes, &[]);
+        let (works, stats) = unify(&nodes, &[], &HashMap::new());
         assert_eq!(group_of(&works, LIBRARY + 80), Some(80));
         assert_eq!(stats.occupied, 0);
     }
