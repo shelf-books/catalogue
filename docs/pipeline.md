@@ -143,6 +143,7 @@ only those languages' libraries and books are in memory.
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
    titles, a typo, and when they share an ISBN or an author. Their volume numbers must not
    differ, and a numbered volume joins an unnumbered copy only by a distinct title.
+   A shortened title joins the long one if the author and most ISBNs are the same.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
    stay, so does their series where the kept work has none, and the works also merge in the
    other languages that have both. Books with one title up to the colon stay apart when
