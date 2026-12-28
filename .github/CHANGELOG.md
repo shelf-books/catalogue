@@ -8,6 +8,8 @@ day of its build.
 
 - New sources: publications of the Catalan government, most with a description, and Latvian
   books from the union catalogue of Latvia's libraries.
+- New source: the libraries of Piedmont, with about 200,000 Italian books that no other
+  library here has.
 - About 300,000 books are new from sources already in use, most of them in English. The
   Library of Congress and the national libraries of Sweden, Finland, Norway, Austria, Poland
   and Spain now also give their books in foreign languages, and Columbia all of its

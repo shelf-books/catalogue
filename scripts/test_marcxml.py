@@ -48,6 +48,24 @@ class MarcxmlTest(unittest.TestCase):
         self.assertEqual(marcxml.greek_author("Κείμενο: Μάρα Βελή"), "Μάρα Βελή")
         self.assertEqual(marcxml.greek_author("Συλλογικό έργο"), "")
 
+    def test_piedmont_titles_lose_marks_parts_and_notes(self):
+        rows = [
+            ("8804420014", '"[2]: Il *figlio di Nettuno : fiaba; scritto da M."',
+             "De_Carlo, Mara <1952>"),
+            ("9788834600573", "*CittÃ\xa0. - Asti, 1992. ((Catalogo.", "*ARPA <Asti>"),
+            ("9788864202822", "Vol. 1", "Vell, Mara"),
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".csv") as file:
+            file.write("isbn;titolo;autore;editore;aaediz\n")
+            file.writelines(f"{';'.join(row)};Einaudi;1999\n" for row in rows)
+            file.flush()
+            novel, show = marcxml.piedmont(file.name)
+        expected = {"a": "Il figlio di Nettuno", "b": "fiaba"}
+        self.assertEqual(subfields(novel, "245"), [expected])
+        self.assertEqual(subfields(novel, "100"), [{"a": "De Carlo, Mara"}])
+        self.assertEqual(subfields(show, "245"), [{"a": "Città"}])
+        self.assertEqual(subfields(show, "100"), [])
+
     def test_rome_properties_are_followed_from_node_to_node(self):
         title = marcxml.BIBFRAME + "instanceTitle"
         value = marcxml.BIBFRAME + "titleValue"

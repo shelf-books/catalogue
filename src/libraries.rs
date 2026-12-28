@@ -354,6 +354,7 @@ pub enum Source {
     Madrid,
     Gencat,
     Vbk,
+    Piedmont,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -361,7 +362,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 52] = [
+const NAMES: [(&str, Source); 53] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -414,6 +415,7 @@ const NAMES: [(&str, Source); 52] = [
     ("madrid", Source::Madrid),
     ("gencat", Source::Gencat),
     ("vbk", Source::Vbk),
+    ("piedmont", Source::Piedmont),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -506,7 +508,7 @@ impl Source {
             Source::LnbLv | Source::Vbk => "lv",
             Source::BnPt | Source::LocPt | Source::Ufg => "pt",
             Source::LnbRu | Source::LocRu => "ru",
-            Source::LocIt | Source::SwissIt | Source::Rome => "it",
+            Source::LocIt | Source::SwissIt | Source::Rome | Source::Piedmont => "it",
             Source::LocHi => "hi",
             Source::LocZh | Source::Ncl | Source::Taiwan => "zh",
             Source::Nbt => "nl",
@@ -562,6 +564,7 @@ impl Source {
                 | Source::Madrid
                 | Source::Gencat
                 | Source::Vbk
+                | Source::Piedmont
         )
     }
 
@@ -665,7 +668,7 @@ impl Source {
             Source::Ufg | Source::Taiwan => b"</record>",
             Source::Rome | Source::Greek | Source::Madrid => b"</record>",
             Source::Gencat => b"</record>",
-            Source::Vbk => b"</record>",
+            Source::Vbk | Source::Piedmont => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -720,7 +723,11 @@ impl Source {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::BNP)
             }
-            Source::Rome | Source::Greek | Source::Madrid | Source::Gencat => {
+            Source::Rome
+            | Source::Greek
+            | Source::Madrid
+            | Source::Gencat
+            | Source::Piedmont => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::PLAIN)
             }
@@ -6105,7 +6112,7 @@ mod tests {
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
         for name in [
             "hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat",
-            "vbk",
+            "vbk", "piedmont",
         ] {
             let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");

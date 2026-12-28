@@ -66,6 +66,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Generalitat de Catalunya. Entitat Autònoma del Diari Oficial i de Publicacions | `gencat` | [Llicència oberta d'ús d'informació - Catalunya](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/): name the source and its date, no sublicensing | analisi.transparenciacatalunya.cat (`38wg-dg8h`, `tajd-qtp8`) |
 | Latvian union catalogue (VBK), books LNB lacks | `vbk` | CC0 | static (API harvest, `scripts/vbk.sh`) |
+| Libraries of Piedmont (Polo SBN TO0) | `piedmont` | CC BY 4.0 | dati.gov.it, yearly |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
@@ -105,7 +106,7 @@ Sources without MARC records are converted to MARCXML first (`scripts/marcxml.py
 parser reads them all.
 
 The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), `hbz`, and
-the sources from `princeton` to `vbk` in the table above mostly repeat the other
+the sources from `princeton` to `piedmont` in the table above mostly repeat the other
 libraries. They are loaded last, one after the other, and only add records with an ISBN that
 no library before them has. The 16 `SHARED_LANGUAGES`, which have no large library of their
 own, take every record of the first five but `yale`. The prices of records that are left out

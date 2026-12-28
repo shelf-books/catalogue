@@ -54,11 +54,15 @@ ISBN_LANGUAGES = {
     "9780": "eng", "9781": "eng", "9798": "eng", "9782": "fre", "97910": "fre",
     "9783": "ger", "9784": "jpn", "9785": "rus", "9787": "chi", "97880": "cze",
     "97882": "nor", "97883": "pol", "97884": "spa", "97885": "por", "97887": "dan",
-    "97888": "ita", "97889": "kor", "97890": "dut", "97891": "swe", "978607": "spa",
-    "978950": "spa", "978956": "spa", "978957": "chi", "978958": "spa",
+    "97888": "ita", "97889": "kor", "97890": "dut", "97891": "swe", "97912": "ita",
+    "978607": "spa", "978950": "spa", "978956": "spa", "978957": "chi", "978958": "spa",
     "978960": "gre", "978618": "gre", "978968": "spa", "978970": "spa", "978986": "chi",
     "978987": "spa",
 }
+# `2: Il *figlio di Nettuno`, `[2]: Un *cuore`, `Volume 2: *E noi balliamo`
+PIEDMONT_PART = re.compile(r"^(?:[^\W\d]+\.? )?\[?(?:\d+|[IVX]+)\]?\.?: ?(?=.{4})")
+PIEDMONT_NOTES = re.compile(r"\. - .*|\(\(.*| ?; ?(?:scritto|traduzione|illustra).*")
+PIEDMONT_NUMBER = re.compile(r"(?:vol(?:ume)?)?(?!\d{4})[\W\d]*", re.I)
 LANGUAGE_NAMES = {
     "Arabic": "ara", "Chinese": "chi", "French": "fre", "German": "ger",
     "Hebrew": "heb", "Hindi": "hin", "Italian": "ita", "Japanese": "jpn",
@@ -474,6 +478,32 @@ def gencat(path):
         ])
 
 
+def encoded_once(text):
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return text
+
+
+def piedmont(path):
+    """`*` marks the word a title is filed under, `De_Carlo` a name of two words."""
+    for row in table(path, ";"):
+        row = {name: encoded_once(text or "") for name, text in row.items()}
+        numbers = isbns(row["isbn"])
+        language = numbers and isbn_language(numbers[0])
+        title = re.sub(r'^"(.*)"$', r"\1", row["titolo"]).replace('""', '"')
+        title = PIEDMONT_PART.sub("", PIEDMONT_NOTES.sub("", title))
+        if not language or PIEDMONT_NUMBER.fullmatch(title.split(" : ")[0]):
+            continue
+        author = re.split(r" <| : ", row["autore"].replace("_", " "))[0]
+        yield record(f"piedmont{numbers[0]}", language, year_of(row["aaediz"]), [
+            *number_fields(numbers[0]),
+            field("100", ("a", "" if author[:1] == "*" else author.replace("*", ""))),
+            title_field(title.replace("*", "")),
+            field("264", ("b", row["editore"])),
+        ])
+
+
 def eisbn(path):
     with gzip.open(path, "rb") as file:
         for _, element in ElementTree.iterparse(file):
@@ -486,7 +516,7 @@ def eisbn(path):
 
 
 def main():
-    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek, gencat]
+    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek, gencat, piedmont]
     converters = {source.__name__: source for source in sources}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=converters)
