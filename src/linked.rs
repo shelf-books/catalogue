@@ -1164,19 +1164,21 @@ fn ncl_credits(statement: &str) -> (String, Vec<String>) {
     (author, translators)
 }
 
-/// `咒術迴戰 (第28冊)` → 28, `(全一冊)` is a book in one volume.
-fn ncl_volume(title: &str) -> (&str, u16) {
+/// `咒術迴戰 (第28冊)` → 28, `地獄反轉 (下冊)` → `下`. `(全一冊)` is a book in one volume.
+fn ncl_volume(statement: &str) -> (&str, &str, u16) {
     let Some((name, label)) =
-        title.strip_suffix(')').and_then(|title| title.rsplit_once(" ("))
+        statement.strip_suffix(')').and_then(|statement| statement.rsplit_once('('))
     else {
-        return (title, 0);
+        return (statement, "", 0);
     };
-    let number =
+    let name = name.trim_end();
+    let part =
         label.trim_start_matches(['第', '卷']).trim_end_matches(['冊', '卷', '集']);
-    match number.parse() {
-        Ok(volume) if is_volume(volume, name, name) => (name, volume),
-        _ if ["全", "全一冊"].contains(&label) => (name, 0),
-        _ => (title, 0),
+    match part.parse() {
+        Ok(volume) if is_volume(volume, name, name) => (name, "", volume),
+        _ if ["上", "中", "下"].contains(&part) => (name, part, 0),
+        _ if ["全", "全一冊", "全套"].contains(&label) => (name, "", 0),
+        _ => (statement, "", 0),
     }
 }
 
@@ -1190,11 +1192,15 @@ pub fn ncl_record(line: &str) -> Option<Record> {
     }
     let isbns = isbn_keys([field("isbn")].into_iter());
     let statement = field("title").replace("<<", "《").replace(">>", "》");
-    let (full, parallel) = statement.split_once('=').unwrap_or((&statement, ""));
-    let title = clean(full.split_once(':').map_or(full, |(main, _)| main));
-    let (title, volume) = ncl_volume(&title);
-    let title = title.to_string();
-    let original = clean(parallel.split_once(':').map_or(parallel, |(main, _)| main));
+    let (names, part, volume) = ncl_volume(statement.trim());
+    let (full, parallel) = names.split_once('=').unwrap_or((names, ""));
+    let mut title = clean(full.split_once(':').map_or(full, |(main, _)| main));
+    let mut original = clean(parallel.split_once(':').map_or(parallel, |(main, _)| main));
+    // Both halves have the title of the whole book as their original, it would join them.
+    if !part.is_empty() {
+        title = format!("{title} {part}");
+        original.clear();
+    }
     let terms =
         vec![title.clone(), field("shelf").to_string(), field("keywords").to_string()];
     let mut subjects = mapped(&terms, &NCL_SUBJECTS);
@@ -1218,7 +1224,7 @@ pub fn ncl_record(line: &str) -> Option<Record> {
         isbns,
         series: if volume > 0 { title.clone() } else { String::new() },
         volume,
-        joins_only: title.ends_with("(全套)"),
+        joins_only: statement.trim().ends_with("(全套)"),
         title,
         original,
         author: source.author_id(&name),
@@ -1555,14 +1561,28 @@ pub mod tests {
 
     #[test]
     fn ncl_volumes_are_cut_off_their_title() {
-        assert_eq!(ncl_volume("咒術迴戰 (第28冊)"), ("咒術迴戰", 28));
-        assert_eq!(ncl_volume("大唐遺案錄 (卷3)"), ("大唐遺案錄", 3));
-        assert_eq!(ncl_volume("港口的故事 (全一冊)"), ("港口的故事", 0));
-        for title in
-            ["港口 (完全版)", "港口 (全套)", "港口 (上冊)", "港口 (2024)", "港口"]
-        {
-            assert_eq!(ncl_volume(title), (title, 0));
+        assert_eq!(ncl_volume("咒術迴戰 (第28冊)"), ("咒術迴戰", "", 28));
+        assert_eq!(ncl_volume("大唐遺案錄 (卷3)"), ("大唐遺案錄", "", 3));
+        assert_eq!(ncl_volume("港口的故事(全一冊)"), ("港口的故事", "", 0));
+        assert_eq!(ncl_volume("港口: 海 (全套)"), ("港口: 海", "", 0));
+        assert_eq!(ncl_volume("地獄反轉= Hell (下冊)"), ("地獄反轉= Hell", "下", 0));
+        for title in ["港口 (完全版)", "港口 (2024)", "港口"] {
+            assert_eq!(ncl_volume(title), (title, "", 0));
         }
+    }
+
+    #[test]
+    fn ncl_halves_share_no_title() {
+        let half = |label: &str| {
+            let title = format!("地獄反轉= Hell bent ({label})");
+            let line = format!(
+                r#"{{"isbn":"9786267406885","title":"{title}","language":"繁體中文"}}"#
+            );
+            let record = ncl_record(&line).expect("record");
+            (record.title, record.original)
+        };
+        assert_eq!(half("上冊"), ("地獄反轉 上".to_string(), String::new()));
+        assert_eq!(half("第2冊"), ("地獄反轉".to_string(), "Hell bent".to_string()));
     }
 
     #[test]
