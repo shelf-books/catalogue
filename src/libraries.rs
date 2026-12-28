@@ -1414,7 +1414,7 @@ const NOT_PEOPLE: [&str; 13] = [
     "kidkiddos",
     "time-life",
 ];
-const NOT_NAMES: [&str; 70] = [
+const NOT_NAMES: [&str; 71] = [
     "various",
     "vv. aa",
     "v. v. a. a",
@@ -1423,6 +1423,7 @@ const NOT_NAMES: [&str; 70] = [
     "vvaa",
     "varios autores",
     "diversos autores",
+    "varios",
     "collectif",
     "anonyme",
     "anonymus",
@@ -1485,6 +1486,10 @@ const NOT_NAMES: [&str; 70] = [
     "佚名",
     "편집부",
     "작자미상",
+];
+const ACRONYMS: [&str; 17] = [
+    "aarp", "adac", "afnor", "anwb", "fao", "iaea", "ibm", "ieee", "insee", "nasa",
+    "nato", "oecd", "unep", "unesco", "unicef", "who", "wto",
 ];
 const ADDRESS_MARKS: [&str; 6] = ["www.", "http", ".com", ".org", ".net", "@"];
 const TRANSLITERATION_MARKS: [char; 5] =
@@ -1622,9 +1627,7 @@ fn inverted(name: &str) -> String {
 
 const SHOUTED_SURNAME: usize = 5;
 
-pub type SpellingQuality = (Reverse<usize>, usize);
-
-pub fn spelling_quality(name: &str) -> SpellingQuality {
+pub fn spelling_quality(name: &str) -> (Reverse<usize>, usize) {
     let flaws = name.split_whitespace().filter(|word| {
         let letters: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
         let capitals = letters.iter().filter(|c| c.is_uppercase()).count();
@@ -1719,6 +1722,9 @@ pub fn normalized_name(raw: &str) -> String {
         || name.len() > MAX_NAME_BYTES;
     if rejected {
         return String::new();
+    }
+    if ACRONYMS.contains(&lowered) {
+        return lowered.to_uppercase();
     }
     let uniform = total > 3 && (shouted == total || shouted == 0);
     if !uniform {
@@ -2799,17 +2805,26 @@ fn original_key(original: &str) -> u64 {
     hash(&[match_key(original).as_bytes()])
 }
 
-/// The authors of `books` by name, and by what Wikidata calls them in other languages if
-/// that is the name of one of them only.
+/// Whether someone born in `birth` can have a book printed in `year`: a namesake wrote
+/// what came out before their childhood ended.
+pub fn is_grown(birth: u16, year: u16) -> bool {
+    birth == 0 || year == 0 || year >= birth + MIN_WRITER_AGE
+}
+
+const MIN_WRITER_AGE: u16 = 10;
+
+/// The most read author of each name in `books`, and of what Wikidata calls them in other
+/// languages if that is the name of one of them only.
 fn named_authors(
     books: &[Book],
     authors: &Authors,
     labels: &HashMap<u32, Vec<(String, String)>>,
 ) -> HashMap<String, u32> {
     let mut counts: HashMap<u32, u32> = HashMap::new();
-    let open_library = books.iter().filter(|book| is_open_library(book.work));
-    for &author in open_library.flat_map(|book| &book.authors) {
-        *counts.entry(author).or_default() += 1;
+    for book in books.iter().filter(|book| is_open_library(book.work)) {
+        for &author in &book.authors {
+            *counts.entry(author).or_default() += 1 + book.signal.readers();
+        }
     }
     let mut labelled: HashMap<String, Option<u32>> = HashMap::new();
     for &author in counts.keys() {
@@ -3254,9 +3269,14 @@ impl Library {
         book.library_cover = groups.iter().find_map(|&group| self.cover(group));
         let mut canonical: Vec<u32> = Vec::new();
         for &author in &book.authors {
-            let named =
-                authors.get(author).and_then(|known| names.get(&name_key(known.name)));
-            let id = named.copied().unwrap_or(author);
+            let own = authors.get(author);
+            let named = own.as_ref().and_then(|own| names.get(&name_key(own.name)));
+            let is_same = |named: &u32| {
+                let birth = own.as_ref().map_or(0, |own| own.birth);
+                let other = authors.get(*named).map_or(0, |other| other.birth);
+                birth == other || birth == 0 && is_grown(other, book.year)
+            };
+            let id = named.copied().filter(is_same).unwrap_or(author);
             if !canonical.contains(&id) {
                 canonical.push(id);
             }
@@ -3270,21 +3290,24 @@ impl Library {
         names: &mut HashMap<String, u32>,
         authors: &mut Authors,
     ) -> u32 {
-        if let Some(&known) = writers.get(&writer.author) {
+        let key = name_key(&writer.name);
+        let known = [writers.get(&writer.author), names.get(&key)];
+        let mut known =
+            known.map(|id| id.copied()).into_iter().flatten().filter(|&known| {
+                let birth = authors.get(known).map_or(0, |known| known.birth);
+                is_grown(birth, writer.year)
+            });
+        if let Some(known) = known.next() {
             return known;
         }
-        *names.entry(name_key(&writer.name)).or_insert_with(|| {
-            let writer_name = writer_key(&writer.name);
-            let mut id = synthetic(writer.author);
-            while authors
-                .get(id)
-                .is_some_and(|known| writer_key(known.name) != writer_name)
-            {
-                id += 1;
-            }
-            authors.add(id, &writer.name);
-            id
-        })
+        let writer_name = writer_key(&writer.name);
+        let mut id = synthetic(writer.author);
+        while authors.get(id).is_some_and(|known| writer_key(known.name) != writer_name) {
+            id += 1;
+        }
+        authors.add(id, &writer.name);
+        names.entry(key).or_insert(id);
+        id
     }
 
     /// Most records without an author are reports, laws and exam papers. Stories and what a
@@ -3484,6 +3507,31 @@ mod tests {
         assert_eq!(names.get(&name_key("山田太郎")), Some(&7));
         assert_eq!(names.get(&name_key("Taro Suzuki")), Some(&8));
         assert_eq!(names.get(&name_key("太郎")), None);
+    }
+
+    #[test]
+    fn the_most_read_namesake_gets_the_books_he_can_have_written() {
+        let mut authors = Authors::default();
+        authors.add_born(7, "Mara Vell", 1977);
+        authors.add(8, "Mara Vell");
+        let wrote =
+            |work, author| Book { work, authors: vec![author], ..Book::default() };
+        let mut read = wrote(1, 7);
+        read.signal.want = 50;
+        let books = [read, wrote(2, 8), wrote(3, 8), wrote(4, 8)];
+        let mut names = named_authors(&books, &authors, &HashMap::new());
+        assert_eq!(names.get(&name_key("Mara Vell")), Some(&7));
+        let mut author_of = |year| {
+            let writer = Record {
+                name: "Mara Vell".to_string(),
+                author: 9,
+                year,
+                ..Record::default()
+            };
+            Library::author(&writer, &HashMap::new(), &mut names, &mut authors)
+        };
+        assert_eq!((author_of(2012), author_of(1736)), (7, synthetic(9)));
+        assert_eq!(author_of(2012), 7);
     }
 
     #[test]
@@ -5048,6 +5096,8 @@ mod tests {
         assert_eq!(normalized_name("Mara Vell Mara Vell"), "Mara Vell");
         assert_eq!(normalized_name("Ford Madox Ford"), "Ford Madox Ford");
         assert_eq!(normalized_name("Text - Ilo"), "Ilo");
+        assert_eq!(normalized_name("OECD"), "OECD");
+        assert_eq!(normalized_name("Unesco."), "UNESCO");
         assert_eq!(normalized_name("Vell, Mara P./ Brand, Ilo"), "Mara P. Vell");
         assert_eq!(normalized_name("Harbour/Vell"), "Harbour/Vell");
         assert_eq!(normalized_name("Authors Various"), "");

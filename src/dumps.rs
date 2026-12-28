@@ -845,8 +845,14 @@ struct AuthorRecord {
     key: String,
     crowd: Vec<String>,
     wikidata: String,
-    quality: libraries::SpellingQuality,
+    quality: Quality,
 }
+
+/// Fewest flaws, then a record people take care of, then the most accents.
+type Quality = (Reverse<usize>, bool, usize);
+
+/// Imports create records like `John Gréen` that nobody edits again.
+const KEPT_REVISIONS: u64 = 3;
 
 fn author_record(line: &[u8]) -> Option<AuthorRecord> {
     let author = json(line)?;
@@ -859,13 +865,16 @@ fn author_record(line: &[u8]) -> Option<AuthorRecord> {
         return None;
     }
     let wikidata = author.get("remote_ids").map(|ids| text(ids, "wikidata"));
+    let revisions = author["revision"].as_u64().unwrap_or_default();
+    let is_kept = wikidata.is_some() || revisions >= KEPT_REVISIONS;
+    let (flaws, accents) = libraries::spelling_quality(&name);
     Some(AuthorRecord {
         id: ol_id(field(line, 1))?,
         birth: year_of(text(&author, "birth_date")),
         key: libraries::name_key(&name),
         crowd: crowded_names(written),
         wikidata: wikidata.unwrap_or_default().to_string(),
-        quality: libraries::spelling_quality(&name),
+        quality: (flaws, is_kept, accents),
         name,
     })
 }
@@ -876,7 +885,7 @@ fn identity(key: &str, birth: u16) -> u64 {
 
 pub fn authors(source: &str, redirects: &Redirects) -> Authors {
     let mut names = Names::default();
-    let mut firsts: HashMap<u64, (u32, libraries::SpellingQuality)> = HashMap::new();
+    let mut firsts: HashMap<u64, (u32, Quality)> = HashMap::new();
     let mut births: HashMap<u64, Option<u16>> = HashMap::new();
     let mut linked: HashMap<String, Vec<AuthorRecord>> = HashMap::new();
     let mut crowds: Vec<(u32, Vec<String>)> = Vec::new();
@@ -920,7 +929,7 @@ pub fn authors(source: &str, redirects: &Redirects) -> Authors {
     let identified: HashSet<u32> = ids.collect();
     for records in &linked {
         let rank = |author: &&AuthorRecord| {
-            let (flaws, _) = author.quality;
+            let (flaws, ..) = author.quality;
             let is_direct = !author.name.contains(',');
             (author.birth > 0, is_direct, flaws, Reverse(author.id))
         };
@@ -2333,6 +2342,18 @@ mod tests {
         let canonical: Vec<u32> = (1..=14).map(|id| authors.canonical(id)).collect();
         assert_eq!(canonical, [1, 1, 3, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_stray_record_does_not_change_the_spelling_of_an_author() {
+        let quality = |name: &str, revision: u32| {
+            let author = serde_json::json!({"name": name, "revision": revision});
+            let line = format!("/type/author\t/authors/OL1A\t1\t2026-11-30\t{author}");
+            author_record(line.as_bytes()).expect("author").quality
+        };
+        assert!(quality("John Green", 13) > quality("John Gréen", 1));
+        assert!(quality("Eugène Sue", 1) > quality("Eugene Sue", 1));
+        assert!(quality("Eugène Sue", 7) > quality("Eugene Sue", 4));
     }
 
     #[test]

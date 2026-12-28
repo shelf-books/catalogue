@@ -27,6 +27,10 @@ day of its build.
 - Volumes of Japanese manga have their number again, and about 16,000 books from Taiwan
   form series instead of ending in `(第3冊)`.
 - Two manga of one name, like the two `風光る`, are both series with numbered volumes.
+- John Green, Plato and Christina Lauren are no longer spelled `John Gréen`, `Plató` and
+  `Christina Laurén`, and the OECD is not `Oecd`.
+- Library books go to the most read author of a name who was alive when they were printed,
+  so William Gibson, born in 1948, has no book of 1883.
 - About 1,800 authors listed twice are one again, like Nikolai Gogol and Jorge Amado.
 - Publishers lose the quotes around their name, so `"Nauka"` and `Nauka` are one.
 - Books titled only `Tome 1` have the name of their series.

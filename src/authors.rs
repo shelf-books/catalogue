@@ -139,6 +139,13 @@ fn joins(catalogue: &Catalogue) -> FxHashMap<u32, u32> {
         })
         .collect();
     groups.sort_unstable();
+    let mut earliest: FxHashMap<u32, u32> = FxHashMap::default();
+    for edition in catalogue.editions.iter().filter(|edition| edition.year > 0) {
+        for credit in &edition.credits {
+            let year = earliest.entry(credit.author).or_insert(u32::MAX);
+            *year = u32::from(edition.year).min(*year);
+        }
+    }
 
     let mut joined: FxHashMap<u32, u32> = FxHashMap::default();
     for numbers in groups {
@@ -161,10 +168,15 @@ fn joins(catalogue: &Catalogue) -> FxHashMap<u32, u32> {
             _ => continue,
         };
         let canonical = root(&joined, canonical);
+        let is_grown = |canonical: u32, number: u32| {
+            let born = catalogue.authors.get(&canonical).map_or(0, |author| author.born);
+            earliest.get(&number).is_none_or(|&year| year >= born + MIN_WRITER_AGE)
+        };
         for number in numbers {
             let fits = !is_open_library(number)
                 && !joined.contains_key(&number)
                 && number != canonical
+                && is_grown(canonical, number)
                 && agree(
                     catalogue.authors.get(&number),
                     catalogue.authors.get(&canonical),
@@ -388,6 +400,18 @@ mod tests {
         assert_eq!(merged(known(1950, &["gnd:1"]), known(1950, &["gnd:2"])), 0);
         assert_eq!(merged(known(1950, &[]), known(1951, &[])), 0);
         assert_eq!(merged(known(0, &[]), known(0, &[])), 0);
+    }
+
+    #[test]
+    fn books_printed_before_an_author_was_born_are_by_a_namesake() {
+        let mut old = edition(2, &[(LIBRARY, "Mara Vell")]);
+        old.year = 1883;
+        let editions = vec![edition(1, &[(OPEN, "Mara Vell")]), old];
+        let mut catalogue = Catalogue { editions, ..Catalogue::default() };
+        catalogue.authors.insert(OPEN, known(1948, &[]));
+        assert_eq!(merge(&mut catalogue), 0);
+        catalogue.editions[1].year = 1983;
+        assert_eq!(merge(&mut catalogue), 1);
     }
 
     #[test]
