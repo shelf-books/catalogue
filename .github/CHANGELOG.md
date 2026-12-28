@@ -22,6 +22,12 @@ day of its build.
 - Authors of one name who are different people, like the two Robin Cooks, stay apart.
 - Books without an author are listed if they are stories, have a description or have
   readers, and no other book has their title.
+- Volumes of Japanese manga have their number again, and about 16,000 books from Taiwan
+  form series instead of ending in `(第3冊)`.
+- Two manga of one name, like the two `風光る`, are both series with numbered volumes.
+- About 1,800 authors listed twice are one again, like Nikolai Gogol and Jorge Amado.
+- Publishers lose the quotes around their name, so `"Nauka"` and `Nauka` are one.
+- Books titled only `Tome 1` have the name of their series.
 - `Praca Zbiorowa`, `Vários`, `Not Available` and other placeholders are no authors.
 
 ## 2026-12-27

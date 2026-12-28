@@ -142,10 +142,22 @@ fn joins(catalogue: &Catalogue) -> FxHashMap<u32, u32> {
 
     let mut joined: FxHashMap<u32, u32> = FxHashMap::default();
     for numbers in groups {
-        let mut open = numbers.iter().copied().filter(|&number| is_open_library(number));
-        let canonical = match (open.next(), open.next()) {
-            (Some(only), None) => only,
-            (None, _) => numbers[0],
+        let mut open: Vec<u32> = Vec::new();
+        for &number in numbers.iter().filter(|&&number| is_open_library(number)) {
+            let number = root(&joined, number);
+            let author = catalogue.authors.get(&number);
+            let is_known = |known: &&u32| {
+                **known == number || is_one_person(catalogue.authors.get(known), author)
+            };
+            match open.iter().find(is_known) {
+                Some(&known) if known == number => {}
+                Some(&known) => _ = joined.insert(number, known),
+                None => open.push(number),
+            }
+        }
+        let canonical = match open[..] {
+            [only] => only,
+            [] => numbers[0],
             _ => continue,
         };
         let canonical = root(&joined, canonical);
@@ -178,7 +190,9 @@ fn root(joined: &FxHashMap<u32, u32>, mut number: u32) -> u32 {
 }
 
 /// The name, and for `阿嘉莎.克莉絲蒂(Agatha Christie)` both of its spellings.
+/// `髙` and `﨑` are variants of `高` and `崎` that only some libraries write.
 fn keys(name: &str) -> Vec<String> {
+    let name = &name.replace('髙', "高").replace('﨑', "崎");
     let mut keys = vec![name_key(name)];
     let inner = name.strip_suffix(')').and_then(|rest| rest.rsplit_once('('));
     if let Some((outer, inner)) = inner {
@@ -194,6 +208,21 @@ fn is_unspaced_name(key: &str) -> bool {
     is_east_asian && key.chars().count() >= MIN_UNSPACED_LETTERS
 }
 
+/// Whether two Open Library authors of one name are the same: they share an authority id,
+/// or their year of birth and nothing contradicts it.
+fn is_one_person(left: Option<&Author>, right: Option<&Author>) -> bool {
+    let (Some(one), Some(other)) = (left, right) else {
+        return false;
+    };
+    let others = identifiers(other);
+    let is_shared = identifiers(one).iter().any(|identifier| others.contains(identifier));
+    is_shared || one.born > 0 && one.born == other.born && agree(left, right)
+}
+
+fn identifiers(author: &Author) -> &[String] {
+    author.person.as_ref().map_or(&[], |person| &person.identifiers)
+}
+
 fn agree(left: Option<&Author>, right: Option<&Author>) -> bool {
     let (Some(left), Some(right)) = (left, right) else {
         return true;
@@ -207,10 +236,6 @@ fn agree(left: Option<&Author>, right: Option<&Author>) -> bool {
 }
 
 fn authorities_differ(left: &Author, right: &Author) -> bool {
-    let identifiers = |author: &Author| {
-        let person = author.person.as_ref();
-        person.map_or_else(Vec::new, |person| person.identifiers.clone())
-    };
     let (left, right) = (identifiers(left), identifiers(right));
     let scheme =
         |identifier: &String| identifier.split(':').next().unwrap_or("").to_string();
@@ -250,6 +275,7 @@ mod tests {
     #[test]
     fn unspaced_names_are_keys_when_long_enough() {
         assert_eq!(keys("東野圭吾").len(), 1);
+        assert_eq!(keys("髙橋ヒロシ"), keys("高橋ヒロシ"));
         assert!(keys("余華").is_empty());
         assert!(keys("Homer").is_empty());
     }
@@ -341,6 +367,27 @@ mod tests {
         assert_eq!(credited(13), [OPEN, OPEN + 4, OPEN + 5]);
         assert_eq!(credited(14), [OPEN + 6, OPEN + 7, OPEN + 8]);
         assert_eq!(catalogue.author_aliases[&(OPEN + 2)], OPEN);
+    }
+
+    #[test]
+    fn one_person_kept_twice_by_open_library_is_joined() {
+        let merged = |first: Author, second: Author| {
+            let mut catalogue = Catalogue {
+                editions: vec![
+                    edition(1, &[(OPEN, "Mara Vell")]),
+                    edition(2, &[(OPEN + 1, "Mara Vell")]),
+                    edition(3, &[(LIBRARY, "Mara Vell")]),
+                ],
+                ..Catalogue::default()
+            };
+            catalogue.authors.extend([(OPEN, first), (OPEN + 1, second)]);
+            merge(&mut catalogue)
+        };
+        assert_eq!(merged(known(1950, &["gnd:1"]), known(1950, &[])), 2);
+        assert_eq!(merged(known(0, &["gnd:1"]), known(1950, &["gnd:1", "lc:2"])), 2);
+        assert_eq!(merged(known(1950, &["gnd:1"]), known(1950, &["gnd:2"])), 0);
+        assert_eq!(merged(known(1950, &[]), known(1951, &[])), 0);
+        assert_eq!(merged(known(0, &[]), known(0, &[])), 0);
     }
 
     #[test]

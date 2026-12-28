@@ -55,9 +55,9 @@ const COVER_REACH_POINTS: [(u32, i32); 4] =
     [(20_000, 25), (5_000, 20), (1_000, 15), (100, 8)];
 const MODERN_EDITION: u16 = 1975;
 const VOLUME_LABELS: [&str; 6] = ["Band", "Bd.", "Buch", "Teil", "Folge", "Book"];
-const PART_WORDS: [&str; 11] = [
-    "band", "bd", "book", "buch", "folge", "heft", "level", "part", "teil", "vol",
-    "volume",
+const PART_WORDS: [&str; 19] = [
+    "band", "bd", "bind", "book", "buch", "czesc", "deel", "folge", "heft", "kotet",
+    "level", "osa", "part", "teil", "tom", "tome", "tomo", "vol", "volume",
 ];
 const EDITION_TAGS: [&str; 2] = ["(german edition)", "(deutsche ausgabe)"];
 const ABBREVIATIONS: [&str; 5] = ["etc", "ltd", "inc", "usw", "bzw"];
@@ -144,6 +144,18 @@ const NOISE_WORDS: &[&str] = &[
     "large print",
     "bestselling backlist",
     "texte imprimé",
+    "ksiäĺťka",
+    "ebook",
+    "e-book",
+    "epub",
+    "pdf",
+    "elevlicens",
+    "skollicens",
+    "lärarlicens",
+    "nedladdningsbar",
+    "heftroman",
+    "spanish version",
+    "em portuguese do brasil",
 ];
 /// Words that count or describe an edition at the end of a title, the latter ones only
 /// after a separator.
@@ -938,9 +950,19 @@ fn without_legal_form(name: &str) -> &str {
     shorter.filter(|head| !head.is_empty()).unwrap_or(name)
 }
 
+const QUOTES: [char; 6] = ['"', '„', '“', '”', '«', '»'];
+
+/// `"Nauka"` → `Nauka`, but `Izdatelʹstvo "Sofii͡a"` and `"Nauka", "Sofii͡a"` stay.
+fn without_quotes(name: &str) -> &str {
+    let quoted = name.strip_prefix(QUOTES).and_then(|name| name.strip_suffix(QUOTES));
+    quoted.filter(|name| !name.contains(QUOTES)).unwrap_or(name)
+}
+
 pub fn publisher_name(text: &str) -> String {
+    let text = text.replace(";&", " &");
     let name = text.trim().trim_end_matches(",.");
     let name = name.trim_end_matches([',', ':', ';', '/', ' ']);
+    let name = without_quotes(name);
     let name = without_full_stop(without_legal_form(name));
     if is_unknown_publisher(name) { String::new() } else { name.to_string() }
 }
@@ -2037,6 +2059,7 @@ fn is_noise(inner: &str) -> bool {
         || nested.is_some_and(|inner| is_noise(inner.trim_end_matches([')', ']'])))
         || SERIES_ENDINGS.iter().any(|ending| lowered.ends_with(ending))
         || lowered.ends_with(" text")
+        || lowered.ends_with(" ed.")
         || NOISE_WORDS.contains(&lowered.as_str())
         || numbered
         || counted
@@ -2823,6 +2846,9 @@ impl<'a> Resolver<'a> {
             (series, series_position) = (franchise, franchise_position);
         }
         let mut title = without_series_tail(&title, &series).to_string();
+        if !series.is_empty() && is_part_label(&title) {
+            title.clone_from(&series);
+        }
         let bare = |candidate: &str| series_key(candidate) == series_key(&series);
         if !series.is_empty() && bare(&title) {
             let serial = |record: &&&TitleRecord| bare(self.titles.series(record));
@@ -3223,7 +3249,11 @@ mod tests {
     #[test]
     fn statements_and_volume_labels_are_no_titles() {
         assert!(is_bad_title("/ hrsg. von Mara Vell"));
-        assert!(["Band 30", "Part II", "Bd. 4"].into_iter().all(is_part_label));
+        assert!(
+            ["Band 30", "Part II", "Bd. 4", "Tome 1", "Część 2"]
+                .into_iter()
+                .all(is_part_label)
+        );
         assert!(
             !["Band of Brothers", "Level", "Teil 3 Ende"].into_iter().any(is_part_label)
         );
@@ -3389,6 +3419,9 @@ mod tests {
         assert_eq!(publisher_name("Bloomsbury Publishing Plc."), "Bloomsbury Publishing");
         assert_eq!(publisher_name("Kodansha Co., Ltd."), "Kodansha Co.");
         assert_eq!(publisher_name("Limited"), "Limited");
+        assert_eq!(publisher_name("\"Nauka\""), "Nauka");
+        assert_eq!(publisher_name("Dom \"Nauka\""), "Dom \"Nauka\"");
+        assert_eq!(publisher_name("Chapman;& Hall"), "Chapman & Hall");
         assert_eq!(publisher_name("Orion,."), "Orion");
         assert_eq!(publisher_name("Cape."), "Cape");
         assert_eq!(publisher_name("ISIS."), "ISIS");

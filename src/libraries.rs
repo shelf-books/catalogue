@@ -1673,6 +1673,10 @@ pub fn normalized_name(raw: &str) -> String {
     let head = transliterated.split(';').next().unwrap_or_default();
     let head = head.split(" pseud").next().unwrap_or_default();
     let head = head.split(" = ").next().unwrap_or_default();
+    // `Block, Joel D./ Neumann, Kimberly` are two people.
+    let pair =
+        head.split_once('/').filter(|(one, two)| one.contains(',') && two.contains(','));
+    let head = pair.map_or(head, |(first, _)| first);
     let head = without_cjk_role(head);
     let head = match head.trim_end().strip_suffix(", .") {
         Some(given_first) => given_first.replace(',', ""),
@@ -5044,6 +5048,8 @@ mod tests {
         assert_eq!(normalized_name("Mara Vell Mara Vell"), "Mara Vell");
         assert_eq!(normalized_name("Ford Madox Ford"), "Ford Madox Ford");
         assert_eq!(normalized_name("Text - Ilo"), "Ilo");
+        assert_eq!(normalized_name("Vell, Mara P./ Brand, Ilo"), "Mara P. Vell");
+        assert_eq!(normalized_name("Harbour/Vell"), "Harbour/Vell");
         assert_eq!(normalized_name("Authors Various"), "");
         assert_eq!(normalized_name("Ilo Brand Collectif"), "");
         assert_eq!(normalized_name("Edith Vell"), "Edith Vell");

@@ -273,8 +273,21 @@ fn is_single_title(chosen: &[Chosen], members: &[usize], name: &str) -> bool {
     members.iter().all(|&index| title_key(&chosen[index].entry.title, &[]) == key)
 }
 
+/// The authors of several volumes titled like their series: two manga can share a name.
+fn serial_authors(chosen: &[Chosen], members: &[usize]) -> HashSet<u32> {
+    let is_serial = |index: &&usize| {
+        let item = &chosen[**index];
+        item.volume > 0 && is_single_title(chosen, &[**index], &item.entry.series)
+    };
+    let serial = members.iter().filter(is_serial);
+    let authors = serial.filter_map(|&index| chosen[index].book.authors.first().copied());
+    let mut seen = HashSet::new();
+    authors.filter(|&author| !seen.insert(author)).collect()
+}
+
 /// The books of a series by name and author. An author has a series when most books with
-/// its exact name, or with any variant of it, are theirs.
+/// its exact name, or with any variant of it, are theirs, or volumes of theirs have it as
+/// their title.
 fn series_members(chosen: &[Chosen]) -> BTreeMap<(String, u32), Vec<usize>> {
     let mut members: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     for name in [series_key, series_family] {
@@ -285,14 +298,16 @@ fn series_members(chosen: &[Chosen]) -> BTreeMap<(String, u32), Vec<usize>> {
             }
         }
         for group in named.into_values() {
-            let Some(author) = dominant_author(chosen, &group) else {
-                continue;
-            };
             let family = series_family(&chosen[group[0]].entry.series);
-            let is_theirs =
-                |index: &usize| chosen[*index].book.authors.first() == Some(&author);
-            let theirs = group.into_iter().filter(is_theirs);
-            members.entry((family, author)).or_default().extend(theirs);
+            let mut owners = serial_authors(chosen, &group);
+            owners.extend(dominant_author(chosen, &group));
+            let author = |index: usize| chosen[index].book.authors.first().copied();
+            for (index, owner) in group.iter().filter_map(|&at| Some((at, author(at)?))) {
+                if owners.contains(&owner) {
+                    let key = (family.clone(), owner);
+                    members.entry(key).or_default().push(index);
+                }
+            }
         }
     }
     for indexes in members.values_mut() {
@@ -504,6 +519,33 @@ mod tests {
         let series = select(&entries, &books).series;
         let members: Vec<&[u32]> = series.iter().map(|one| &one.members[..]).collect();
         assert_eq!(members, [[1, 2], [3, 4]]);
+    }
+
+    #[test]
+    fn two_serials_can_share_a_name() {
+        let volumes = [(7, 1), (7, 2), (7, 3), (8, 1), (8, 2), (9, 1)];
+        let books: Vec<Book> = (1..)
+            .zip(volumes)
+            .map(|(work, (author, _))| Book {
+                work,
+                authors: vec![author],
+                ..Book::default()
+            })
+            .collect();
+        let entries: Vec<Entry> = (0..)
+            .zip(volumes)
+            .map(|(book, (_, series_position))| Entry {
+                book,
+                title: "風光る".to_string(),
+                series: "風光る".to_string(),
+                series_position,
+                ..Entry::default()
+            })
+            .collect();
+        let mut members: Vec<Vec<u32>> =
+            select(&entries, &books).series.into_iter().map(|own| own.members).collect();
+        members.sort_unstable();
+        assert_eq!(members, [vec![1, 2, 3], vec![4, 5]]);
     }
 
     #[test]
