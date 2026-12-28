@@ -6,6 +6,8 @@ day of its build.
 
 ## Unreleased
 
+- New sources: publications of the Catalan government, most with a description, and Latvian
+  books from the union catalogue of Latvia's libraries.
 - Series whose volumes are named like the series, such as long manga, no longer end at
   volume 40. The later volumes were taken for copies of one book.
 - About 7,000 German books have their author back instead of `Prof`.
