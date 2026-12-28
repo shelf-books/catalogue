@@ -7,9 +7,9 @@ use crate::cyrillic::{cyrillic, marked_cyrillic, unmixed};
 use crate::dumps;
 use crate::indic::indic_script;
 use crate::libraries::{
-    self, COMIC, EBOOK, ERB_IDS, HARDCOVER, MAX_VOLUME, Record, SYNTHETIC, Source, clean,
-    first_number, folded, format_of, hash, is_genre, is_numbered_genre, match_key,
-    name_key, normalized_name, without_series,
+    self, COMIC, EBOOK, ERB_IDS, HARDCOVER, MAX_SERIAL_VOLUME, Record, SYNTHETIC, Source,
+    clean, first_number, folded, format_of, hash, is_genre, is_numbered_genre, is_volume,
+    match_key, name_key, normalized_name, without_series,
 };
 use crate::people;
 use crate::release;
@@ -947,13 +947,14 @@ fn part_title(part: &str) -> &str {
     if part.starts_with(['-', '(']) { "" } else { part }
 }
 
-fn series_of(marc: &Marc, tags: &[&str], name_code: char) -> (String, u16) {
+fn series_of(marc: &Marc, title: &str, tags: &[&str], code: char) -> (String, u16) {
+    let title = field_text(title);
     let parsed = tags.iter().find_map(|tag| {
         let volume = first_number(marc.first(tag, 'v'))?;
-        let statement = without_heading(marc.first(tag, name_code));
+        let statement = without_heading(marc.first(tag, code));
         let name = field_text(statement.split(" / ").next().unwrap_or(statement));
         let (name, _) = release::parse_series(&[name.as_str()])?;
-        (1..=MAX_VOLUME).contains(&volume).then_some((name, volume))
+        is_volume(volume, &name, &title).then_some((name, volume))
     });
     parsed.unwrap_or_default()
 }
@@ -973,7 +974,7 @@ fn titled(main: &str, part: &str, number: &str, series: (String, u16)) -> Option
             true => format!("{main} {volume}"),
             false => part,
         };
-        return match volume <= MAX_VOLUME {
+        return match volume <= MAX_SERIAL_VOLUME {
             true => Some((title, main, volume)),
             false => Some((title, String::new(), 0)),
         };
@@ -1312,8 +1313,8 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
     if isbns.is_empty() {
         return None;
     }
-    let series = series_of(marc, &["830", "490"], 'a');
     let (main, part) = (marc.first("245", 'a'), part_title(marc.first("245", 'p')));
+    let series = series_of(marc, main, &["830", "490"], 'a');
     let (title, series, volume) = titled(main, part, marc.first("245", 'n'), series)?;
     let audience = fixed.get(22).copied().unwrap_or(' ');
     let comics = subjects.contains(&"comics & graphic novels");
@@ -1583,12 +1584,12 @@ pub fn unimarc_record(marc: &Marc, profile: &Unimarc) -> Option<Record> {
         drama: subjects.contains(&"drama"),
         fiction: literature == 'a' || class == "803" || forms.contains(&"fiction"),
     };
-    let series = series_of(marc, &["225", "461"], 'a');
+    let (main, part) = (marc.first("200", 'a'), marc.first("200", 'i'));
+    let series = series_of(marc, main, &["225", "461"], 'a');
     let series = match series.0.is_empty() {
-        true => series_of(marc, &["461"], 't'),
+        true => series_of(marc, main, &["461"], 't'),
         false => series,
     };
-    let (main, part) = (marc.first("200", 'a'), marc.first("200", 'i'));
     let (title, series, volume) = titled(main, part, marc.first("200", 'h'), series)?;
     let binding = marc.first("010", 'b');
     let format = match () {

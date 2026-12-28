@@ -4,6 +4,16 @@ What changed in the [catalogue releases](https://github.com/shelf-books/catalogu
 for the website, the app and everyone else who uses the data. A release is named after the
 day of its build.
 
+## Unreleased
+
+- Series whose volumes are named like the series, such as long manga, no longer end at
+  volume 40. The later volumes were taken for copies of one book.
+- About 7,000 German books have their author back instead of `Prof`.
+- Subject lists, tables of contents and notes of catalogues are no longer shown as
+  descriptions, most of them in Arabic, English and Norwegian.
+- Japanese names followed by their Latin spelling belong to the same author as without it.
+- Books without a title and years of death in the childhood of an author are left out.
+
 ## 2026-12-27
 
 - New sources: the libraries of Rome, Madrid's special libraries, and from Greece the

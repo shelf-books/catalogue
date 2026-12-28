@@ -5,7 +5,7 @@
 //! Library records, and author page data (`people` sidecar) from the Open Library authors.
 
 use crate::dumps::year_of;
-use crate::libraries::{name_key, normalized_name};
+use crate::libraries::{name_key, normalized_name, without_degrees};
 use crate::sidecar::Person;
 use regex::Regex;
 use serde_json::Value;
@@ -189,7 +189,8 @@ fn push_names(found: &mut Vec<Credit>, role: &'static str, text: &str) {
 /// Translators, illustrators, editors and narrators a statement of responsibility names:
 /// `Jeff Kinney ; aus dem Englischen von Collin McMahon`, `한강 지음 ; 데보라 스미스 옮김`.
 pub fn statement_credits(statement: &str) -> Vec<Credit> {
-    let statement: &str = &statement.nfc().collect::<String>();
+    let statement = statement.nfc().collect::<String>();
+    let statement: &str = &without_degrees(&statement);
     let mut found = Vec::new();
     for (role, cue) in CUES.iter() {
         for matched in cue.find_iter(statement) {

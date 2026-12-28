@@ -19,21 +19,24 @@ use crate::{LANGUAGE_COUNT, LANGUAGES};
 use books::price::Price;
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use regex::Regex;
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 use unicode_normalization::UnicodeNormalization;
 
 pub const SYNTHETIC: u32 = 1_000_000_000;
 pub const EXTENDED: u32 = 500_000_000;
 const EXTENDED_IDS: u32 = 1 << 31;
-pub const MAX_VOLUME: u16 = 40;
+const MAX_VOLUME: u16 = 40;
+pub const MAX_SERIAL_VOLUME: u16 = 400;
 const MAX_NAME_BYTES: usize = 120;
 const RECENT_YEARS: f32 = 10.0;
 const MAX_ALIAS_HOPS: usize = 8;
@@ -51,7 +54,7 @@ const ELISIONS: [&str; 20] = [
     "l", "d", "j", "n", "s", "c", "m", "t", "qu", "jusqu", "lorsqu", "puisqu", "dell",
     "nell", "sull", "dall", "all", "coll", "quell", "un",
 ];
-const NAME_CUTS: [&str; 6] = [" und ", " en ", " & ", ", ", "/", " ("];
+const NAME_CUTS: [&str; 7] = [" und ", " mit ", " en ", " & ", ", ", "/", " ("];
 const ROLES: [&str; 8] = [
     "autor",
     "autorin",
@@ -1213,6 +1216,14 @@ fn heads(title: &str) -> impl Iterator<Item = &str> {
     variants(title).chain(heads)
 }
 
+/// High numbers are mostly those of a publisher's series, unless the book is named like
+/// its series, as the volumes of long manga are.
+pub fn is_volume(volume: u16, series: &str, title: &str) -> bool {
+    let is_serial = !series.is_empty() && match_key(series) == match_key(title);
+    let last = if is_serial { MAX_SERIAL_VOLUME } else { MAX_VOLUME };
+    (1..=last).contains(&volume)
+}
+
 fn volume_label(title: &str) -> Option<(&str, u16)> {
     let (rest, number) = title.rsplit_once(' ')?;
     let number = number.parse().ok()?;
@@ -1265,8 +1276,21 @@ fn with_shared_surname(names: &str) -> String {
     }
 }
 
+static DEGREES: LazyLock<Regex> = LazyLock::new(|| {
+    let degree = r"(?:Univ|Priv|Prof|DDr|Dr|Dipl|Mag)\.(?:-\p{L}+\.)*";
+    let name = r"\p{Lu}[\p{L}.'’-]*\s+(?:(?:von|van|de|der|zu)\s+)*\p{Lu}";
+    let pattern = format!(r"\b(?:{degree}\s*(?:(?:\p{{Ll}}+|E\.\s?h)\.\s*)*)+({name})");
+    Regex::new(&pattern).expect("degree pattern")
+});
+
+/// `Prof. Dr. med. Mara Vell` → `Mara Vell`; `Dr. Seuss` stays.
+pub fn without_degrees(statement: &str) -> Cow<'_, str> {
+    DEGREES.replace_all(statement, "$1")
+}
+
 pub fn author_name(statement: &str) -> String {
     let statement = clean(statement);
+    let statement = without_degrees(&statement);
     let first = statement.split(" ; ").next().unwrap_or_default();
     let lowered = first.to_lowercase();
     if PERFORMERS.iter().any(|role| lowered.contains(role)) {
@@ -1410,7 +1434,7 @@ const NOT_PEOPLE: [&str; 13] = [
     "kidkiddos",
     "time-life",
 ];
-const NOT_NAMES: [&str; 28] = [
+const NOT_NAMES: [&str; 29] = [
     "various",
     "vv. aa",
     "v. v. a. a",
@@ -1428,6 +1452,7 @@ const NOT_NAMES: [&str; 28] = [
     "none",
     "n/a",
     "dr",
+    "prof",
     "text",
     "anon",
     "anonym",
@@ -1626,6 +1651,7 @@ pub fn normalized_name(raw: &str) -> String {
         .collect();
     let head = transliterated.split(';').next().unwrap_or_default();
     let head = head.split(" pseud").next().unwrap_or_default();
+    let head = head.split(" = ").next().unwrap_or_default();
     let head = without_cjk_role(head);
     let head = match head.trim_end().strip_suffix(", .") {
         Some(given_first) => given_first.replace(',', ""),
@@ -1959,10 +1985,9 @@ impl<'a> Fields<'a> {
         let parsed = self.citations.iter().find_map(|citation| {
             let cleaned = clean(citation);
             let (name, rest) = cleaned.split_once(" ; ")?;
-            let volume =
-                first_number(rest).filter(|volume| (1..=MAX_VOLUME).contains(volume))?;
+            let volume = first_number(rest)?;
             let (name, _) = release::parse_series(&[name])?;
-            Some((name, volume))
+            is_volume(volume, &name, &clean(self.title)).then_some((name, volume))
         });
         parsed.unwrap_or_default()
     }
@@ -1984,7 +2009,7 @@ impl<'a> Fields<'a> {
             true => (head.to_string(), number),
             false => (series, volume),
         };
-        let numbered = !series.is_empty() && (1..=MAX_VOLUME).contains(&volume);
+        let numbered = !series.is_empty() && (1..=MAX_SERIAL_VOLUME).contains(&volume);
         numbered.then(|| (format!("{series} {volume}"), series, volume))
     }
 
@@ -3802,6 +3827,12 @@ mod tests {
             ("Jacob &amp; Wilhelm Grimm", "Jacob Grimm"),
             ("Brinx und Kömmerling", "Brinx"),
             ("Anna und die wilden Tiere", "Anna"),
+            ("Prof. Dr. med. Mara Vell", "Mara Vell"),
+            ("Univ.-Prof. Dr.-Ing. Ilo von Brand. Ill. von Edda Moor", "Ilo von Brand"),
+            ("Dr. h. c. M. J. Vell und Dr. Ilo Brand", "M. J. Vell"),
+            ("Herausgeber: Prof. Dr.-Ing. Dr.-Ing. E.h. Mara Vell", "Mara Vell"),
+            ("Prof. Mara Vell mit Dr. Ilo Brand", "Mara Vell"),
+            ("Prof. Vell", ""),
         ] {
             assert_eq!(author_name(statement), name, "{statement}");
         }

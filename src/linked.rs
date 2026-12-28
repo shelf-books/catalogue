@@ -5,10 +5,10 @@ use crate::catalog;
 use crate::dumps;
 use crate::libraries;
 use crate::libraries::price_of;
+use crate::libraries::{COMIC, EBOOK, HARDCOVER, Record, Source, author_name};
 use crate::libraries::{
-    COMIC, EBOOK, HARDCOVER, MAX_VOLUME, Record, Source, author_name,
+    capitalized, clean, first_number, format_of, is_volume, normalized_name,
 };
-use crate::libraries::{capitalized, clean, first_number, format_of, normalized_name};
 use crate::marc;
 use crate::people;
 use crate::release;
@@ -389,13 +389,13 @@ fn libris_credits(
     credits
 }
 
-fn libris_series(instance: &Value) -> (String, u16) {
+fn libris_series(instance: &Value, title: &str) -> (String, u16) {
     let memberships = items(&instance["seriesMembership"]);
     let parsed = memberships.iter().find_map(|membership| {
         let statement = clean(text(&membership["seriesStatement"]));
         let (name, _) = release::parse_series(&[statement.as_str()])?;
         let volume = first_number(text(&membership["seriesEnumeration"]))?;
-        (1..=MAX_VOLUME).contains(&volume).then_some((name, volume))
+        is_volume(volume, &name, title).then_some((name, volume))
     });
     parsed.unwrap_or_default()
 }
@@ -439,7 +439,7 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
     let titles = items(&instance["hasTitle"]);
     let main = titles.iter().find(|title| title["@type"] == "Title")?;
     let title = clean(text(&main["mainTitle"]));
-    let (series, volume) = libris_series(instance);
+    let (series, volume) = libris_series(instance, &title);
     let qualifiers = isbn_entries.iter().flat_map(|entry| texts(&entry["qualifier"]));
     let qualifiers = qualifiers.collect::<Vec<_>>().join(" ");
     let terms = isbn_entries.iter().map(|entry| text(&entry["acquisitionTerms"]));
@@ -552,17 +552,17 @@ pub fn nlk_record(chunk: &str) -> Option<Record> {
     let elements = texts(&value["http://purl.org/dc/elements/1.1/creator"]);
     let name =
         normalized_name(creators.into_iter().chain(elements).next().unwrap_or_default());
-    let series = clean(text(&value["titleOfSeries"]));
-    let volume = first_number(text(&value["volumeOfSeries"]))
-        .filter(|volume| (1..=MAX_VOLUME).contains(volume))
-        .unwrap_or(0);
-    let statement = text(&value["label"]).split_once(" / ").unwrap_or_default().1;
-    let contributors = people::statement_credits(statement);
     let title = clean(text(&value["title"]));
     let title = match title.strip_prefix('(').and_then(|rest| rest.split_once(')')) {
         Some((_, rest)) if !rest.trim().is_empty() => rest.trim().to_string(),
         _ => title,
     };
+    let series = clean(text(&value["titleOfSeries"]));
+    let volume = first_number(text(&value["volumeOfSeries"]))
+        .filter(|&volume| is_volume(volume, &series, &title))
+        .unwrap_or(0);
+    let statement = text(&value["label"]).split_once(" / ").unwrap_or_default().1;
+    let contributors = people::statement_credits(statement);
     let traits = Traits { kid, teen, fiction: form == Some('3') };
     let (subjects, classes) = finished(subjects, &traits);
     let source = Source::Nlk;
@@ -896,7 +896,9 @@ impl NbtDraft {
             name => normalized_name(name),
         };
         let contributors = people::statement_credits(&self.statement);
-        let volume = Some(self.volume).filter(|volume| (1..=MAX_VOLUME).contains(volume));
+        let title = clean(main_title(&self.title));
+        let series = series.get(&self.series).map_or(String::new(), |name| clean(name));
+        let is_volume = is_volume(self.volume, &series, &title);
         let check = self.ppn.len().saturating_sub(1);
         let source = Source::Nbt;
         Record {
@@ -905,10 +907,10 @@ impl NbtDraft {
             identifier: format!("ppn:{}", self.ppn),
             language: source.language(),
             isbns: self.isbns,
-            title: clean(main_title(&self.title)),
+            title,
             original: clean(main_title(node(&self.original))),
-            series: series.get(&self.series).map_or(String::new(), |name| clean(name)),
-            volume: volume.unwrap_or(0),
+            series,
+            volume: if is_volume { self.volume } else { 0 },
             author: source.author_id(&name),
             name,
             year: self.year,
@@ -1038,7 +1040,7 @@ pub fn cinii_record(line: &str) -> Option<Record> {
         .first()
         .map_or("", |series| text(&series["dc:title"]));
     let (series, volume) = release::parse_series(&[series_title])
-        .filter(|(_, volume)| (1..=MAX_VOLUME).contains(volume))
+        .filter(|(name, volume)| is_volume(*volume, name, title))
         .unwrap_or_default();
     let terms = vec![full.clone(), series_title.to_string()];
     let mut subjects = mapped(&terms, &CINII_SUBJECTS);
@@ -1255,12 +1257,12 @@ pub fn ndl_record(line: &str) -> Option<Record> {
         identifier: format!("ndl:{id}"),
         language: source.language(),
         isbns: isbn_keys(texts(&value["isbns"]).into_iter()),
+        volume: first_number(volume)
+            .filter(|&volume| !series.is_empty() && is_volume(volume, &series, &title))
+            .unwrap_or_default(),
         title,
         original: original.unwrap_or_default(),
         original_language: first("originals").to_string(),
-        volume: first_number(volume)
-            .filter(|volume| (1..=MAX_VOLUME).contains(volume) && !series.is_empty())
-            .unwrap_or_default(),
         series,
         author: source.author_id(&name),
         name,
@@ -1400,13 +1402,14 @@ pub fn hbz_record(line: &str, source: Source) -> Option<Record> {
         return None;
     }
 
+    let main = text(&value["title"]).split(", ").next().unwrap_or_default();
     let parents: Vec<(&str, u16)> = items(&value["isPartOf"])
         .into_iter()
         .map(|part| {
-            let volume = first_number(text(&part["numbering"]));
-            let volume = volume.filter(|volume| (1..=MAX_VOLUME).contains(volume));
             let parent = items(&part["hasSuperordinate"]).into_iter().next();
-            (parent.map_or("", |parent| text(&parent["label"])), volume.unwrap_or(0))
+            let name = parent.map_or("", |parent| text(&parent["label"]));
+            let volume = first_number(text(&part["numbering"]));
+            (name, volume.filter(|&volume| is_volume(volume, name, main)).unwrap_or(0))
         })
         .filter(|(name, _)| !name.is_empty())
         .collect();
@@ -1743,6 +1746,10 @@ pub mod tests {
         let record = ndl_record(&manga).expect("record");
         assert_eq!(record.title, "ジオブリーダーズ");
         assert_eq!((record.series.as_str(), record.volume), ("ジオブリーダーズ", 13));
+        let late = manga.replace("ズ. 13", "ズ. 108").replace("[\"13\"]", "[\"108\"]");
+        assert_eq!(ndl_record(&late).expect("record").volume, 108);
+        let imprint = NDL_NOVEL.replace(r#""volume": ["1"]"#, r#""volume": ["108"]"#);
+        assert_eq!(ndl_record(&imprint).expect("record").volume, 0);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::model::{Author, Catalogue};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 const YEAR_SLACK: u32 = 1;
+const MIN_WRITER_AGE: u32 = 10;
 const MIN_NAME_WORDS: usize = 2;
 const MIN_TYPO_LETTERS: usize = 6;
 /// Unspaced names as long as `東野圭吾`: shorter ones are often shared.
@@ -20,6 +21,10 @@ pub fn merge(catalogue: &mut Catalogue) -> usize {
     join(catalogue, &joined);
     let varied = variants(catalogue);
     join(catalogue, &varied);
+    let is_impossible = |author: &Author| author.died < author.born + MIN_WRITER_AGE;
+    for author in catalogue.authors.values_mut().filter(|author| is_impossible(author)) {
+        author.died = 0;
+    }
     joined.len() + varied.len()
 }
 
@@ -280,7 +285,9 @@ mod tests {
         };
         catalogue.authors.insert(OPEN, known(1950, &["wikidata:Q1"]));
         catalogue.authors.insert(OTHER_LIBRARY, known(0, &["gnd:7"]));
+        catalogue.authors.get_mut(&OPEN).unwrap().died = 1950;
         assert_eq!(merge(&mut catalogue), 2);
+        assert_eq!(catalogue.authors[&OPEN].died, 0);
         let credited: Vec<u32> =
             catalogue.editions.iter().map(|edition| edition.credits[0].author).collect();
         assert_eq!(credited, [OPEN; 3]);
