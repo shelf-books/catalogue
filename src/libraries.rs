@@ -346,6 +346,7 @@ pub enum Source {
     Rome,
     Greek,
     Madrid,
+    Gencat,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -353,7 +354,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 50] = [
+const NAMES: [(&str, Source); 51] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -404,6 +405,7 @@ const NAMES: [(&str, Source); 50] = [
     ("rome", Source::Rome),
     ("greek", Source::Greek),
     ("madrid", Source::Madrid),
+    ("gencat", Source::Gencat),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -491,6 +493,7 @@ impl Source {
             Source::Bnb => "en",
             Source::Bne | Source::Madrid => "es",
             Source::Greek => "el",
+            Source::Gencat => "ca",
             Source::Cinii | Source::Ndl => "ja",
             Source::LnbLv => "lv",
             Source::BnPt | Source::LocPt | Source::Ufg => "pt",
@@ -537,6 +540,7 @@ impl Source {
                 | Source::Rome
                 | Source::Greek
                 | Source::Madrid
+                | Source::Gencat
         )
     }
 
@@ -632,6 +636,7 @@ impl Source {
             Source::Seattle | Source::Doab | Source::Eisbn => b"</record>",
             Source::Ufg | Source::Taiwan => b"</record>",
             Source::Rome | Source::Greek | Source::Madrid => b"</record>",
+            Source::Gencat => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -686,7 +691,7 @@ impl Source {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::BNP)
             }
-            Source::Rome | Source::Greek | Source::Madrid => {
+            Source::Rome | Source::Greek | Source::Madrid | Source::Gencat => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::PLAIN)
             }
@@ -5852,7 +5857,9 @@ mod tests {
     fn newcomers_pool_their_ids_and_never_replace_other_libraries() {
         let (base, size) = POOLED_IDS;
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
-        for name in ["hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid"] {
+        for name in
+            ["hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat"]
+        {
             let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");
             let record = union(source, &german, &[FARM, BLIXEN, title]).expect("record");

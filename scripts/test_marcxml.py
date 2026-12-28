@@ -1,6 +1,8 @@
 # Copyright the Shelf contributors
 # SPDX-License-Identifier: MIT
 
+import json
+import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 
@@ -56,6 +58,37 @@ class MarcxmlTest(unittest.TestCase):
         found = marcxml.bibframe(nodes, "book", "instanceTitle", "titleValue")
         self.assertEqual(found, "La marea")
         self.assertEqual(marcxml.bibframe(nodes, "book", "creator", "label"), "")
+
+    def test_catalan_titles_get_their_article_back(self):
+        titles = {
+            "Mar en calma/La": "La Mar en calma",
+            "Art de navegar/L' [ePub]": "L'Art de navegar",
+            "Fars i ports/III": "Fars i ports/III",
+        }
+        for stated, title in titles.items():
+            self.assertEqual(marcxml.catalan_title(stated), title)
+
+    def test_catalan_books_need_an_isbn_and_are_no_maps_or_reports(self):
+        book = {
+            "t_tol": "Fars i ports", "autors_es": "Vell (dir.), Mara/Port, Nina",
+            "idioma": "Català/Castellà", "isbn_issn": "84-000-0000-1", "pvp": "10",
+            "sinopsi_en_catal": "Una costa.", "sinopsi_en_castell": "Una costa, dos.",
+        }
+        others = [
+            book | {"isbn_issn": "0212-307X", "ean": "9770214667009"},
+            book | {"col_lecci": "1:50 000"},
+            book | {"t_tol": "Memòria 1998"},
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+            json.dump([book, *others], file)
+            file.flush()
+            [found] = marcxml.gencat(file.name)
+        self.assertEqual(subfields(found, "020"), [{"a": "8400000001", "c": "EUR 10"}])
+        self.assertEqual(subfields(found, "520"), [{"a": "Una costa."}])
+        self.assertEqual(subfields(found, "100"), [])
+        editor, author = subfields(found, "700")
+        self.assertEqual(editor, {"a": "Vell, Mara", "4": "edt"})
+        self.assertEqual(author, {"a": "Port, Nina", "4": "aut"})
 
     def test_ufg_rows_become_repeated_fields(self):
         rows = [

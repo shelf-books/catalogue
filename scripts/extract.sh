@@ -204,6 +204,12 @@ case $source in
       '[.result.resources[].url | select(test("catalogo[0-9]+.xml.gz$"))] | max_by(.[-13:])')"
     zcat madrid.gz | sed 's/" >/">/g' | gzip -1 > madrid.xml.gz
     extract "$PWD/madrid.xml.gz" madrid ;;
+  gencat)
+    for table in 38wg-dg8h tajd-qtp8; do
+      fetch --output "$table.json" \
+        "https://analisi.transparenciacatalunya.cat/resource/$table.json?\$limit=100000"
+    done
+    convert ./*.json ;;
   eisbn)
     static eisbn.xml.gz
     extract "$PWD/eisbn.xml.gz" eisbn ;;

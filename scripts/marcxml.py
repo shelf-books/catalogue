@@ -37,6 +37,19 @@ GREEK_COLUMNS = {
     "Έτος έκδοσης": "year", "publication_year": "year",
     "Εκδοτικός Οίκος": "publisher", "Εκδότης": "publisher",
 }
+CATALAN_LANGUAGES = {
+    "Català": "cat", "Castellà": "spa", "Anglès": "eng", "Francès": "fre",
+    "Alemany": "ger", "Italià": "ita", "Rus": "rus", "Àrab": "ara", "Xinès": "chi",
+    "Hebreu": "heb", "Neerlandès": "dut", "Portuguès": "por", "Japonès": "jpn",
+}
+CATALAN_ARTICLE = re.compile(
+    r"^(.+)/(L'|El|La|Els|Les|En|Una?|Los?|Las|Il|Le|The|An?|D(?:er|ie|as))$")
+CATALAN_FORMAT = re.compile(r"\s*[\[(](?:digital|seebook|pdf|epub|e-?book)[\])]", re.I)
+CATALAN_ROLE = re.compile(r"\s*\([^)]*\)")
+# Maps, discs, statistics and reports of the administration.
+CATALAN_NO_BOOK = re.compile(
+    r"1:\d+[ .]000|\b(?:cd|dvd|vhs|mapa)\b|\bpal\)|vídeo|\bestad[ií]sti"
+    r"|^(?:memòria|anuari|informe|pressupost|enquesta|cens|comptes|pla d|balanç)", re.I)
 ISBN_LANGUAGES = {
     "9780": "eng", "9781": "eng", "9798": "eng", "9782": "fre", "97910": "fre",
     "9783": "ger", "9784": "jpn", "9785": "rus", "9787": "chi", "97880": "cze",
@@ -404,6 +417,63 @@ def greek(path):
         ])
 
 
+def catalan_title(text):
+    """`Presons de Franco/Les (seebook)` is `Les Presons de Franco`."""
+    title = CATALAN_FORMAT.sub("", text).strip()
+    moved = CATALAN_ARTICLE.match(title)
+    if not moved:
+        return title
+    gap = "" if moved[2].endswith("'") else " "
+    return f"{moved[2]}{gap}{moved[1]}"
+
+
+def catalan_values(row):
+    """The catalogues of sold and free publications name their columns differently."""
+    names = {
+        "title": ("t_tol", "titol"), "subtitle": ("subt_tol",),
+        "authors": ("autors_es",), "publisher": ("editorial", "organisme_editor"),
+        "year": ("any_edici", "any_edicio"), "series": ("col_lecci", "colleccio"),
+        "volume": ("n_m_col_lecci", "num_colleccio"), "language": ("idioma",),
+        "isbn": ("isbn_issn",), "ean": ("ean",), "price": ("pvp",),
+        "cat": ("sinopsi_en_catal", "sinopsi_en_catala"),
+        "spa": ("sinopsi_en_castell", "sinopsi_en_castella"),
+    }
+    texts = {
+        name: next((row[column] for column in columns if column in row), "").strip()
+        for name, columns in names.items()
+    }
+    return {name: "" if text == "N/A" else text for name, text in texts.items()}
+
+
+def gencat(path):
+    with open(path, encoding="utf-8") as file:
+        rows = json.load(file)
+    for values in map(catalan_values, rows):
+        codes = (values["isbn"].replace("-", ""), values["ean"])
+        number = next((code for code in codes if ISBN.fullmatch(code)), None)
+        language = CATALAN_LANGUAGES.get(re.split(r"[/|]", values["language"])[0])
+        is_book = not CATALAN_NO_BOOK.search(f"{values['title']}\n{values['series']}")
+        if not number or not language or not is_book:
+            continue
+        credits = [name for name in re.split(r"[/|]", values["authors"]) if name]
+        people = [(CATALAN_ROLE.sub("", name), "edt" if "(" in name else "aut")
+                  for name in credits]
+        author = people[0][0] if people and people[0][1] == "aut" else ""
+        price = values["price"]
+        is_card = "seebook" in values["title"].lower()
+        yield record(f"gencat{number}", language, year_of(values["year"]), [
+            *number_fields(number, f"EUR {price}" if price.strip("0.") else ""),
+            field("100", ("a", author)),
+            field("245", ("a", catalan_title(values["title"])),
+                  ("b", values["subtitle"])),
+            field("264", ("b", values["publisher"])),
+            field("490", ("a", values["series"]), ("v", values["volume"])),
+            field("520", ("a", "" if is_card else values.get(language, ""))),
+            *(field("700", ("a", name), ("4", role)) for name, role in people
+              if name != author),
+        ])
+
+
 def eisbn(path):
     with gzip.open(path, "rb") as file:
         for _, element in ElementTree.iterparse(file):
@@ -416,7 +486,7 @@ def eisbn(path):
 
 
 def main():
-    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek]
+    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek, gencat]
     converters = {source.__name__: source for source in sources}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=converters)
