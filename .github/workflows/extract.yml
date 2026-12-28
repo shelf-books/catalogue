@@ -38,7 +38,7 @@ jobs:
           harvard, dnb, erb, nkp, libris, bnp, bn_pt, nbt, inventaire, nlk,
           banq, bnf, b3kat, k10plus, columbia, hbz, yale, skc,
           princeton, michigan, hathi, seattle, doab, ufg, taiwan, eisbn,
-          rome, greek, madrid]
+          rome, greek, madrid, gencat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
