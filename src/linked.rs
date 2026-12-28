@@ -1164,6 +1164,8 @@ fn ncl_credits(statement: &str) -> (String, Vec<String>) {
     (author, translators)
 }
 
+const NCL_HALVES: [&str; 3] = ["上", "中", "下"];
+
 /// `咒術迴戰 (第28冊)` → 28, `地獄反轉 (下冊)` → `下`. `(全一冊)` is a book in one volume.
 fn ncl_volume(statement: &str) -> (&str, &str, u16) {
     let Some((name, label)) =
@@ -1176,7 +1178,7 @@ fn ncl_volume(statement: &str) -> (&str, &str, u16) {
         label.trim_start_matches(['第', '卷']).trim_end_matches(['冊', '卷', '集']);
     match part.parse() {
         Ok(volume) if is_volume(volume, name, name) => (name, "", volume),
-        _ if ["上", "中", "下"].contains(&part) => (name, part, 0),
+        _ if NCL_HALVES.contains(&part) => (name, part, 0),
         _ if ["全", "全一冊", "全套"].contains(&label) => (name, "", 0),
         _ => (statement, "", 0),
     }
@@ -1197,8 +1199,10 @@ pub fn ncl_record(line: &str) -> Option<Record> {
     let mut title = clean(full.split_once(':').map_or(full, |(main, _)| main));
     let mut original = clean(parallel.split_once(':').map_or(parallel, |(main, _)| main));
     // Both halves have the title of the whole book as their original, it would join them.
+    let half = title.rsplit_once(". ").filter(|(_, half)| NCL_HALVES.contains(half));
+    let (name, part) = half.unwrap_or((&title, part));
     if !part.is_empty() {
-        title = format!("{title} {part}");
+        title = format!("{name} {part}");
         original.clear();
     }
     let terms =
@@ -1573,16 +1577,22 @@ pub mod tests {
 
     #[test]
     fn ncl_halves_share_no_title() {
-        let half = |label: &str| {
-            let title = format!("地獄反轉= Hell bent ({label})");
+        let half = |title: &str| {
             let line = format!(
                 r#"{{"isbn":"9786267406885","title":"{title}","language":"繁體中文"}}"#
             );
             let record = ncl_record(&line).expect("record");
             (record.title, record.original)
         };
-        assert_eq!(half("上冊"), ("地獄反轉 上".to_string(), String::new()));
-        assert_eq!(half("第2冊"), ("地獄反轉".to_string(), "Hell bent".to_string()));
+        assert_eq!(half("告別命運. 下").0, "告別命運 下");
+        assert_eq!(
+            half("地獄反轉= Hell bent (上冊)"),
+            ("地獄反轉 上".to_string(), String::new())
+        );
+        assert_eq!(
+            half("地獄反轉= Hell bent (第2冊)"),
+            ("地獄反轉".to_string(), "Hell bent".to_string())
+        );
     }
 
     #[test]

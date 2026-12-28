@@ -27,7 +27,7 @@ day of its build.
 - Volumes of Japanese manga have their number again, and about 16,000 books from Taiwan
   form series instead of ending in `(第3冊)`.
 - About 3,500 volumes from Taiwan, most of them the second half `(下冊)` of a novel, are
-  listed again. They were taken for copies of the first.
+  listed again. They were taken for copies of the first, or of another second half.
 - About 4,000 Japanese publishers lose the note `(発売)` that says they sell the book.
 - About 15,000 books listed twice, with a short and a long title, are one if they share
   their author and ISBN.
