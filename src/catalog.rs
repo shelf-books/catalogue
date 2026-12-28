@@ -90,6 +90,24 @@ const PLACEHOLDER_DESCRIPTIONS: &[&str] = &[
     "intro; ",
     "intro -- ",
     "title page; ",
+    "resource added for",
+    "special topic volume with",
+    "this title is part of uc press",
+    "this ebook is a collection of articles from a frontiers",
+    "with contributions by numerous",
+    "mit beiträgen zahlreicher",
+    "mit beiträgen von zahlreichen",
+    "unter mitarbeit zahlreicher",
+    "svensk resum",
+    "sammandrag på",
+];
+/// Notes that say something about the book only when more follows.
+const SHORT_NOTES: &[&str] = &[
+    "first published in",
+    "with reference to",
+    "with special reference",
+    "in the indian context",
+    "donated by",
 ];
 
 const LOW_CONTENT_PREFIXES: &[&str] = &[
@@ -1480,8 +1498,10 @@ fn ends_cleanly(text: &str) -> String {
 
 fn is_placeholder(text: &str) -> bool {
     let lowered = text.to_lowercase();
+    let opens_with = |notes: &[&str]| notes.iter().any(|note| lowered.starts_with(note));
     text.len() < MIN_DESCRIPTION_BYTES
-        || PLACEHOLDER_DESCRIPTIONS.iter().any(|marker| lowered.starts_with(marker))
+        || opens_with(PLACEHOLDER_DESCRIPTIONS)
+        || text.len() < TERSE_COMMENT_BYTES && opens_with(SHORT_NOTES)
 }
 
 pub fn description_score(text: &str, title: &str) -> Option<i64> {
@@ -3903,6 +3923,8 @@ mod tests {
             "Amazon.com Review A fine tale of two sisters leaving home.",
             "Innførsel i Nasjonalbibliografien: EPUB",
             "Includes bibliographical references and index.",
+            "With reference to India.",
+            "First published in 2002. Routledge is an imprint of Taylor & Francis.",
             "Cover; Half Title; Contents; 1. The harbour; 2. The tide; Index",
             "الأدب العربي | العصر الحديث | القصص العربية.",
         ];
@@ -3910,6 +3932,8 @@ mod tests {
             assert!(clean_description(placeholder).is_empty(), "{placeholder}");
         }
         assert!(clean_description(&truncated).ends_with("verlassen."));
+        let classic = format!("First published in 1928. {sentence}{sentence}");
+        assert!(!clean_description(&classic).is_empty());
         let cut = format!("{sentence}\n\n---------- German-language description: Hallo");
         assert!(!clean_description(&cut).contains("German-language"));
         let looping = "Hän oli vain yksi niistä. ".repeat(6);
