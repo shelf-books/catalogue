@@ -13,7 +13,7 @@ use crate::{LANGUAGES, tags};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 const FORM_WEIGHT: f64 = 0.25;
 const AGREEING_VOLUMES: usize = 2;
@@ -308,6 +308,20 @@ fn authors(
     authors
 }
 
+/// The authors that Wikidata knows.
+fn identities(languages: &[Language]) -> HashMap<u32, unify::Identity> {
+    let births = languages.iter().flat_map(|language| &language.births);
+    let births: HashMap<u32, u32> = births.copied().collect();
+    let people = languages.iter().flat_map(|language| &language.people);
+    let known = people.filter_map(|person| {
+        let mut identifiers = person.identifiers.iter();
+        let item = identifiers.find(|identifier| identifier.starts_with("wikidata:"))?;
+        let born = births.get(&person.number).copied().unwrap_or(0);
+        Some((person.number, (item.clone(), born)))
+    });
+    known.collect()
+}
+
 fn ids(
     languages: &[Language],
     unified: &FxHashMap<u32, u32>,
@@ -479,7 +493,8 @@ pub fn combine(mut languages: Vec<Language>, release: &str) -> Catalogue {
         .collect();
     let copies = languages.iter().flat_map(|language| language.aliases.iter().copied());
     let copies = copies.filter(|&(from, _)| is_open_library(from));
-    let (works, stats) = unify::unify(&nodes, &copies.collect::<Vec<_>>());
+    let copies: Vec<(u32, u32)> = copies.collect();
+    let (works, stats) = unify::unify(&nodes, &copies, &identities(&languages));
     eprint!("{}", unify::summary(&works, &stats));
     drop(nodes);
     let unified: FxHashMap<u32, u32> = works.unified_ids().into_iter().collect();

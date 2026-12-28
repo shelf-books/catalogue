@@ -13,6 +13,16 @@ day of its build.
   descriptions, most of them in Arabic, English and Norwegian.
 - Japanese names followed by their Latin spelling belong to the same author as without it.
 - Books without a title and years of death in the childhood of an author are left out.
+- About 126,000 British editions name their publisher instead of another company or the
+  address of a warehouse, and `Cambridge UniversityPress` is written with its spaces.
+- Placeholders like `s.n.` or `publisher not identified` are no publishers.
+- *The Art of War* is by Sun Tzu again instead of 孙武, and about 400 Dutch books have their
+  author back instead of `Drs`.
+- Descriptions no longer show codes like `&rsquo;`, nor Portuguese titles their old price.
+- Authors of one name who are different people, like the two Robin Cooks, stay apart.
+- Books without an author are listed if they are stories, have a description or have
+  readers, and no other book has their title.
+- `Praca Zbiorowa`, `Vários`, `Not Available` and other placeholders are no authors.
 
 ## 2026-12-27
 

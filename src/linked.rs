@@ -14,6 +14,7 @@ use crate::people;
 use crate::release;
 use crate::tags::{self, Classes};
 use serde_json::Value;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 
@@ -714,6 +715,31 @@ fn bnb_series(label: &str) -> &str {
     kind.unwrap_or(label)
 }
 
+/// How well a label names a publisher: like its id, without words torn apart, in most
+/// words, shortest. Ids also have labels of other companies, addresses and spellings like
+/// `Cambridge UniversityPress`.
+type LabelQuality = (bool, Reverse<usize>, usize, Reverse<usize>);
+
+fn label_quality(agent: &str, label: &str) -> LabelQuality {
+    let letters = |text: &str| -> String {
+        text.chars().filter(char::is_ascii_alphanumeric).collect()
+    };
+    let mut parts = agent.split('%');
+    let head = parts.next().unwrap_or_default().to_string();
+    let plain = parts.fold(head, |id, part| id + part.get(2..).unwrap_or_default());
+    let is_torn = |word: &&str| {
+        word.starts_with('-')
+            || word.ends_with('-')
+            || word.starts_with(char::is_lowercase) && !LABEL_SMALL_WORDS.contains(word)
+    };
+    let is_word = |word: &&str| *word == "&" || letters(word).len() > 2;
+    let torn = label.split(' ').filter(is_torn).count();
+    let words = label.split(' ').filter(is_word).count();
+    (letters(&plain) == letters(label), Reverse(torn), words, Reverse(label.len()))
+}
+
+const LABEL_SMALL_WORDS: [&str; 8] = ["and", "of", "the", "for", "in", "de", "et", "by"];
+
 fn triple(line: &str) -> Option<(&str, &str, &str)> {
     let (subject, rest) = line.strip_prefix('<')?.split_once("> <")?;
     let (predicate, object) = rest.split_once("> ")?;
@@ -777,7 +803,11 @@ impl BnbScan {
         }
         if let Some(agent) = subject.strip_prefix(BNB_AGENT) {
             if tail(predicate) == "label" {
-                self.labels.agents.insert(agent.to_string(), literal(object));
+                let label = literal(object).replace("Harper Collins", "HarperCollins");
+                let known = self.labels.agents.entry(agent.to_string()).or_default();
+                if label_quality(agent, &label) > label_quality(agent, known) {
+                    *known = label;
+                }
             }
             return;
         }
@@ -1503,6 +1533,21 @@ pub mod tests {
         assert_eq!(ncl_credits("吳宜錚(Sally Wu)著").0, "吳宜錚");
         assert_eq!(ncl_credits("(明)馮夢龍著").0, "馮夢龍");
         assert_eq!(ncl_credits("村上春樹著；賴明珠編譯").1, ["賴明珠"]);
+    }
+
+    #[test]
+    fn bnb_publishers_take_the_label_most_like_their_id() {
+        let best = |agent: &str, labels: &[&'static str]| {
+            *labels.iter().max_by_key(|label| label_quality(agent, label)).expect("label")
+        };
+        let glued = ["Vell UniversityPress", "Vell University Press", "distributor"];
+        assert_eq!(best("VellUniversityPress", &glued), "Vell University Press");
+        let company = ["Harbour House, Oxford OX1 5BP", "V.E.L", "VEL"];
+        assert_eq!(best("VEL", &company), "VEL");
+        let torn = ["Vell- Brand", "Vell -Brand", "Vell-Brand", "Vell-Bra nd"];
+        assert_eq!(best("Vell-Brand", &torn), "Vell-Brand");
+        let pair = ["Vell& Brand", "Vell & Brand", "Vell&Brand", "Vell ' Brand"];
+        assert_eq!(best("Vell%26Brand", &pair), "Vell & Brand");
     }
 
     #[test]
