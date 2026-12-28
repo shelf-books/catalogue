@@ -147,7 +147,9 @@ only those languages' libraries and books are in memory.
    their subtitles or numbers differ, like the volumes of `The Mediator`. A work too little
    known to be listed gives its id and ISBNs to the listed book with its author and title.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
-   volume numbers. Imprints, box sets and generic names are no series. The volumes of an Open
+   volume numbers. A volume number above 40 is only taken where the book is named like its
+   series, up to 400, as publisher's series have high numbers too. Imprints, box sets and
+   generic names are no series. The volumes of an Open
    Library series take its number and the name most of them have. `Harbour`, `The
    Harbour series` and `A Harbour mystery` are one series. Of two names stated equally often
    the one more books of the author state wins, and a series that fewer than one in fifty
@@ -157,7 +159,7 @@ only those languages' libraries and books are in memory.
    missing and their years fit. Titles lose the name of a series of three or more books:
    `Fox Runner - Der Ruf des Falken` is `Der Ruf des Falken`.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
-   translation.
+   translation. Subject lists, tables of contents and notes of catalogues are none.
 7. **Extras and people.** Identifiers, editions with publishers written one way per book,
    contributors, translators, original titles, and author records with bios and authority
    ids. Books without an ISBN list their Open Library editions by year and publisher.

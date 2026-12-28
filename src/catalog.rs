@@ -47,6 +47,7 @@ const STUCK_LETTERS: usize = 20;
 const MIN_SENTENCE_KEPT_BYTES: usize = 80;
 const JUDGED_HEAD_BYTES: usize = 40;
 const MIN_PARAGRAPH_BYTES: usize = 60;
+const HEADING_WORDS: usize = 6;
 const SHORT_LEAD_BYTES: usize = 200;
 const MAX_SHOUTED_SHARE: f32 = 0.7;
 const COVER_REACH_POINTS: [(u32, i32); 4] =
@@ -76,6 +77,18 @@ const PLACEHOLDER_DESCRIPTIONS: &[&str] = &[
     "book digitized by google",
     "legends of dune",
     "amazon.com review",
+    "innførsel i nasjonalbibliografien",
+    "accés directe al registre",
+    "includes bibliograph",
+    "includes index",
+    "contents; ",
+    "cover; ",
+    "cover -- ",
+    "front cover; ",
+    "half title; ",
+    "intro; ",
+    "intro -- ",
+    "title page; ",
 ];
 
 const LOW_CONTENT_PREFIXES: &[&str] = &[
@@ -1129,6 +1142,10 @@ fn is_link_definition(line: &str) -> bool {
 }
 
 fn is_subject_list(text: &str) -> bool {
+    let is_heading = |part: &str| part.split_whitespace().count() <= HEADING_WORDS;
+    if text.contains(" | ") && text.split(" | ").all(is_heading) {
+        return true;
+    }
     let dashes = text.matches(" -- ").count();
     dashes >= 2 || (dashes == 1 && text.matches(';').count() >= 2)
 }
@@ -2849,7 +2866,8 @@ pub fn candidates(
             return None;
         }
         let entry = resolver.resolve(index, book);
-        if is_unlisted_title(&entry.title, book.signal.readers()) {
+        let is_untitled = entry.title.is_empty();
+        if is_untitled || is_unlisted_title(&entry.title, book.signal.readers()) {
             return None;
         }
         entry.local_title.then_some(entry)
@@ -3732,6 +3750,10 @@ mod tests {
             "Redirected to another work in the catalogue.",
             "Short.",
             "Amazon.com Review A fine tale of two sisters leaving home.",
+            "Innførsel i Nasjonalbibliografien: EPUB",
+            "Includes bibliographical references and index.",
+            "Cover; Half Title; Contents; 1. The harbour; 2. The tide; Index",
+            "الأدب العربي | العصر الحديث | القصص العربية.",
         ];
         for placeholder in placeholders {
             assert!(clean_description(placeholder).is_empty(), "{placeholder}");
