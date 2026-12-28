@@ -198,7 +198,8 @@ and author if its number is free. A book has one year in every language: the one
 languages give, else the earliest.
 
 `authors.rs` joins library author numbers into the Open Library author of the same full
-name when their life dates and authority ids agree. Names of one word never join, nor do
+name when their life dates and authority ids agree, and two Open Library authors who share
+an authority id or the year of birth. Names of one word never join, nor do
 authors with different Wikidata items unless both were born in the same year.
 
 ## Ids

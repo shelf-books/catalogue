@@ -1164,6 +1164,22 @@ fn ncl_credits(statement: &str) -> (String, Vec<String>) {
     (author, translators)
 }
 
+/// `咒術迴戰 (第28冊)` → 28, `(全一冊)` is a book in one volume.
+fn ncl_volume(title: &str) -> (&str, u16) {
+    let Some((name, label)) =
+        title.strip_suffix(')').and_then(|title| title.rsplit_once(" ("))
+    else {
+        return (title, 0);
+    };
+    let number =
+        label.trim_start_matches(['第', '卷']).trim_end_matches(['冊', '卷', '集']);
+    match number.parse() {
+        Ok(volume) if is_volume(volume, name, name) => (name, volume),
+        _ if ["全", "全一冊"].contains(&label) => (name, 0),
+        _ => (title, 0),
+    }
+}
+
 pub fn ncl_record(line: &str) -> Option<Record> {
     let value: Value = serde_json::from_str(line).ok()?;
     let field = |key: &str| text(&value[key]);
@@ -1176,6 +1192,8 @@ pub fn ncl_record(line: &str) -> Option<Record> {
     let statement = field("title").replace("<<", "《").replace(">>", "》");
     let (full, parallel) = statement.split_once('=').unwrap_or((&statement, ""));
     let title = clean(full.split_once(':').map_or(full, |(main, _)| main));
+    let (title, volume) = ncl_volume(&title);
+    let title = title.to_string();
     let original = clean(parallel.split_once(':').map_or(parallel, |(main, _)| main));
     let terms =
         vec![title.clone(), field("shelf").to_string(), field("keywords").to_string()];
@@ -1198,6 +1216,9 @@ pub fn ncl_record(line: &str) -> Option<Record> {
         identifier: format!("isbn:{isbn}"),
         language: source.language(),
         isbns,
+        series: if volume > 0 { title.clone() } else { String::new() },
+        volume,
+        joins_only: title.ends_with("(全套)"),
         title,
         original,
         author: source.author_id(&name),
@@ -1227,12 +1248,20 @@ fn is_ndc_life_story(class: &str) -> bool {
     biography || narrative
 }
 
-fn ndl_title(full: &str, volume: &str) -> (String, bool) {
-    let main = full.split(" = ").next().unwrap_or(full);
+/// The number follows the subtitle and the parallel title, `新宿スワン : 副題. 5`, without a
+/// full stop after another mark: `ゆるキャン△ 18`.
+fn ndl_title<'a>(full: &'a str, volume: &str) -> (String, bool) {
+    let head = full.strip_suffix(volume).filter(|_| !volume.is_empty());
+    let after_mark = |head: &'a str| {
+        let head = head.strip_suffix(' ')?;
+        head.ends_with(|last: char| !last.is_alphanumeric()).then_some(head)
+    };
+    let numbered =
+        head.and_then(|head| head.strip_suffix(". ").or_else(|| after_mark(head)));
+    let main = numbered.unwrap_or(full);
+    let main = main.split(" = ").next().unwrap_or(main);
     let main = main.split(" : ").next().unwrap_or(main);
-    let numbered = main.strip_suffix(volume).and_then(|main| main.strip_suffix(". "));
-    let numbered = numbered.filter(|_| !volume.is_empty());
-    (clean(numbered.unwrap_or(main)), numbered.is_some())
+    (clean(main), numbered.is_some())
 }
 
 pub fn ndl_record(line: &str) -> Option<Record> {
@@ -1525,6 +1554,18 @@ pub mod tests {
     }
 
     #[test]
+    fn ncl_volumes_are_cut_off_their_title() {
+        assert_eq!(ncl_volume("咒術迴戰 (第28冊)"), ("咒術迴戰", 28));
+        assert_eq!(ncl_volume("大唐遺案錄 (卷3)"), ("大唐遺案錄", 3));
+        assert_eq!(ncl_volume("港口的故事 (全一冊)"), ("港口的故事", 0));
+        for title in
+            ["港口 (完全版)", "港口 (全套)", "港口 (上冊)", "港口 (2024)", "港口"]
+        {
+            assert_eq!(ncl_volume(title), (title, 0));
+        }
+    }
+
+    #[test]
     fn ncl_compound_roles_leave_no_marker() {
         assert_eq!(ncl_credits("林小瑜編著").0, "林小瑜");
         assert_eq!(ncl_credits("幾米圖文").0, "幾米");
@@ -1757,7 +1798,8 @@ pub mod tests {
         assert_eq!(record.id, 845_000_000 + 7_628_340);
         assert_eq!(record.identifier, "ndl:000007628340");
         assert_eq!(record.title, "ハリー・ポッターと賢者の石");
-        assert_eq!((record.series.as_str(), record.volume), ("静山社ペガサス文庫", 1));
+        let numbered = ("ハリー・ポッターと賢者の石", 1);
+        assert_eq!((record.series.as_str(), record.volume), numbered);
         assert_eq!(record.name, "J.K.ローリング");
         assert_eq!(record.translators, ["松岡佑子"]);
         assert_eq!(record.original, "Harry Potter and the philosopher's stone");
@@ -1788,6 +1830,14 @@ pub mod tests {
             )
             .replace("静山社ペガサス文庫", "コミック ; 821. YKコミックス")
             .replace(r#""volume": ["1"]"#, r#""volume": ["13"]"#);
+        let subtitled =
+            manga.replace("ジオブリーダーズ. 13", "ジオブリーダーズ : 魍魎. 13");
+        for manga in [&manga, &subtitled] {
+            let record = ndl_record(manga).expect("record");
+            assert_eq!((record.title.as_str(), record.volume), ("ジオブリーダーズ", 13));
+        }
+        assert_eq!(ndl_title("港です! 2", "2"), ("港です!".to_string(), true));
+        assert_eq!(ndl_title("港 2", "2"), ("港 2".to_string(), false));
         let record = ndl_record(&manga).expect("record");
         assert_eq!(record.title, "ジオブリーダーズ");
         assert_eq!((record.series.as_str(), record.volume), ("ジオブリーダーズ", 13));
