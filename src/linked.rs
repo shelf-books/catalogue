@@ -402,16 +402,18 @@ fn libris_series(instance: &Value, title: &str) -> (String, u16) {
 }
 
 pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Record> {
-    memchr_find(line, b"/language/swe")?;
     let value: Value = serde_json::from_slice(line).ok()?;
     let graph = items(&value["@graph"]);
     let (meta, instance) = (*graph.first()?, *graph.get(1)?);
     let work = &instance["instanceOf"];
-    let swedish = items(&work["language"])
-        .iter()
-        .any(|language| text(&language["@id"]).ends_with("/swe"));
+    let codes = items(&work["language"]).into_iter();
+    let codes = codes.map(|language| tail(text(&language["@id"])));
+    let languages: Vec<usize> = codes.filter_map(catalog::target_language).collect();
+    let swedish = Source::Libris.language();
+    let first = languages.first().filter(|&&code| !catalog::has_own_script(code));
+    let language = *languages.iter().find(|&&code| code == swedish).or(first)?;
     let terms = libris_terms(work, instance);
-    if !swedish || mentions(&terms, &LIBRIS_SKIPPED) {
+    if mentions(&terms, &LIBRIS_SKIPPED) {
         return None;
     }
     let codes =
@@ -470,8 +472,11 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
     let source = Source::Libris;
     Some(Record {
         source,
-        id: source.local_id(control),
-        language: source.language(),
+        id: match source.is_pooled(language) {
+            true => source.pooled_id(control),
+            false => source.local_id(control),
+        },
+        language,
         isbns,
         title,
         original,
@@ -492,10 +497,6 @@ pub fn libris_record(line: &[u8], names: &HashMap<String, String>) -> Option<Rec
         ..Record::default()
     })
     .filter(|record| !record.title.is_empty())
-}
-
-fn memchr_find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|window| window == needle)
 }
 
 pub fn libris_records(location: &str) -> Vec<Record> {

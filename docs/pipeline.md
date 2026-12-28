@@ -111,6 +111,9 @@ no library before them has. The 16 `SHARED_LANGUAGES`, which have no large libra
 own, take every record of the first five but `yale`. The prices of records that are left out
 are kept by ISBN and fill the editions that have none.
 
+`loc`, `libris`, `fennica`, `nb`, `onb`, `bnp` and `bne` come first in their own languages.
+Their books in all other languages are added last, like those of the union catalogues.
+
 ## Selecting books per language
 
 `sources.rs` builds each catalogue language on its own, `--parallel` of them at once, so

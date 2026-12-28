@@ -8,6 +8,11 @@ day of its build.
 
 - New sources: publications of the Catalan government, most with a description, and Latvian
   books from the union catalogue of Latvia's libraries.
+- More than a million books are new from sources already in use. The Library of Congress and
+  the national libraries of Sweden, Finland, Norway, Austria, Poland and Spain now also give
+  their books in foreign languages, and Columbia all of its catalogue instead of a hundredth.
+- Chinese and Japanese titles from American libraries are no longer split into words, so
+  `中国 法制史` is `中国法制史`.
 - Series whose volumes are named like the series, such as long manga, no longer end at
   volume 40. The later volumes were taken for copies of one book.
 - About 7,000 German books have their author back instead of `Prof`.

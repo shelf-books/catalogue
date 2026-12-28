@@ -862,7 +862,26 @@ fn field_text(text: &str) -> String {
     let text = text.split(" = ").next().unwrap_or_default();
     let text = text.split(" : ").next().unwrap_or_default();
     let text = text.trim_end_matches([' ', ':', '/', ';', '=', ',', '.', '؛', '،', '\\']);
-    text.trim_start().to_string()
+    let text = text.trim_end_matches([' ', '／', '：', '；', '，', '＝']);
+    undivided(text.trim_start())
+}
+
+/// American libraries write `中国 法制史` with a space after every word.
+fn undivided(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let words = text.split(' ').count();
+    let is_divided = words > 1 && characters.len() < 4 * words;
+    if !is_divided || !text.contains(catalog::is_cjk) {
+        return text.to_string();
+    }
+    let unspaced =
+        |character: char| catalog::is_cjk(character) || !character.is_alphanumeric();
+    let kept = characters.iter().enumerate().filter(|&(index, &character)| {
+        character != ' '
+            || !unspaced(characters[index - 1])
+            || !unspaced(characters[index + 1])
+    });
+    kept.map(|(_, character)| character).collect()
 }
 
 fn genre_term(term: &str) -> String {
@@ -1228,8 +1247,8 @@ pub fn bne_person(bytes: &[u8]) -> Option<((String, u16), Vec<String>)> {
 
 pub fn bne_record(bytes: &[u8], persons: &Persons) -> Option<Record> {
     let marc = Marc::binary(bytes)?;
-    let mut record = marc21_record(&marc, Source::Bne, &BNE)?;
     let known = person_key(&marc).and_then(|key| persons.get(&key));
+    let mut record = shared_record(marc, Source::Bne, &BNE)?;
     if let Some(ids) = known.filter(|ids| !ids.is_empty()) {
         record.authority = hash(&[ids[0].as_bytes()]);
         record.authorities = ids.clone();
@@ -1630,4 +1649,26 @@ pub fn unimarc_record(marc: &Marc, profile: &Unimarc) -> Option<Record> {
         compilation: marc.values("200", 'a').nth(1).is_some(),
         ..Record::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn divided_chinese_and_japanese_titles_are_joined() {
+        for (divided, title) in [
+            ("北朝 文化 特质 与 文学 进程 ／", "北朝文化特质与文学进程"),
+            ("「佐賀 の 役」 と 地域 社会", "「佐賀の役」と地域社会"),
+            ("新 総裁 '87 宮沢", "新総裁'87 宮沢"),
+            (
+                "約束 銀座の人気呉服店を一代で築いた男",
+                "約束 銀座の人気呉服店を一代で築いた男",
+            ),
+            ("한국 漢文學 史", "한국 漢文學史"),
+            ("I am a cat", "I am a cat"),
+        ] {
+            assert_eq!(field_text(divided), title);
+        }
+    }
 }
