@@ -844,14 +844,14 @@ impl<'a> Marc<'a> {
         self.values(tag, code).next().unwrap_or_default()
     }
 
-    fn authored_contributor(&self) -> Option<&'a str> {
+    fn authored_contributor(&self) -> Option<&Field<'a>> {
         let is_author = |field: &&Field| {
             let roles =
                 field.subfields.iter().filter(|(code, _)| matches!(code, 'e' | '4'));
             let mut roles = roles.map(|(_, role)| role.to_lowercase());
             roles.any(|role| AUTHOR_ROLES.iter().any(|known| role.starts_with(known)))
         };
-        self.fields("700").find(is_author)?.get('a')
+        self.fields("700").find(is_author)
     }
 }
 
@@ -947,6 +947,20 @@ pub fn heading_name(heading: &str) -> String {
     let parts = heading.split([',', '،']).map(str::trim);
     let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
     normalized_name(&parts.join(", "))
+}
+
+/// `$aJan Paweł$bII` is `Jan Paweł II`. With a full stop it is an initial.
+fn numbered_name(field: &Field) -> String {
+    let name = heading_name(field.get('a').unwrap_or_default());
+    let numeral = field.get('b').unwrap_or_default().trim_matches([',', ' ']);
+    match is_numeral(numeral) {
+        true if !name.is_empty() => format!("{name} {numeral}"),
+        _ => name,
+    }
+}
+
+fn is_numeral(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|letter| "IVX".contains(letter))
 }
 
 fn without_heading(series: &str) -> &str {
@@ -1200,10 +1214,10 @@ fn contributors(marc: &Marc) -> Vec<(&'static str, String)> {
         };
         let surname = field.get('a').unwrap_or_default();
         let name = match field.get('b').map(clean) {
-            Some(given) if !given.is_empty() => {
+            Some(given) if !given.is_empty() && !is_numeral(given.trim_matches(',')) => {
                 normalized_name(&format!("{given} {surname}"))
             }
-            _ => heading_name(surname),
+            _ => numbered_name(field),
         };
         let known = found.iter().any(|(_, seen)| people::same_name(seen, &name));
         if !name.is_empty() && !known && found.len() < people::MAX_CONTRIBUTORS {
@@ -1360,9 +1374,11 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
     let translated = marc.values("041", 'h').next().is_some();
     let original = marc.values("240", 'a').next();
     let variant = marc.values("246", 'a').next().filter(|_| translated);
-    let heading = marc.values("100", 'a').next();
-    let name =
-        heading_name(heading.or_else(|| marc.authored_contributor()).unwrap_or_default());
+    let heading = marc.fields("100").find(|field| field.get('a').is_some());
+    let name = heading
+        .or_else(|| marc.authored_contributor())
+        .map(numbered_name)
+        .unwrap_or_default();
     let year: String = fixed.get(7..11).unwrap_or_default().iter().collect();
     let control = marc.control("001").trim();
     let authorities = heading_authorities(marc);
@@ -1654,6 +1670,21 @@ pub fn unimarc_record(marc: &Marc, profile: &Unimarc) -> Option<Record> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popes_and_kings_keep_their_numeral() {
+        let field = |surname, given| Field {
+            tag: "700",
+            value: "",
+            subfields: vec![('a', surname), ('b', given), ('4', "trl")],
+        };
+        assert_eq!(numbered_name(&field("Jan Paweł", "II,")), "Jan Paweł II");
+        assert_eq!(numbered_name(&field("Vell, Mara", "")), "Mara Vell");
+        let fields = vec![field("Henry", "VIII,"), field("Vell", "V.")];
+        let marc = Marc { leader: "", fields };
+        let names = translators(&contributors(&marc));
+        assert_eq!(names, ["Henry VIII", "V. Vell"]);
+    }
 
     #[test]
     fn divided_chinese_and_japanese_titles_are_joined() {

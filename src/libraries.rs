@@ -227,6 +227,9 @@ pub const CINII_IDS: u32 = 27_000_000;
 const PUBLISHER_SERIES_WRITERS: usize = 3;
 const RARE_SUBTITLE_RECORDS: u32 = 2;
 const RARE_TITLE_RECORDS: u32 = 3;
+/// Sources after this one are read after all others, in the order they were added. They
+/// would otherwise keep out records of the same books that name the original title.
+const NEWEST: Source = Source::Vbk;
 const ORIGINAL_PAIR_RECORDS: u32 = 2;
 const COMPILATION_HALF_RECORDS: u32 = 3;
 const COMPILATION_JOINS: [&str; 9] =
@@ -522,9 +525,12 @@ impl Source {
     /// many of them for its range.
     pub fn is_pooled(self, language: usize) -> bool {
         let shared = SHARED_LANGUAGES.contains(&LANGUAGES[language]);
-        self.is_supplement()
-            || self.is_union() && !shared
-            || self.is_open() && !self.is_first_in(language)
+        self.is_supplement() || self.is_union() && !shared || self.is_foreign(language)
+    }
+
+    /// A national library read for a language that is not its own.
+    fn is_foreign(self, language: usize) -> bool {
+        self.is_open() && !self.is_first_in(language)
     }
 
     /// National libraries whose books in foreign languages are added after all others.
@@ -2169,7 +2175,9 @@ pub fn is_compilation_title(title: &str) -> bool {
 }
 
 /// How many records have a title. The Polish ISBN agency has a record for each format of a
-/// book, they count as one.
+/// book, other late sources and national libraries in foreign languages one for each
+/// edition, they count as one. More would make the best known translations too common to be
+/// joined by their original title.
 #[derive(Default)]
 struct Rarity {
     titles: HashMap<(u64, usize), u32>,
@@ -2179,14 +2187,16 @@ struct Rarity {
 impl Rarity {
     fn of(records: &[Record]) -> Rarity {
         let mut rarity = Rarity::default();
-        for record in records.iter().filter(|record| !record.name.is_empty()) {
+        let is_late = |record: &&Record| {
+            record.source.is_newcomer() || record.source.is_foreign(record.language)
+        };
+        let named = records.iter().filter(|record| !record.name.is_empty());
+        let (late, early): (Vec<&Record>, Vec<&Record>) = named.partition(is_late);
+        for record in early.iter().chain(&late) {
             let writer = writer_key(&record.name);
             let title = title_hash(&writer, &record.title);
             let known = rarity.titles.entry((title, record.language)).or_default();
-            *known = match record.source {
-                Source::Eisbn => (*known).max(1),
-                _ => *known + 1,
-            };
+            *known = if is_late(record) { (*known).max(1) } else { *known + 1 };
             if !record.original.is_empty() {
                 let pair = hash(&[
                     &title.to_le_bytes(),
@@ -2897,7 +2907,9 @@ impl Library {
             loaded.iter().flat_map(|part| usable_isbns(part)).collect();
         let mut late = dumps;
         late.retain(|(sources, _)| sources[0].has_late());
-        late.sort_by_key(|(sources, _)| !sources[0].came_late());
+        late.sort_by_key(|(sources, _)| {
+            (!sources[0].came_late(), sources[0].max(NEWEST))
+        });
         let prices = Mutex::new(HashMap::new());
         for (sources, location) in late {
             let part = cached_source(&sources, location, cache, &|record| {
@@ -3198,6 +3210,8 @@ impl Library {
         own.map(|group| (self.languages[group], self.score(group))).collect()
     }
 
+    /// The work each group belongs to: of those claiming it the one with the most readers.
+    /// Open Library has the ISBNs of many translations under a stray copy nobody reads.
     fn winners(&self, books: &[Book]) -> Vec<Option<usize>> {
         let mut winners: Vec<Option<usize>> = vec![None; self.groups.len()];
         let rank = |index: usize, group: u32, language: usize| {
@@ -3206,11 +3220,9 @@ impl Library {
             let by_isbn = by_isbn.is_some_and(|groups| groups.contains(&group));
             let claimed =
                 book.claim.as_ref().map_or(0.0, |claim| claim.scores.of(language));
-            let is_read =
-                book.claim.as_ref().is_some_and(|claim| claim.read.contains(language));
             (
+                book.signal.readers(),
                 book.eligible.contains(language),
-                is_read,
                 by_isbn,
                 claimed,
                 Reverse(book.work),
@@ -4459,7 +4471,6 @@ mod tests {
                 groups,
                 scores: Scores::from_iter([(0, 200.0), (1, 250.0)]),
                 eligible: LanguageSet::from_iter([0, 1]),
-                read: LanguageSet::from_iter([0, 1]),
                 tags: Vec::new(),
                 themes: Vec::new(),
                 editions: 2,
@@ -4538,6 +4549,21 @@ mod tests {
         assert_eq!(listed(&[], "", "Harbour Press"), 0);
         assert_eq!(listed(&["history"], "", "Harbour Press"), 0);
         assert_eq!(listed(&["juvenile fiction"], "", "AuthorHouse"), 0);
+    }
+
+    #[test]
+    fn readers_outweigh_the_isbn_of_a_stray_copy() {
+        let library = matched(&[STRAW], 42);
+        let mut authors = Authors::default();
+        authors.add(7, "Jeff Kinney");
+        let copy = open_library_book(42, "Jetzt reicht's!", 7);
+        let copy = claimed(&library, copy, &authors);
+        let read = open_library_book(99, "The Last Straw", 7);
+        let read = claimed(&library, read, &authors);
+        let mut books = [copy, read];
+        assert_eq!(library.winners(&books), [Some(0)]);
+        books[1].signal.want = 900;
+        assert_eq!(library.winners(&books), [Some(1)]);
     }
 
     #[test]
@@ -5263,7 +5289,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_of_the_polish_agency_leave_a_title_rare() {
+    fn formats_and_editions_of_late_sources_leave_a_title_rare() {
         let tide = |id: u32, source: Source, original: &str| Record {
             source,
             original: original.to_string(),
@@ -5271,6 +5297,9 @@ mod tests {
         };
         let mut records = vec![tide(1, Source::Bnp, "The Tide")];
         records.extend((2..6).map(|id| tide(id, Source::Eisbn, "")));
+        records.extend((6..9).map(|id| tide(id, Source::Seattle, "")));
+        records.extend((9..12).map(|id| tide(id, Source::Nb, "")));
+        records.extend((12..14).map(|id| tide(id, Source::Bne, "")));
         let rarity = Rarity::of(&records);
         assert!(rarity.allows_original(&records[0], &writer_key("Mara Vell")));
     }
