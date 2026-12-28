@@ -213,6 +213,9 @@ case $source in
   eisbn)
     static eisbn.xml.gz
     extract "$PWD/eisbn.xml.gz" eisbn ;;
+  vbk)
+    static vbk.xml.gz
+    extract "$PWD/vbk.xml.gz" vbk ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
     [ -s libris-instances.ndjsonld.gz ] ||

@@ -347,6 +347,7 @@ pub enum Source {
     Greek,
     Madrid,
     Gencat,
+    Vbk,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -354,7 +355,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 51] = [
+const NAMES: [(&str, Source); 52] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -406,6 +407,7 @@ const NAMES: [(&str, Source); 51] = [
     ("greek", Source::Greek),
     ("madrid", Source::Madrid),
     ("gencat", Source::Gencat),
+    ("vbk", Source::Vbk),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -495,7 +497,7 @@ impl Source {
             Source::Greek => "el",
             Source::Gencat => "ca",
             Source::Cinii | Source::Ndl => "ja",
-            Source::LnbLv => "lv",
+            Source::LnbLv | Source::Vbk => "lv",
             Source::BnPt | Source::LocPt | Source::Ufg => "pt",
             Source::LnbRu | Source::LocRu => "ru",
             Source::LocIt | Source::SwissIt | Source::Rome => "it",
@@ -541,6 +543,7 @@ impl Source {
                 | Source::Greek
                 | Source::Madrid
                 | Source::Gencat
+                | Source::Vbk
         )
     }
 
@@ -637,6 +640,7 @@ impl Source {
             Source::Ufg | Source::Taiwan => b"</record>",
             Source::Rome | Source::Greek | Source::Madrid => b"</record>",
             Source::Gencat => b"</record>",
+            Source::Vbk => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -694,6 +698,10 @@ impl Source {
             Source::Rome | Source::Greek | Source::Madrid | Source::Gencat => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::PLAIN)
+            }
+            Source::Vbk => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::LNB_LV)
             }
             Source::Harvard
             | Source::Columbia
@@ -5857,15 +5865,33 @@ mod tests {
     fn newcomers_pool_their_ids_and_never_replace_other_libraries() {
         let (base, size) = POOLED_IDS;
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
-        for name in
-            ["hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat"]
-        {
+        for name in [
+            "hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat",
+            "vbk",
+        ] {
             let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");
             let record = union(source, &german, &[FARM, BLIXEN, title]).expect("record");
             assert!(record.is_late() && !source.has_early());
             assert!((base..base + size).contains(&record.id));
         }
+    }
+
+    #[test]
+    fn latvian_union_records_read_genres_and_skip_workbooks() {
+        let latvian = DANISH.replace("dan", "lav");
+        let title = ("245", &[('a', "Klusā osta :"), ('b', "romāns /")][..]);
+        let parse = |genre: &'static str| {
+            let genre = [('a', genre)];
+            let fields = [FARM, BLIXEN, title, ("655", &genre[..])];
+            union(Source::Vbk, &latvian, &fields)
+        };
+        let novel = parse("Latviešu romāni").expect("record");
+        assert_eq!((novel.language, novel.title.as_str()), (11, "Klusā osta"));
+        assert!(novel.subjects.contains(&"fiction"));
+        assert!(!parse("Latviešu romāni").unwrap().joins_only);
+        let workbook = parse("Uzdevumi un vingrinājumi");
+        assert!(workbook.is_none_or(|record| record.joins_only));
     }
 
     #[test]

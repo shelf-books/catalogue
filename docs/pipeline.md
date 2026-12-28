@@ -65,6 +65,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Greek university textbooks (Eudoxus) and the public libraries of Drama, Kilkis, Pyrgos, Molaoi and Areopoli | `greek` | CC BY 4.0 | data.gov.gr |
 | Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Generalitat de Catalunya. Entitat Autònoma del Diari Oficial i de Publicacions | `gencat` | [Llicència oberta d'ús d'informació - Catalunya](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/): name the source and its date, no sublicensing | analisi.transparenciacatalunya.cat (`38wg-dg8h`, `tajd-qtp8`) |
+| Latvian union catalogue (VBK), books LNB lacks | `vbk` | CC0 | static (API harvest, `scripts/vbk.sh`) |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
@@ -81,6 +82,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
 | `eisbn.xml.gz` | Polish ISBN agency, made with `scripts/marcxml.py` |
 | `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
+| `vbk.xml.gz` | Latvian union catalogue, made with `scripts/vbk.sh` |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
@@ -103,7 +105,7 @@ Sources without MARC records are converted to MARCXML first (`scripts/marcxml.py
 parser reads them all.
 
 The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), `hbz`, and
-the sources from `princeton` to `gencat` in the table above mostly repeat the other
+the sources from `princeton` to `vbk` in the table above mostly repeat the other
 libraries. They are loaded last, one after the other, and only add records with an ISBN that
 no library before them has. The 16 `SHARED_LANGUAGES`, which have no large library of their
 own, take every record of the first five but `yale`. The prices of records that are left out
