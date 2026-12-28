@@ -236,6 +236,9 @@ case $source in
   vbk)
     static vbk.xml.gz
     extract "$PWD/vbk.xml.gz" vbk ;;
+  crossref)
+    static crossref.jsonl.gz
+    extract "$PWD/crossref.jsonl.gz" crossref ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
     [ -s libris-instances.ndjsonld.gz ] ||
