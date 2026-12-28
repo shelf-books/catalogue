@@ -20,6 +20,7 @@ The parts are cut without regard to what is in them, so `cat books.bin.* > books
 gives the whole. Each is a whole number of memory pages: a server maps them one behind
 the other into one reserved range and reads the database as one slice. Cloudflare caches
 files up to 512 MB, so each part is cached on its own.
+On Windows the reader maps only one file, so the parts have to be joined first.
 
 ## Memory
 

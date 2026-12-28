@@ -719,10 +719,10 @@ fn similar(books: &Books, text: &str) -> Vec<(u32, f64)> {
     if allowed == 0 || text.contains(|character: char| character.is_numeric()) {
         return Vec::new();
     }
-    let hashes = typo_hashes(text, allowed).into_iter();
-    let mut terms: Vec<u32> = hashes.flat_map(|hash| books.typos(hash)).collect();
+    let mut terms = books.typos(&typo_hashes(text, allowed));
     terms.sort_unstable();
     terms.dedup();
+    books.load_terms(&terms);
     let pattern = Pattern::new(text);
     let near = terms.into_iter().filter_map(|term| {
         let distance = pattern.distance(books.term(term), allowed)?;
