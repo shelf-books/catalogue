@@ -3,16 +3,19 @@
 
 mod books;
 pub mod isbn;
+#[cfg_attr(windows, path = "mapping_windows.rs")]
+mod mapping;
 pub mod price;
 pub mod search;
 pub mod words;
 
 pub use books::*;
+pub use mapping::Mapping;
 
 use bytemuck::Pod;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -37,93 +40,6 @@ pub struct Index {
 impl Index {
     pub fn read(directory: &Path) -> io::Result<Index> {
         Ok(serde_json::from_slice(&fs::read(directory.join(INDEX))?)?)
-    }
-}
-
-pub struct Mapping {
-    start: *mut u8,
-    length: usize,
-}
-
-unsafe impl Send for Mapping {}
-unsafe impl Sync for Mapping {}
-
-impl Mapping {
-    pub fn new(paths: &[PathBuf]) -> io::Result<Mapping> {
-        let files = paths.iter().map(File::open).collect::<io::Result<Vec<_>>>()?;
-        let sizes = files
-            .iter()
-            .map(|file| Ok(file.metadata()?.len() as usize))
-            .collect::<io::Result<Vec<_>>>()?;
-        let length = sizes.iter().sum::<usize>();
-        let reserved = unsafe {
-            let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
-            let null = std::ptr::null_mut();
-            libc::mmap(null, length.max(1), libc::PROT_NONE, flags, -1, 0)
-        };
-        if reserved == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        let mapping = Mapping { start: reserved.cast(), length };
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
-        let mut offset: usize = 0;
-        for (file, size) in files.iter().zip(sizes) {
-            if !offset.is_multiple_of(page) {
-                return Err(io::Error::other("a part is not a whole number of pages"));
-            }
-            mapping.place(file, offset, size)?;
-            offset += size;
-        }
-        Ok(mapping)
-    }
-
-    fn place(&self, file: &File, offset: usize, size: usize) -> io::Result<()> {
-        use std::os::fd::AsRawFd;
-        if size == 0 {
-            return Ok(());
-        }
-        let placed = unsafe {
-            let at = self.start.add(offset).cast();
-            let flags = libc::MAP_SHARED | libc::MAP_FIXED;
-            libc::mmap(at, size, libc::PROT_READ, flags, file.as_raw_fd(), 0)
-        };
-        match placed == libc::MAP_FAILED {
-            true => Err(io::Error::last_os_error()),
-            false => Ok(()),
-        }
-    }
-
-    /// Asks for all pages of the ranges at once instead of one read after another.
-    fn prefetch(&self, ranges: impl Iterator<Item = Range<usize>>) {
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
-        let mut pages: Vec<usize> = ranges
-            .flat_map(|range| range.start / page..range.end.div_ceil(page))
-            .filter(|number| number * page < self.length)
-            .collect();
-        pages.sort_unstable();
-        pages.dedup();
-        for run in pages.chunk_by(|one, next| one + 1 == *next) {
-            let start = unsafe { self.start.add(run[0] * page) };
-            unsafe { libc::madvise(start.cast(), run.len() * page, libc::MADV_WILLNEED) };
-        }
-    }
-
-    pub fn release(&self) {
-        unsafe { libc::madvise(self.start.cast(), self.length, libc::MADV_DONTNEED) };
-    }
-}
-
-impl std::ops::Deref for Mapping {
-    type Target = [u8];
-
-    fn deref(&self) -> &[u8] {
-        unsafe { std::slice::from_raw_parts(self.start, self.length) }
-    }
-}
-
-impl Drop for Mapping {
-    fn drop(&mut self) {
-        unsafe { libc::munmap(self.start.cast(), self.length.max(1)) };
     }
 }
 
@@ -232,5 +148,25 @@ impl<'a, T> Lists<'a, T> {
 
     pub fn get(&self, index: usize) -> &'a [T] {
         &self.items[self.starts[index] as usize..self.starts[index + 1] as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_mapped_whole() {
+        let name = format!("books-mapping-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let bytes: Vec<u8> = (0..100_000_u32).flat_map(u32::to_le_bytes).collect();
+        fs::write(&path, &bytes).unwrap();
+
+        let mapping = Mapping::new(std::slice::from_ref(&path)).unwrap();
+        mapping.prefetch([0..1, 5_000..90_000, bytes.len()..bytes.len() + 9].into_iter());
+        assert!(*mapping == bytes[..]);
+
+        drop(mapping);
+        fs::remove_file(path).unwrap();
     }
 }

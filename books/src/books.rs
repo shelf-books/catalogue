@@ -732,6 +732,11 @@ impl Books {
         first..self.boundary(|text| text < prefix || text.starts_with(prefix))
     }
 
+    /// Everything `term` reads.
+    pub fn load_terms(&self, terms: &[u32]) {
+        self.load_lists(&[(&self.terms, 1, terms)]);
+    }
+
     pub fn postings(&self, term: u32) -> &[u32] {
         self.list(&self.postings, term)
     }
@@ -749,8 +754,30 @@ impl Books {
         Some(&self.rows(&self.prefix_matches)[start..end])
     }
 
-    pub fn typos(&self, hash: u32) -> impl Iterator<Item = u32> + '_ {
-        hashed(self.rows(&self.typos), hash)
+    /// The terms with any of the hashes. Searches for all of them in step, so each step
+    /// waits for the disk once and not once per hash.
+    pub fn typos(&self, hashes: &[u32]) -> Vec<u32> {
+        let pairs: &[[u32; 2]] = self.rows(&self.typos);
+        let mut places = vec![0..pairs.len(); hashes.len()];
+        while places.iter().any(|place| place.start < place.end) {
+            self.database.prefetch(places.iter().map(|place| {
+                let middle = place.start.midpoint(place.end);
+                let start = self.typos.start + middle * size_of::<[u32; 2]>();
+                start..start + 1
+            }));
+            for (place, &hash) in places.iter_mut().zip(hashes) {
+                let middle = place.start.midpoint(place.end);
+                if middle < place.end && pairs[middle][0] < hash {
+                    place.start = middle + 1;
+                } else {
+                    place.end = middle;
+                }
+            }
+        }
+        let found = places.iter().zip(hashes).flat_map(|(place, &hash)| {
+            pairs[place.start..].iter().take_while(move |pair| pair[0] == hash)
+        });
+        found.map(|pair| pair[1]).collect()
     }
 }
 
