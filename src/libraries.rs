@@ -355,6 +355,8 @@ pub enum Source {
     Gencat,
     Vbk,
     Piedmont,
+    Hongkong,
+    Montreal,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -362,7 +364,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 53] = [
+const NAMES: [(&str, Source); 55] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -416,6 +418,8 @@ const NAMES: [(&str, Source); 53] = [
     ("gencat", Source::Gencat),
     ("vbk", Source::Vbk),
     ("piedmont", Source::Piedmont),
+    ("hongkong", Source::Hongkong),
+    ("montreal", Source::Montreal),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -500,6 +504,7 @@ impl Source {
             Source::Nlk => "ko",
             Source::Fennica => "fi",
             Source::Bnf | Source::SwissFr | Source::Banq | Source::HbzFr => "fr",
+            Source::Montreal => "fr",
             Source::Bnb => "en",
             Source::Bne | Source::Madrid => "es",
             Source::Greek => "el",
@@ -511,6 +516,7 @@ impl Source {
             Source::LocIt | Source::SwissIt | Source::Rome | Source::Piedmont => "it",
             Source::LocHi => "hi",
             Source::LocZh | Source::Ncl | Source::Taiwan => "zh",
+            Source::Hongkong => "zh",
             Source::Nbt => "nl",
             Source::Hnm => "hu",
             Source::Nb => "no",
@@ -565,6 +571,8 @@ impl Source {
                 | Source::Gencat
                 | Source::Vbk
                 | Source::Piedmont
+                | Source::Hongkong
+                | Source::Montreal
         )
     }
 
@@ -669,6 +677,7 @@ impl Source {
             Source::Rome | Source::Greek | Source::Madrid => b"</record>",
             Source::Gencat => b"</record>",
             Source::Vbk | Source::Piedmont => b"</record>",
+            Source::Hongkong | Source::Montreal => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
             Source::LocRu | Source::LocIt | Source::LocPt | Source::LocHi => b"\x1d",
@@ -730,6 +739,10 @@ impl Source {
             | Source::Piedmont => {
                 let own = marc::numbered_book(text()?, "")?;
                 marc::shared_record(Marc::xml(own), self, &marc::PLAIN)
+            }
+            Source::Hongkong | Source::Montreal => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::SHELVES)
             }
             Source::Vbk => {
                 let own = marc::numbered_book(text()?, "")?;
@@ -6112,7 +6125,7 @@ mod tests {
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
         for name in [
             "hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat",
-            "vbk", "piedmont",
+            "vbk", "piedmont", "hongkong", "montreal",
         ] {
             let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");

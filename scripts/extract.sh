@@ -217,6 +217,19 @@ case $source in
       '[.result.results[] | select(.title | test("Titolo e autore"))]
       | max_by(.title).resources[0].url')"
     convert piedmont.csv ;;
+  hongkong)
+    # The two files of all years only hold the first of them.
+    package=https://data.gov.hk/en-data/api/3/action/package_show?id=hk-lcsd-lib-lib-bro
+    fetch "$package" | jq --raw-output '.result.resources[].url' |
+      grep --extended-regexp 'Q[1-4][ce]\.csv$' > lists
+    while read -r url; do fetch --output "${url##*/}" "$url"; done < lists
+    convert ./*.csv ;;
+  montreal)
+    dataset=7ae1499a-8387-40b0-a248-86eb5b528da7
+    fetch --output montreal.zip "$(
+      fetch "https://donnees.montreal.ca/api/3/action/package_show?id=$dataset" |
+        jq --raw-output '.result.resources[0].url')"
+    convert montreal.zip ;;
   eisbn)
     static eisbn.xml.gz
     extract "$PWD/eisbn.xml.gz" eisbn ;;
