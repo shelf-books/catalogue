@@ -31,6 +31,8 @@ day of its build.
 - About 4,000 Japanese publishers lose the note `(発売)` that says they sell the book.
 - About 15,000 books listed twice, with a short and a long title, are one if they share
   their author and ISBN.
+- About 6,000 notes that say nothing about their book, like `With reference to India.` or
+  `First published in 2002`, are no longer shown as descriptions.
 - Two manga of one name, like the two `風光る`, are both series with numbered volumes.
 - John Green, Plato and Christina Lauren are no longer spelled `John Gréen`, `Plató` and
   `Christina Laurén`, and the OECD is not `Oecd`.
