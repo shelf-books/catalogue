@@ -187,17 +187,8 @@ case $source in
       done | gzip -1 > rome.xml.gz
     extract "$PWD/rome.xml.gz" rome ;;
   greek)
-    libraries="books-eudoxus katalogos-tekmirion-dramalibrary
-      katalogos-tekmirion-vivliothikis
-      vivliografikos-katalogos-dimosias-kentrikis-vivliothikis-pyrgoy
-      katalogos-tekmirion-dimosias-roymaneioy-vivliothikis-molaon
-      katalogos-tekmirion-dimosias-vivliothikis-areopolis"
-    for library in $libraries; do
-      url=$(fetch "https://data.gov.gr/api/3/action/package_show?id=$library" |
-        jq --raw-output '.result.resources[0].url')
-      fetch --output "$library.${url##*.}" "$url"
-    done
-    convert ./*.xlsx ./*.csv ;;
+    static greek.xml.gz
+    extract "$PWD/greek.xml.gz" greek ;;
   madrid)
     package=https://datos.madrid.es/api/3/action/package_show?id=300493-0-biblioteca-especializada-catalog
     fetch --output madrid.gz "$(fetch "$package" | jq --raw-output \
