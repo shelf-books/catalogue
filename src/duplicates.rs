@@ -65,6 +65,7 @@ const TWO_EDITS: usize = 24;
 const BLOCK_LETTERS: usize = 6;
 const MAX_CANDIDATES: usize = 200;
 const KEYED_AUTHORS: usize = 3;
+const WELL_READ: u32 = 50;
 
 pub struct Title {
     letters: String,
@@ -251,6 +252,9 @@ fn outside_brackets(text: &str) -> String {
 
 struct Listed<'a> {
     title: Title,
+    /// The title of the work itself, in any language.
+    own_title: Title,
+    readers: u32,
     series: String,
     subtitle: String,
     position: u16,
@@ -291,13 +295,22 @@ impl Listed<'_> {
             && is_one_person(self.name, other.name)
     }
 
+    /// Libraries give a volume the ISBNs of its whole set or only the name of its series.
+    fn is_another_work(&self, other: &Listed) -> bool {
+        let (own, others) = (&self.own_title, &other.own_title);
+        self.readers.min(other.readers) >= WELL_READ
+            && !own.is_like(others)
+            && !own.is_part_of(others)
+            && !others.is_part_of(own)
+    }
+
     fn is_twin_of(&self, other: &Listed, isbn_only: bool) -> bool {
         let positions = [self.position, other.position];
         let is_one_volume = positions.contains(&0) || positions[0] == positions[1];
         let is_one_subtitle = self.subtitle.is_empty()
             || other.subtitle.is_empty()
             || self.subtitle == other.subtitle;
-        if !is_one_volume || !is_one_subtitle {
+        if !is_one_volume || !is_one_subtitle || self.is_another_work(other) {
             return false;
         }
         let is_shared = |isbn: &&u32| other.isbns.binary_search(isbn).is_ok();
@@ -360,6 +373,8 @@ pub fn merge_duplicates(
         let known = author.and_then(|author| authors.get(author));
         let listed = Listed {
             title: Title::of(&entry.title),
+            own_title: Title::of(&book.title),
+            readers: book.signal.readers(),
             series: Title::of(&entry.series).letters,
             subtitle: match_key(&book.subtitle),
             position: entry.series_position,
@@ -431,9 +446,31 @@ mod tests {
     }
 
     #[test]
+    fn read_volumes_with_the_isbns_of_their_set_stay_apart() {
+        let volume = |own_title: &str, readers| Listed {
+            title: Title::of("Percy Jackson"),
+            own_title: Title::of(own_title),
+            readers,
+            series: String::new(),
+            subtitle: String::new(),
+            position: 0,
+            authors: &[7],
+            name: "Rick Riordan",
+            birth: 0,
+            isbns: &[1, 2],
+        };
+        let third = volume("The Titan's Curse", 2000);
+        let is_twin = |title, readers| volume(title, readers).is_twin_of(&third, false);
+        assert!(!is_twin("The Last Olympian", 1700));
+        assert!(is_twin("The Last Olympian", 3) && is_twin("Titan's curse", 1700));
+    }
+
+    #[test]
     fn shortened_titles_need_their_author_and_most_isbns() {
         let book = |title: &str, isbns: &'static [u32], authors: &'static [u32]| Listed {
             title: Title::of(title),
+            own_title: Title::of(title),
+            readers: 0,
             series: String::new(),
             subtitle: String::new(),
             position: 0,
@@ -550,6 +587,8 @@ mod tests {
         let listed =
             |title: &str, authors: &'static [u32], series: &str, position| Listed {
                 title: Title::of(title),
+                own_title: Title::of(title),
+                readers: 0,
                 series: Title::of(series).letters,
                 subtitle: String::new(),
                 position,

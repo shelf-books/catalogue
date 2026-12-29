@@ -227,6 +227,9 @@ pub const CINII_IDS: u32 = 27_000_000;
 const PUBLISHER_SERIES_WRITERS: usize = 3;
 const RARE_SUBTITLE_RECORDS: u32 = 2;
 const RARE_TITLE_RECORDS: u32 = 3;
+/// Readers a work needs for none, one or both of these to count: it has the ISBNs of a
+/// record, it has the title the record states. Stray copies have them too, but few readers.
+const CLUE_READERS: [u32; 3] = [0, 100, 50];
 /// Sources after this one are read after all others, in the order they were added. They
 /// would otherwise keep out records of the same books that name the original title.
 const NEWEST: Source = Source::Vbk;
@@ -960,6 +963,18 @@ impl Record {
 
     fn conflicts(&self, other: &Record) -> bool {
         self.authority != 0 && other.authority != 0 && self.authority != other.authority
+            || self.translates_another(other)
+    }
+
+    /// Libraries name volumes only by their series, `Els jocs de la fam` can be any of
+    /// three books. Spellings of one original have a word in common.
+    fn translates_another(&self, other: &Record) -> bool {
+        let words = |record: &Record| -> HashSet<String> {
+            let words = match_key(&record.original);
+            words.split(' ').filter(|word| word.len() > 3).map(str::to_string).collect()
+        };
+        let (own, others) = (words(self), words(other));
+        !own.is_empty() && !others.is_empty() && own.is_disjoint(&others)
     }
 
     fn facts(&self) -> Facts {
@@ -3234,9 +3249,35 @@ impl Library {
         own.map(|group| (self.languages[group], self.score(group))).collect()
     }
 
-    /// The work each group belongs to: of those claiming it the one with the most readers.
-    /// Open Library has the ISBNs of many translations under a stray copy nobody reads.
-    fn winners(&self, books: &[Book]) -> Vec<Option<usize>> {
+    /// Whether a group names the author of `book` and its title as the original one.
+    /// Without an original only English titles tell, others may be those of a stray copy.
+    fn is_original_of(&self, book: &Book, group: usize, authors: &Authors) -> bool {
+        let stated = |text: fn(&Record) -> &str| {
+            let texts = self.members(group).map(text);
+            most_common(texts.filter(|text| !text.is_empty()))
+        };
+        let is_english = self.languages[group] == 0;
+        let original = stated(|record| &record.original)
+            .or_else(|| stated(|record| &record.title).filter(|_| is_english));
+        let title = match_key(&book.title) + " ";
+        let opens = |name: &str| title.starts_with(&(match_key(name) + " "));
+        if !original.is_some_and(|original| variants(original).any(opens)) {
+            return false;
+        }
+        let writer = book.authors.first().and_then(|&id| {
+            authors.get(id).map(|author| Writer { id, name: author.name, birth: 0 })
+        });
+        writer.is_some_and(|writer| {
+            let names = self.names_of(&writer).into_iter().map(writer_key);
+            let names: HashSet<String> = names.collect();
+            self.members(group).any(|record| names.contains(&writer_key(&record.name)))
+        })
+    }
+
+    /// The work each group belongs to: of those claiming it the one with its ISBNs and title,
+    /// or the one with the most readers. Open Library has the ISBNs of many translations
+    /// under a stray copy nobody reads.
+    fn winners(&self, books: &[Book], authors: &Authors) -> Vec<Option<usize>> {
         let mut winners: Vec<Option<usize>> = vec![None; self.groups.len()];
         let rank = |index: usize, group: u32, language: usize| {
             let book = &books[index];
@@ -3244,8 +3285,13 @@ impl Library {
             let by_isbn = by_isbn.is_some_and(|groups| groups.contains(&group));
             let claimed =
                 book.claim.as_ref().map_or(0.0, |claim| claim.scores.of(language));
+            let readers = book.signal.readers();
+            let is_original = self.is_original_of(book, group as usize, authors);
+            let clues = usize::from(by_isbn) + usize::from(is_original);
+            let clues = if readers >= CLUE_READERS[clues] { clues } else { 0 };
             (
-                book.signal.readers(),
+                clues,
+                readers,
                 book.eligible.contains(language),
                 by_isbn,
                 claimed,
@@ -3447,7 +3493,7 @@ impl Library {
         let claimed: HashSet<u32> = claimants.iter().map(|book| book.work).collect();
         books.extend(claimants);
         books.sort_unstable_by_key(|book| book.work);
-        let winners = self.winners(books);
+        let winners = self.winners(books, authors);
         let mut names = named_authors(books, authors, &self.author_labels);
         let mut won: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (group, winner) in winners.iter().enumerate() {
@@ -4576,6 +4622,50 @@ mod tests {
     }
 
     #[test]
+    fn volumes_named_by_their_series_stay_apart() {
+        let volume = |id, isbn, title, original| Edition {
+            id,
+            isbn,
+            title,
+            citation: "",
+            original,
+            ..STRAW
+        };
+        let library = library(&[
+            volume("1000000101", "9783732500109", "Tribute von Panem", "Hunger games"),
+            volume("1000000111", "9783732500116", "Tribute von Panem", "Catching fire"),
+            volume("1000000121", "9783732500123", "Tribute von Panem", "Mockingjay"),
+            volume("1000000131", "9783732500130", "Flammender Zorn", "Mockingjay"),
+            volume("1000000141", "9783732500147", "Tribute von Panem", "The hunger game"),
+        ]);
+        assert_eq!(library.groups.len(), 4);
+    }
+
+    #[test]
+    fn a_famous_volume_leaves_the_others_their_records() {
+        let library = matched(&[STRAW], 42);
+        let mut authors = Authors::default();
+        authors.add(7, "Jeff Kinney");
+        let book = |work, title, readers| {
+            let mut book = open_library_book(work, title, 7);
+            book.signal.want = readers;
+            book
+        };
+        let winner = |own: Book, famous: Book| {
+            let famous = claimed(&library, famous, &authors);
+            library.winners(&[claimed(&library, own, &authors), famous], &authors)
+        };
+        let mut famous = book(99, "The Last Straw", 9000);
+        assert_eq!(winner(book(42, "Straw", 150), famous), [Some(1)]);
+        famous = book(99, "Jetzt reicht's!", 9000);
+        assert_eq!(winner(book(42, "Straw", 150), famous), [Some(0)]);
+        famous = book(99, "Jetzt reicht's!", 9000);
+        assert_eq!(winner(book(42, "The Last Straw (Wimpy Kid)", 60), famous), [Some(0)]);
+        famous = book(99, "Jetzt reicht's!", 9000);
+        assert_eq!(winner(book(42, "The Last Straw", 30), famous), [Some(1)]);
+    }
+
+    #[test]
     fn readers_outweigh_the_isbn_of_a_stray_copy() {
         let library = matched(&[STRAW], 42);
         let mut authors = Authors::default();
@@ -4585,9 +4675,9 @@ mod tests {
         let read = open_library_book(99, "The Last Straw", 7);
         let read = claimed(&library, read, &authors);
         let mut books = [copy, read];
-        assert_eq!(library.winners(&books), [Some(0)]);
+        assert_eq!(library.winners(&books, &authors), [Some(0)]);
         books[1].signal.want = 900;
-        assert_eq!(library.winners(&books), [Some(1)]);
+        assert_eq!(library.winners(&books, &authors), [Some(1)]);
     }
 
     #[test]
