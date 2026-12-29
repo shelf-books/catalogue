@@ -62,7 +62,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | National Central Library and union catalogue, Taiwan | `taiwan` | Open Government Data License 1.0 | data.gov.tw (7502, 27311) |
 | Polish ISBN agency (e-ISBN) | `eisbn` | open data portal dane.gov.pl, licence not stated | static (API harvest) |
 | Biblioteche di Roma | `rome` | CC BY | dati.comune.roma.it (2021) |
-| Greek university textbooks (Eudoxus) and the public libraries of Drama, Kilkis, Pyrgos, Molaoi and Areopoli | `greek` | CC BY 4.0 | data.gov.gr |
+| Greek university textbooks (Eudoxus) and the public libraries of Drama, Kilkis, Pyrgos, Molaoi and Areopoli | `greek` | CC BY 4.0 | static (data.gov.gr blocks GitHub's servers) |
 | Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Generalitat de Catalunya. Entitat Autònoma del Diari Oficial i de Publicacions | `gencat` | [Llicència oberta d'ús d'informació - Catalunya](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/): name the source and its date, no sublicensing | analisi.transparenciacatalunya.cat (`38wg-dg8h`, `tajd-qtp8`) |
 | Latvian union catalogue (VBK), books LNB lacks | `vbk` | CC0 | static (API harvest, `scripts/vbk.sh`) |
@@ -85,6 +85,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `Fennica-bib-<date>.zip` | Fennica |
 | `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
 | `eisbn.xml.gz` | Polish ISBN agency, made with `scripts/marcxml.py` |
+| `greek.xml.gz` | data.gov.gr (`books-eudoxus`, `katalogos-tekmirion-dramalibrary`, `katalogos-tekmirion-vivliothikis`, `vivliografikos-katalogos-dimosias-kentrikis-vivliothikis-pyrgoy`, `katalogos-tekmirion-dimosias-roymaneioy-vivliothikis-molaon`, `katalogos-tekmirion-dimosias-vivliothikis-areopolis`), made with `scripts/marcxml.py` |
 | `piedmont.xml.gz` | Libraries of Piedmont, made with `scripts/marcxml.py` |
 | `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
 | `vbk.xml.gz` | Latvian union catalogue, made with `scripts/vbk.sh` |
