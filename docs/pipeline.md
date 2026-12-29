@@ -66,7 +66,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Special libraries of Madrid | `madrid` | CC BY 4.0 | datos.madrid.es |
 | Generalitat de Catalunya. Entitat Autònoma del Diari Oficial i de Publicacions | `gencat` | [Llicència oberta d'ús d'informació - Catalunya](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/): name the source and its date, no sublicensing | analisi.transparenciacatalunya.cat (`38wg-dg8h`, `tajd-qtp8`) |
 | Latvian union catalogue (VBK), books LNB lacks | `vbk` | CC0 | static (API harvest, `scripts/vbk.sh`) |
-| Libraries of Piedmont (Polo SBN TO0) | `piedmont` | CC BY 4.0 | dati.gov.it, yearly |
+| Libraries of Piedmont (Polo SBN TO0) | `piedmont` | CC BY 4.0 | static (blocks GitHub's servers), yearly on dati.gov.it as "SBN TO0" |
 | A Catalogue of Books Printed in Hong Kong, by the Hong Kong Public Libraries of the Government of the Hong Kong Special Administrative Region | `hongkong` | [terms of DATA.GOV.HK](https://data.gov.hk/en/terms-and-conditions): free, name the source and its owner | data.gov.hk, quarterly since 2017 |
 | Bibliothèques de Montréal | `montreal` | CC BY 4.0 | donnees.montreal.ca, February 2023 |
 | Crossref, books with a DOI | `crossref` | facts, no rights claimed, abstracts left out | static (API harvest, `scripts/crossref.sh`) |
@@ -85,6 +85,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `Fennica-bib-<date>.zip` | Fennica |
 | `norbok.xml.gz`, `hnm.xml.gz`, `ndl.jsonl.gz`, `ncl.jsonl` | Norway, Hungary, NDL, Taiwan |
 | `eisbn.xml.gz` | Polish ISBN agency, made with `scripts/marcxml.py` |
+| `piedmont.xml.gz` | Libraries of Piedmont, made with `scripts/marcxml.py` |
 | `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
 | `vbk.xml.gz` | Latvian union catalogue, made with `scripts/vbk.sh` |
 | `crossref.jsonl.gz` | Crossref, made with `scripts/crossref.sh` |

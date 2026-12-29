@@ -211,12 +211,8 @@ case $source in
     done
     convert ./*.json ;;
   piedmont)
-    search=https://www.dati.gov.it/opendata/api/3/action/package_search
-    fetch --output piedmont.csv "$(fetch "$search?rows=100&q=%22SBN+TO0%22" |
-      jq --raw-output \
-      '[.result.results[] | select(.title | test("Titolo e autore"))]
-      | max_by(.title).resources[0].url')"
-    convert piedmont.csv ;;
+    static piedmont.xml.gz
+    extract "$PWD/piedmont.xml.gz" piedmont ;;
   hongkong)
     # The two files of all years only hold the first of them.
     package=https://data.gov.hk/en-data/api/3/action/package_show?id=hk-lcsd-lib-lib-bro
