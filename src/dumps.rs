@@ -1957,8 +1957,6 @@ pub struct Claim {
     pub groups: Vec<u32>,
     pub scores: Scores,
     pub eligible: LanguageSet,
-    /// Eligible by its readers and editions, not only because a library has the book.
-    pub read: LanguageSet,
     pub tags: Vec<u8>,
     pub themes: Vec<(u16, u8)>,
     pub editions: u16,
@@ -2044,7 +2042,6 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
     facts.absorb(&context.library.facts(&groups));
     let (mut scores, mut eligible) =
         judged(&book.traits, &facts, &book.signal, context.built);
-    let read = eligible;
     let own = writer.filter(|_| book.traits.good_title);
     let own = own.map(|writer| context.library.books_by(&groups, &writer));
     for (language, score) in own.into_iter().flatten() {
@@ -2061,7 +2058,6 @@ fn claim(id: u32, book: &Draft, context: &Context) -> Option<Box<Claim>> {
         groups,
         scores,
         eligible,
-        read,
         editions: facts.editions,
     }))
 }

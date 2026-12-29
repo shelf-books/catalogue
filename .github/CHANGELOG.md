@@ -8,6 +8,16 @@ day of its build.
 
 - New sources: publications of the Catalan government, most with a description, and Latvian
   books from the union catalogue of Latvia's libraries.
+- About 300,000 books are new from sources already in use, most of them in English. The
+  Library of Congress and the national libraries of Sweden, Finland, Norway, Austria, Poland
+  and Spain now also give their books in foreign languages, and Columbia all of its
+  catalogue instead of a hundredth.
+- More than 10,000 French books have their readers and ratings back, and many Italian ones.
+  They were listed under a copy in Open Library that hardly anyone reads.
+- Popes and kings keep their number: John Paul II was one author with John Paul I in
+  many library records.
+- Chinese and Japanese titles from American libraries are no longer split into words, so
+  `中国 法制史` is `中国法制史`.
 - Series whose volumes are named like the series, such as long manga, no longer end at
   volume 40. The later volumes were taken for copies of one book.
 - About 7,000 German books have their author back instead of `Prof`.

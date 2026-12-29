@@ -275,6 +275,8 @@ case $source in
       fetch --remote-name "$base$name"
     done
     files=("$PWD"/extract-*.xml.gz)
+    # The folder once held only the first of its 111 files.
+    [ ${#files[@]} -ge 100 ]
     extract "$(joined "${files[@]}")" columbia ;;
   yale)
     page=https://metadata.library.yale.edu/MARCXML/

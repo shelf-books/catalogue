@@ -844,14 +844,14 @@ impl<'a> Marc<'a> {
         self.values(tag, code).next().unwrap_or_default()
     }
 
-    fn authored_contributor(&self) -> Option<&'a str> {
+    fn authored_contributor(&self) -> Option<&Field<'a>> {
         let is_author = |field: &&Field| {
             let roles =
                 field.subfields.iter().filter(|(code, _)| matches!(code, 'e' | '4'));
             let mut roles = roles.map(|(_, role)| role.to_lowercase());
             roles.any(|role| AUTHOR_ROLES.iter().any(|known| role.starts_with(known)))
         };
-        self.fields("700").find(is_author)?.get('a')
+        self.fields("700").find(is_author)
     }
 }
 
@@ -862,7 +862,26 @@ fn field_text(text: &str) -> String {
     let text = text.split(" = ").next().unwrap_or_default();
     let text = text.split(" : ").next().unwrap_or_default();
     let text = text.trim_end_matches([' ', ':', '/', ';', '=', ',', '.', '؛', '،', '\\']);
-    text.trim_start().to_string()
+    let text = text.trim_end_matches([' ', '／', '：', '；', '，', '＝']);
+    undivided(text.trim_start())
+}
+
+/// American libraries write `中国 法制史` with a space after every word.
+fn undivided(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let words = text.split(' ').count();
+    let is_divided = words > 1 && characters.len() < 4 * words;
+    if !is_divided || !text.contains(catalog::is_cjk) {
+        return text.to_string();
+    }
+    let unspaced =
+        |character: char| catalog::is_cjk(character) || !character.is_alphanumeric();
+    let kept = characters.iter().enumerate().filter(|&(index, &character)| {
+        character != ' '
+            || !unspaced(characters[index - 1])
+            || !unspaced(characters[index + 1])
+    });
+    kept.map(|(_, character)| character).collect()
 }
 
 fn genre_term(term: &str) -> String {
@@ -928,6 +947,20 @@ pub fn heading_name(heading: &str) -> String {
     let parts = heading.split([',', '،']).map(str::trim);
     let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
     normalized_name(&parts.join(", "))
+}
+
+/// `$aJan Paweł$bII` is `Jan Paweł II`. With a full stop it is an initial.
+fn numbered_name(field: &Field) -> String {
+    let name = heading_name(field.get('a').unwrap_or_default());
+    let numeral = field.get('b').unwrap_or_default().trim_matches([',', ' ']);
+    match is_numeral(numeral) {
+        true if !name.is_empty() => format!("{name} {numeral}"),
+        _ => name,
+    }
+}
+
+fn is_numeral(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|letter| "IVX".contains(letter))
 }
 
 fn without_heading(series: &str) -> &str {
@@ -1181,10 +1214,10 @@ fn contributors(marc: &Marc) -> Vec<(&'static str, String)> {
         };
         let surname = field.get('a').unwrap_or_default();
         let name = match field.get('b').map(clean) {
-            Some(given) if !given.is_empty() => {
+            Some(given) if !given.is_empty() && !is_numeral(given.trim_matches(',')) => {
                 normalized_name(&format!("{given} {surname}"))
             }
-            _ => heading_name(surname),
+            _ => numbered_name(field),
         };
         let known = found.iter().any(|(_, seen)| people::same_name(seen, &name));
         if !name.is_empty() && !known && found.len() < people::MAX_CONTRIBUTORS {
@@ -1228,8 +1261,8 @@ pub fn bne_person(bytes: &[u8]) -> Option<((String, u16), Vec<String>)> {
 
 pub fn bne_record(bytes: &[u8], persons: &Persons) -> Option<Record> {
     let marc = Marc::binary(bytes)?;
-    let mut record = marc21_record(&marc, Source::Bne, &BNE)?;
     let known = person_key(&marc).and_then(|key| persons.get(&key));
+    let mut record = shared_record(marc, Source::Bne, &BNE)?;
     if let Some(ids) = known.filter(|ids| !ids.is_empty()) {
         record.authority = hash(&[ids[0].as_bytes()]);
         record.authorities = ids.clone();
@@ -1341,9 +1374,11 @@ pub fn marc21_record(marc: &Marc, source: Source, profile: &Profile) -> Option<R
     let translated = marc.values("041", 'h').next().is_some();
     let original = marc.values("240", 'a').next();
     let variant = marc.values("246", 'a').next().filter(|_| translated);
-    let heading = marc.values("100", 'a').next();
-    let name =
-        heading_name(heading.or_else(|| marc.authored_contributor()).unwrap_or_default());
+    let heading = marc.fields("100").find(|field| field.get('a').is_some());
+    let name = heading
+        .or_else(|| marc.authored_contributor())
+        .map(numbered_name)
+        .unwrap_or_default();
     let year: String = fixed.get(7..11).unwrap_or_default().iter().collect();
     let control = marc.control("001").trim();
     let authorities = heading_authorities(marc);
@@ -1630,4 +1665,41 @@ pub fn unimarc_record(marc: &Marc, profile: &Unimarc) -> Option<Record> {
         compilation: marc.values("200", 'a').nth(1).is_some(),
         ..Record::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popes_and_kings_keep_their_numeral() {
+        let field = |surname, given| Field {
+            tag: "700",
+            value: "",
+            subfields: vec![('a', surname), ('b', given), ('4', "trl")],
+        };
+        assert_eq!(numbered_name(&field("Jan Paweł", "II,")), "Jan Paweł II");
+        assert_eq!(numbered_name(&field("Vell, Mara", "")), "Mara Vell");
+        let fields = vec![field("Henry", "VIII,"), field("Vell", "V.")];
+        let marc = Marc { leader: "", fields };
+        let names = translators(&contributors(&marc));
+        assert_eq!(names, ["Henry VIII", "V. Vell"]);
+    }
+
+    #[test]
+    fn divided_chinese_and_japanese_titles_are_joined() {
+        for (divided, title) in [
+            ("北朝 文化 特质 与 文学 进程 ／", "北朝文化特质与文学进程"),
+            ("「佐賀 の 役」 と 地域 社会", "「佐賀の役」と地域社会"),
+            ("新 総裁 '87 宮沢", "新総裁'87 宮沢"),
+            (
+                "約束 銀座の人気呉服店を一代で築いた男",
+                "約束 銀座の人気呉服店を一代で築いた男",
+            ),
+            ("한국 漢文學 史", "한국 漢文學史"),
+            ("I am a cat", "I am a cat"),
+        ] {
+            assert_eq!(field_text(divided), title);
+        }
+    }
 }
