@@ -210,6 +210,13 @@ case $source in
         "https://analisi.transparenciacatalunya.cat/resource/$table.json?\$limit=100000"
     done
     convert ./*.json ;;
+  piedmont)
+    search=https://www.dati.gov.it/opendata/api/3/action/package_search
+    fetch --output piedmont.csv "$(fetch "$search?rows=100&q=%22SBN+TO0%22" |
+      jq --raw-output \
+      '[.result.results[] | select(.title | test("Titolo e autore"))]
+      | max_by(.title).resources[0].url')"
+    convert piedmont.csv ;;
   eisbn)
     static eisbn.xml.gz
     extract "$PWD/eisbn.xml.gz" eisbn ;;
