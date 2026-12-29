@@ -39,7 +39,7 @@ jobs:
           banq, bnf, b3kat, k10plus, columbia, hbz, yale, skc,
           princeton, michigan, hathi, seattle, doab, ufg, taiwan, eisbn,
           rome, greek, madrid, gencat, vbk, piedmont, hongkong,
-          montreal]
+          montreal, crossref]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1552,6 +1552,49 @@ pub fn hbz_record(line: &str, source: Source) -> Option<Record> {
     .filter(|record| !record.title.is_empty() && !control.is_empty())
 }
 
+/// Science publishers of these countries mostly print English books.
+const CROSSREF_ENGLISH_PRINTERS: [&str; 5] = ["de", "nl", "sv", "da", "no"];
+
+/// A book in the registry of DOIs, which does not state languages.
+pub fn crossref_record(line: &str) -> Option<Record> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    let numbers = texts(&value["ISBN"]);
+    let isbns = isbn_keys(numbers.iter().copied());
+    let first =
+        |key: &str| clean(texts(&value[key]).into_iter().next().unwrap_or_default());
+    let title = first("title");
+    let printed_in = numbers.first().and_then(|isbn| catalog::isbn_language(isbn));
+    let printed_in = printed_in.filter(|&language| {
+        !CROSSREF_ENGLISH_PRINTERS.contains(&crate::LANGUAGES[language])
+    });
+    let named = format!("{title} {}", first("subtitle"));
+    let language = catalog::detect_language(&named).or(printed_in)?;
+    let part = |key: &str| text(&value["author"][0][key]);
+    let name = marc::heading_name(&format!("{}, {}", part("family"), part("given")));
+    let name = if part("family").is_empty() { String::new() } else { name };
+    let year = value["published"]["date-parts"][0][0].as_u64().unwrap_or(0);
+    let publisher = clean(text(&value["publisher"]));
+    // `Oxford University PressNew York`
+    let press = publisher.strip_suffix("Oxford").or(publisher.strip_suffix("New York"));
+    let press = press.filter(|press| press.ends_with("Press"));
+    let doi = text(&value["DOI"]);
+    let source = Source::Crossref;
+    Some(Record {
+        source,
+        id: source.pooled_id(doi),
+        identifier: format!("crossref:{doi}"),
+        language,
+        isbns,
+        author: source.author_id(&name),
+        name,
+        publisher: press.map(str::to_string).unwrap_or(publisher),
+        year: dumps::year_of(&year.to_string()),
+        title,
+        ..Record::default()
+    })
+    .filter(|record| !record.title.is_empty() && !record.isbns.is_empty())
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -2117,5 +2160,26 @@ pub mod tests {
         assert!(parsed(serde_json::json!({"type": ["Periodical"]})).is_none());
         let thesis = parsed(serde_json::json!({"type": ["Book", "Thesis"]}));
         assert!(thesis.expect("thesis").joins_only);
+    }
+
+    #[test]
+    fn crossref_books_get_their_language_from_the_title_or_the_isbn() {
+        let parsed = |title: &str, isbn: &str| {
+            let line = serde_json::json!({
+                "ISBN": [isbn], "title": [title], "DOI": "10.1/1",
+                "author": [{"given": "Mara", "family": "Vell"}],
+                "publisher": "Oxford University PressNew York",
+                "published": {"date-parts": [[2026, 3]]},
+            });
+            crossref_record(&line.to_string())
+        };
+        let record = parsed("The Tides of the North", "9789004764187").expect("book");
+        assert_eq!(record.language, crate::language_index("en"));
+        assert_eq!((record.name.as_str(), record.year), ("Mara Vell", 2026));
+        assert_eq!(record.publisher, "Oxford University Press");
+        let short = parsed("Foreigners", "9781003598237").expect("book");
+        assert_eq!(short.language, crate::language_index("en"));
+        assert!(parsed("Transformations", "9783031250019").is_none());
+        assert!(parsed("Foreigners", "").is_none());
     }
 }

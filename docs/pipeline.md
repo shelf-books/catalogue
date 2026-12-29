@@ -69,6 +69,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | Libraries of Piedmont (Polo SBN TO0) | `piedmont` | CC BY 4.0 | dati.gov.it, yearly |
 | A Catalogue of Books Printed in Hong Kong, by the Hong Kong Public Libraries of the Government of the Hong Kong Special Administrative Region | `hongkong` | [terms of DATA.GOV.HK](https://data.gov.hk/en/terms-and-conditions): free, name the source and its owner | data.gov.hk, quarterly since 2017 |
 | Bibliothèques de Montréal | `montreal` | CC BY 4.0 | donnees.montreal.ca, February 2023 |
+| Crossref, books with a DOI | `crossref` | facts, no rights claimed, abstracts left out | static (API harvest, `scripts/crossref.sh`) |
 | Inventaire | `inventaire` | CC0 | dumps.inventaire.io |
 
 ### Files in dl.shlf.bid/sources
@@ -86,6 +87,7 @@ served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there 
 | `eisbn.xml.gz` | Polish ISBN agency, made with `scripts/marcxml.py` |
 | `swissbook.xml.gz` | Swiss Book, made with `scripts/oai.py` |
 | `vbk.xml.gz` | Latvian union catalogue, made with `scripts/vbk.sh` |
+| `crossref.jsonl.gz` | Crossref, made with `scripts/crossref.sh` |
 | `lnb-bk_*.xml.zst.part00` (4 files) | Latvia |
 | `catalogo.marcxchange.zip` | BNP Portugal |
 | `gutenberg.rdf.gz`, `wikidata.tar.gz` | Gutenberg, Wikidata |
@@ -108,7 +110,7 @@ Sources without MARC records are converted to MARCXML first (`scripts/marcxml.py
 parser reads them all.
 
 The union catalogues (`b3kat`, `k10plus`, `harvard`, `columbia`, `yale`, `skc`), `hbz`, and
-the sources from `princeton` to `montreal` in the table above mostly repeat the other
+the sources from `princeton` to `crossref` in the table above mostly repeat the other
 libraries. They are loaded last, one after the other, and only add records with an ISBN that
 no library before them has. The 16 `SHARED_LANGUAGES`, which have no large library of their
 own, take every record of the first five but `yale`. The prices of records that are left out

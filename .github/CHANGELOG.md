@@ -23,6 +23,8 @@ day of its build.
   many library records.
 - Chinese and Japanese titles from American libraries are no longer split into words, so
   `中国 法制史` is `中国法制史`.
+- New source: Crossref, the registry of DOIs, with about 190,000 new books of science
+  publishers up to this year, half of them in English.
 - Series whose volumes are named like the series, such as long manga, no longer end at
   volume 40. The later volumes were taken for copies of one book.
 - About 7,000 German books have their author back instead of `Prof`.

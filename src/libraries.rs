@@ -357,6 +357,7 @@ pub enum Source {
     Piedmont,
     Hongkong,
     Montreal,
+    Crossref,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -364,7 +365,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 55] = [
+const NAMES: [(&str, Source); 56] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -420,6 +421,7 @@ const NAMES: [(&str, Source); 55] = [
     ("piedmont", Source::Piedmont),
     ("hongkong", Source::Hongkong),
     ("montreal", Source::Montreal),
+    ("crossref", Source::Crossref),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -524,7 +526,7 @@ impl Source {
             Source::Loc | Source::Harvard | Source::Columbia => "en",
             Source::Yale | Source::Inventaire => "en",
             Source::Princeton | Source::Michigan | Source::Hathi => "en",
-            Source::Seattle | Source::Doab => "en",
+            Source::Seattle | Source::Doab | Source::Crossref => "en",
         };
         crate::language_index(code)
     }
@@ -573,6 +575,7 @@ impl Source {
                 | Source::Piedmont
                 | Source::Hongkong
                 | Source::Montreal
+                | Source::Crossref
         )
     }
 
@@ -686,7 +689,7 @@ impl Source {
             Source::Libris | Source::Bnb | Source::Nbt => b"\n",
             Source::Cinii | Source::Ncl | Source::Ndl | Source::Banq => b"\n",
             Source::HbzDe | Source::HbzFr => b"\n",
-            Source::Inventaire => b"\n",
+            Source::Inventaire | Source::Crossref => b"\n",
         }
     }
 
@@ -771,6 +774,7 @@ impl Source {
             Source::Ncl => linked::ncl_record(text()?),
             Source::Ndl => linked::ndl_record(text()?),
             Source::HbzDe | Source::HbzFr => linked::hbz_record(text()?, self),
+            Source::Crossref => linked::crossref_record(text()?),
             Source::SwissDe | Source::SwissFr | Source::SwissIt => {
                 marc::marc21_record(&Marc::xml(text()?), self, &marc::UNION)
             }
