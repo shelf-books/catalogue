@@ -1,10 +1,13 @@
 # Copyright the Shelf contributors
 # SPDX-License-Identifier: MIT
 
+import csv
+import io
 import json
 import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
+import zipfile
 
 import marcxml
 
@@ -65,6 +68,47 @@ class MarcxmlTest(unittest.TestCase):
         self.assertEqual(subfields(novel, "100"), [{"a": "De Carlo, Mara"}])
         self.assertEqual(subfields(show, "245"), [{"a": "Città"}])
         self.assertEqual(subfields(show, "100"), [])
+
+    def test_hongkong_rows_become_volumes_without_companies_sets_and_textbooks(self):
+        def row(author, title, subject, number):
+            cells = ["1", author, *[""] * 9, title, "", "", "香港", "明窗", "2021", "", ""]
+            return [*cells, subject, "", number, "", "", "", ""]
+
+        rows = [
+            ["順序編號", "著者1"],
+            row("朱斌", "爆笑校園. 37 / 朱斌著.", "漫畫", "978-988-88304-0-0 (平裝)"),
+            row("Stone Limited", "HONG<P> Kong ferns /by Ada Vell. = 蕨", "Science",
+                "978-988-8638-64-2 (pbk.), 978-988-8638-72-7 (set)"),
+            row("Vell, Ada", "Maths today", "Textbooks", "978-988-8641-56-7"),
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".csv") as file:
+            csv.writer(file).writerows(rows)
+            file.flush()
+            comic, ferns = marcxml.hongkong(file.name)
+        expected = {"a": "爆笑校園", "n": "37", "c": "朱斌著."}
+        self.assertEqual(subfields(comic, "245"), [expected])
+        self.assertEqual(subfields(comic, "100"), [{"a": "朱斌"}])
+        expected = {"a": "Hong Kong ferns", "c": "by Ada Vell."}
+        self.assertEqual(subfields(ferns, "245"), [expected])
+        self.assertEqual(subfields(ferns, "020"), [{"a": "9789888638642"}])
+        self.assertEqual(subfields(ferns, "100"), [])
+
+    def test_montreal_copies_are_one_book_and_films_none(self):
+        columns = ["Type-document", "Titre", "Variante-titre", "Auteur", "Editeur",
+                   "Annee", "Nombre-pages", "Langue", "Collection", "ISN"]
+        novel = ["LV_Fiction J", "Les passagers.", "Vent du nord", "Vell, Ada,", "Boréal",
+                 "c1999.", "48 p. :", "fre", "", "2890372588 (br.)"]
+        film = ["DVD J", "Le vent", "", "", "", "", "1 DVD", "fre", "", "9782234011957"]
+        lines = io.StringIO()
+        csv.writer(lines).writerows([columns, novel, novel, film])
+        with tempfile.NamedTemporaryFile(suffix=".zip") as file:
+            with zipfile.ZipFile(file, "w") as archive:
+                archive.writestr("livres.csv", lines.getvalue())
+            file.flush()
+            [found] = marcxml.montreal(file.name)
+        expected = {"a": "Les passagers. Vent du nord"}
+        self.assertEqual(subfields(found, "245"), [expected])
+        self.assertEqual(subfields(found, "655"), [{"a": "Fiction jeunesse"}])
 
     def test_rome_properties_are_followed_from_node_to_node(self):
         title = marcxml.BIBFRAME + "instanceTitle"

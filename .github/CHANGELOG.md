@@ -10,6 +10,9 @@ day of its build.
   books from the union catalogue of Latvia's libraries.
 - New source: the libraries of Piedmont, with about 200,000 Italian books that no other
   library here has.
+- New sources: the list of books printed in Hong Kong, with about 47,000 new books, most of
+  them Chinese and from 2017 or later, and the libraries of Montreal, with about 28,000
+  French ones.
 - About 300,000 books are new from sources already in use, most of them in English. The
   Library of Congress and the national libraries of Sweden, Finland, Norway, Austria, Poland
   and Spain now also give their books in foreign languages, and Columbia all of its

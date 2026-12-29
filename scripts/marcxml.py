@@ -7,6 +7,7 @@
 import argparse
 import csv
 import gzip
+import io
 import itertools
 import json
 import re
@@ -63,6 +64,18 @@ ISBN_LANGUAGES = {
 PIEDMONT_PART = re.compile(r"^(?:[^\W\d]+\.? )?\[?(?:\d+|[IVX]+)\]?\.?: ?(?=.{4})")
 PIEDMONT_NOTES = re.compile(r"\. - .*|\(\(.*| ?; ?(?:scritto|traduzione|illustra).*")
 PIEDMONT_NUMBER = re.compile(r"(?:vol(?:ume)?)?(?!\d{4})[\W\d]*", re.I)
+HONGKONG_NO_BOOK = re.compile(
+    r"教科書|練習|教材|教師用書|作業|考試|試卷|文憑|年鑒|政府|textbook|workbook|exercise"
+    r"|exam|government|teacher's|listed companies|hkdse|legal publications|law books"
+    r"|ordinances|law reports|\bissue \d", re.I)
+HONGKONG_VOLUME = re.compile(
+    r"(.+?)\. ?(?:book |vol(?:ume|\.)? )?[第卷]?(\d{1,3})[冊集卷期部輯]?(?:, (.+))?", re.I)
+HONGKONG_BODY = re.compile(
+    r"編輯|編委|委員會|公司|出版社|協會|學會|中心|團隊|小組|組$|研究|工作室|書局|學校|大學"
+    r"|\b(?:limited|ltd|company|cent(?:re|er)|society|authority|association|museum|school"
+    r"|department|institute|council|team|university|group|studio|services?)\b", re.I)
+HONGKONG_CAPITALS = re.compile(r"^(?:[A-Z']{4,}|NEW|KEY)(?= [ -~]*[a-z])")
+HONGKONG_SET = re.compile(r"[\d-]{10,}X? *\((?:set|套裝?|全)[^)]*\)", re.I)
 LANGUAGE_NAMES = {
     "Arabic": "ara", "Chinese": "chi", "French": "fre", "German": "ger",
     "Hebrew": "heb", "Hindi": "hin", "Italian": "ita", "Japanese": "jpn",
@@ -504,6 +517,77 @@ def piedmont(path):
         ])
 
 
+def hongkong_title(text):
+    """`HONG<P> Kong banking law /by Mara Vell. = 香港` starts in capitals for the index."""
+    title = re.split(r"\s*=\s", text.replace("<P>", ""))[0]
+    title, *credit = re.split(r"\s/\s*", title, maxsplit=1)
+    title = re.sub(r"\s+:\s*", " : ", re.sub(r"\.(?=[A-Z][a-z])", ". ", title))
+    title = HONGKONG_CAPITALS.sub(lambda word: word[0].capitalize(), title)
+    return title.strip(" ."), *credit
+
+
+def hongkong_field(title, credit=""):
+    volume = HONGKONG_VOLUME.fullmatch(title)
+    if not volume:
+        return title_field(f"{title} / {credit}")
+    main, number, part = volume.groups()
+    return field("245", ("a", main), ("n", number), ("p", part), ("c", credit))
+
+
+def hongkong(path):
+    with open(path, encoding="utf-8-sig", newline="") as file:
+        rows = [[" ".join(cell.split()) for cell in row] for row in csv.reader(file)]
+    for row in rows:
+        if not row[0].isdigit():
+            continue
+        # The lists have no column of subjects before the third quarter of 2018.
+        subject, number = (row[19], row[21]) if len(row) > 24 else ("", row[20])
+        numbers = HONGKONG_SET.sub("", number)
+        title, *credit = hongkong_title(row[11])
+        if not isbns(numbers) or HONGKONG_NO_BOOK.search(f"{subject}\n{title}"):
+            continue
+        names = [re.sub(r"\s*\(.*", "", name).strip() for name in row[1:11]]
+        people = [name for name in names if name and not HONGKONG_BODY.search(name)]
+        is_edited = re.match("(?:chief )?edited ", "".join(credit))
+        language = "chi" if NATIVE.search(title) else "eng"
+        series, _, volume = row[17].partition(" ; ")
+        yield record(f"hongkong{isbns(numbers)[0]}", language, year_of(row[16]), [
+            *number_fields(numbers),
+            field("100", ("a", people[0] if people and not is_edited else "")),
+            hongkong_field(title, *credit),
+            field("264", ("b", row[15])),
+            field("490", ("a", series), ("v", volume)),
+            field("655", ("a", subject)),
+        ])
+
+
+def montreal(path):
+    """Every copy has a row of its own."""
+    seen = set()
+    with zipfile.ZipFile(path) as archive, archive.open(archive.namelist()[0]) as file:
+        lines = io.TextIOWrapper(file, "utf-8", errors="replace", newline="")
+        for row in csv.DictReader(lines):
+            numbers = isbns(row["ISN"] or "")
+            is_book = row["Type-document"].startswith(("LV_", "Nouveauté"))
+            is_printed = re.search(r"\d\D* p(?:\.|ages)", row["Nombre-pages"] or "")
+            if not numbers or numbers[0] in seen or not is_book or not is_printed:
+                continue
+            seen.add(numbers[0])
+            title = row["Titre"].rstrip(' :/=;"-')
+            part = row["Variante-titre"].rstrip(" .")
+            is_part = title.endswith(".") and part.lower() not in title.lower()
+            audience = " jeunesse" if row["Type-document"].endswith(" J") else ""
+            kind = "Fiction" if "Fiction" in row["Type-document"] else "Livre"
+            yield record(f"montreal{numbers[0]}", row["Langue"], year_of(row["Annee"]), [
+                *number_fields(row["ISN"]),
+                field("100", ("a", row["Auteur"])),
+                field("245", ("a", f"{title} {part}" if is_part else title)),
+                field("264", ("b", row["Editeur"])),
+                field("490", ("a", row["Collection"])),
+                field("655", ("a", kind + audience)),
+            ])
+
+
 def eisbn(path):
     with gzip.open(path, "rb") as file:
         for _, element in ElementTree.iterparse(file):
@@ -516,7 +600,8 @@ def eisbn(path):
 
 
 def main():
-    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek, gencat, piedmont]
+    sources = [doab, seattle, ufg, taiwan, hathi, eisbn, rome, greek, gencat, piedmont,
+               hongkong, montreal]
     converters = {source.__name__: source for source in sources}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=converters)

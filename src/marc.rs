@@ -393,6 +393,20 @@ pub const BNE: Profile = Profile {
     ..PLAIN
 };
 
+/// The shelves of Montreal's libraries and the classes of Hong Kong's list of books.
+pub const SHELVES: Profile = Profile {
+    literature: &["fiction", "小說"],
+    subjects: &[
+        ("小說", "fiction"),
+        ("fiction", "fiction"),
+        ("漫畫", "comics & graphic novels"),
+        ("傳記", BIOGRAPHY),
+        ("biography", BIOGRAPHY),
+    ],
+    kids: &["兒童", "children", "jeunesse"],
+    ..PLAIN
+};
+
 pub const LNB_LV: Profile = Profile {
     literature: &[
         "romāni",
