@@ -4,8 +4,10 @@ What changed in the [catalogue releases](https://github.com/shelf-books/catalogu
 for the website, the app and everyone else who uses the data. A release is named after the
 day of its build.
 
-## Unreleased
+## 2026-12-30
 
+- The catalogue holds 21.6 million editions, 1.8 million more than the last release, and
+  every language has grown.
 - New sources: publications of the Catalan government, most with a description, and Latvian
   books from the union catalogue of Latvia's libraries.
 - New source: the libraries of Piedmont, with about 200,000 Italian books that no other
@@ -67,9 +69,9 @@ day of its build.
   the Famous Five are no longer filed under the first one.
 - Books of one name by different authors stay apart, like *The Art of War* by Machiavelli
   and by Sun Tzu. One wrong ISBN was enough to make them one.
-- About 4,500 titles, most of them German, end before the advertising behind them, so
+- About 2,800 titles, most of them German, end before the advertising behind them, so
   `Crimson River | Die Edens 5 |` is `Crimson River`.
-- About 70,000 Arabic books name their author as `خالد فهمي` instead of `فهمي، خالد`.
+- About 59,000 Arabic books name their author as `خالد فهمي` instead of `فهمي، خالد`.
 
 ## 2026-12-27
 
