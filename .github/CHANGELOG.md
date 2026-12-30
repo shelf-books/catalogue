@@ -13,6 +13,8 @@ day of its build.
 - New sources: the list of books printed in Hong Kong, with about 47,000 new books, most of
   them Chinese and from 2017 or later, and the libraries of Montreal, with about 28,000
   French ones.
+- New source: Melinda, the union catalogue of Finland's libraries, with about 266,000 new
+  books, most of them in English, Swedish, Finnish and Russian.
 - About 300,000 books are new from sources already in use, most of them in English. The
   Library of Congress and the national libraries of Sweden, Finland, Norway, Austria, Poland
   and Spain now also give their books in foreign languages, and Columbia all of its
