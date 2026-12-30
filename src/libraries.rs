@@ -227,9 +227,10 @@ pub const CINII_IDS: u32 = 27_000_000;
 const PUBLISHER_SERIES_WRITERS: usize = 3;
 const RARE_SUBTITLE_RECORDS: u32 = 2;
 const RARE_TITLE_RECORDS: u32 = 3;
-/// Readers a work needs for none, one or both of these to count: it has the ISBNs of a
-/// record, it has the title the record states. Stray copies have them too, but few readers.
-const CLUE_READERS: [u32; 3] = [0, 100, 50];
+/// Readers a work needs for the ISBNs of a record to count, and for the title the record
+/// states. Stray copies have them too, but few readers.
+const ISBN_READERS: u32 = 100;
+const TITLE_READERS: u32 = 50;
 /// Sources after this one are read after all others, in the order they were added. They
 /// would otherwise keep out records of the same books that name the original title.
 const NEWEST: Source = Source::Vbk;
@@ -3274,9 +3275,9 @@ impl Library {
         })
     }
 
-    /// The work each group belongs to: of those claiming it the one with its ISBNs and title,
-    /// or the one with the most readers. Open Library has the ISBNs of many translations
-    /// under a stray copy nobody reads.
+    /// The work each group belongs to: of those claiming it the one with the title it
+    /// states, else with its ISBNs, else with the most readers. Open Library has the ISBNs
+    /// of many translations under a stray copy nobody reads.
     fn winners(&self, books: &[Book], authors: &Authors) -> Vec<Option<usize>> {
         let mut winners: Vec<Option<usize>> = vec![None; self.groups.len()];
         let rank = |index: usize, group: u32, language: usize| {
@@ -3286,11 +3287,11 @@ impl Library {
             let claimed =
                 book.claim.as_ref().map_or(0.0, |claim| claim.scores.of(language));
             let readers = book.signal.readers();
-            let is_original = self.is_original_of(book, group as usize, authors);
-            let clues = usize::from(by_isbn) + usize::from(is_original);
-            let clues = if readers >= CLUE_READERS[clues] { clues } else { 0 };
+            let is_original = readers >= TITLE_READERS
+                && self.is_original_of(book, group as usize, authors);
             (
-                clues,
+                is_original,
+                by_isbn && readers >= ISBN_READERS && !is_original,
                 readers,
                 book.eligible.contains(language),
                 by_isbn,
@@ -4663,6 +4664,8 @@ mod tests {
         assert_eq!(winner(book(42, "The Last Straw (Wimpy Kid)", 60), famous), [Some(0)]);
         famous = book(99, "Jetzt reicht's!", 9000);
         assert_eq!(winner(book(42, "The Last Straw", 30), famous), [Some(1)]);
+        famous = book(99, "The Last Straw", 9000);
+        assert_eq!(winner(book(42, "The Last Straw", 150), famous), [Some(1)]);
     }
 
     #[test]

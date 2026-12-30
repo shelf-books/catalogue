@@ -3,11 +3,11 @@
 
 //! Finds the books a language lists twice, see docs/pipeline.md.
 
-use crate::catalog::{BRAND_TAILS, Entry, title_key};
+use crate::catalog::{BRAND_TAILS, Entry, is_foreign_title, title_key};
 use crate::dumps::{Authors, Book, Isbns};
 use crate::libraries::{folded, hash, match_key, writer_key};
 use crate::search::{edit_distance, tokenize};
-use crate::{LANGUAGES, parallel};
+use crate::{LANGUAGES, language_index, parallel};
 use std::collections::{HashMap, HashSet};
 
 const SMALL_WORDS: [&str; 59] = [
@@ -119,6 +119,29 @@ impl Title {
         self.numbers == other.numbers
             && self.words.iter().all(|word| other.words.contains(word))
     }
+
+    /// `Dune` and `God Emperor of Dune`, but not `Dune` and `Dune: The Graphic Novel`.
+    fn is_another(&self, other: &Title) -> bool {
+        !self.is_like(other)
+            && !self.letters.starts_with(&other.letters)
+            && !other.letters.starts_with(&self.letters)
+    }
+}
+
+/// The title of a well-read work in English. Open Library has some books once more under
+/// their original title, so only English titles tell two works apart.
+pub fn known_title(book: &Book) -> Option<Title> {
+    let english = language_index("en");
+    let is_known = book.signal.readers() >= WELL_READ
+        && book.main_language == Some(english)
+        && book.title.chars().all(|letter| letter.is_ascii() || !letter.is_alphabetic())
+        && !is_foreign_title(&book.title, english);
+    is_known.then(|| Title::of(&book.title))
+}
+
+/// Libraries give a volume the ISBNs of its whole set or only the name of its series.
+pub fn are_two_works(own: Option<&Title>, other: Option<&Title>) -> bool {
+    own.zip(other).is_some_and(|(own, other)| own.is_another(other))
 }
 
 /// What follows the main title: a subtitle, or whatever stands behind a colon.
@@ -253,8 +276,7 @@ fn outside_brackets(text: &str) -> String {
 struct Listed<'a> {
     title: Title,
     /// The title of the work itself, in any language.
-    own_title: Title,
-    readers: u32,
+    known_title: Option<Title>,
     series: String,
     subtitle: String,
     position: u16,
@@ -295,22 +317,15 @@ impl Listed<'_> {
             && is_one_person(self.name, other.name)
     }
 
-    /// Libraries give a volume the ISBNs of its whole set or only the name of its series.
-    fn is_another_work(&self, other: &Listed) -> bool {
-        let (own, others) = (&self.own_title, &other.own_title);
-        self.readers.min(other.readers) >= WELL_READ
-            && !own.is_like(others)
-            && !own.is_part_of(others)
-            && !others.is_part_of(own)
-    }
-
     fn is_twin_of(&self, other: &Listed, isbn_only: bool) -> bool {
         let positions = [self.position, other.position];
         let is_one_volume = positions.contains(&0) || positions[0] == positions[1];
         let is_one_subtitle = self.subtitle.is_empty()
             || other.subtitle.is_empty()
             || self.subtitle == other.subtitle;
-        if !is_one_volume || !is_one_subtitle || self.is_another_work(other) {
+        let are_two =
+            are_two_works(self.known_title.as_ref(), other.known_title.as_ref());
+        if !is_one_volume || !is_one_subtitle || are_two {
             return false;
         }
         let is_shared = |isbn: &&u32| other.isbns.binary_search(isbn).is_ok();
@@ -373,8 +388,7 @@ pub fn merge_duplicates(
         let known = author.and_then(|author| authors.get(author));
         let listed = Listed {
             title: Title::of(&entry.title),
-            own_title: Title::of(&book.title),
-            readers: book.signal.readers(),
+            known_title: known_title(book),
             series: Title::of(&entry.series).letters,
             subtitle: match_key(&book.subtitle),
             position: entry.series_position,
@@ -446,11 +460,22 @@ mod tests {
     }
 
     #[test]
+    fn only_english_titles_of_read_works_tell_them_apart() {
+        let is_known = |title: &str, readers| {
+            let mut book = Book { title: title.to_string(), ..Book::default() };
+            book.main_language = Some(language_index("en"));
+            book.signal.want = readers;
+            known_title(&book).is_some()
+        };
+        assert!(is_known("The Titan’s Curse", 50) && !is_known("The Titan’s Curse", 49));
+        assert!(!is_known("Ὀδύσσεια", 900) && !is_known("Метро 2033", 900));
+    }
+
+    #[test]
     fn read_volumes_with_the_isbns_of_their_set_stay_apart() {
-        let volume = |own_title: &str, readers| Listed {
+        let volume = |own_title: Option<&str>| Listed {
             title: Title::of("Percy Jackson"),
-            own_title: Title::of(own_title),
-            readers,
+            known_title: own_title.map(Title::of),
             series: String::new(),
             subtitle: String::new(),
             position: 0,
@@ -459,18 +484,19 @@ mod tests {
             birth: 0,
             isbns: &[1, 2],
         };
-        let third = volume("The Titan's Curse", 2000);
-        let is_twin = |title, readers| volume(title, readers).is_twin_of(&third, false);
-        assert!(!is_twin("The Last Olympian", 1700));
-        assert!(is_twin("The Last Olympian", 3) && is_twin("Titan's curse", 1700));
+        let is_twin = |own, other| volume(own).is_twin_of(&volume(other), false);
+        assert!(!is_twin(Some("The Last Olympian"), Some("The Titan's Curse")));
+        assert!(!is_twin(Some("Prelude to Foundation"), Some("Foundation")));
+        assert!(is_twin(None, Some("The Titan's Curse")));
+        assert!(is_twin(Some("Titan's curse"), Some("The Titan's Curse")));
+        assert!(is_twin(Some("Dune"), Some("Dune: The Graphic Novel")));
     }
 
     #[test]
     fn shortened_titles_need_their_author_and_most_isbns() {
         let book = |title: &str, isbns: &'static [u32], authors: &'static [u32]| Listed {
             title: Title::of(title),
-            own_title: Title::of(title),
-            readers: 0,
+            known_title: None,
             series: String::new(),
             subtitle: String::new(),
             position: 0,
@@ -587,8 +613,7 @@ mod tests {
         let listed =
             |title: &str, authors: &'static [u32], series: &str, position| Listed {
                 title: Title::of(title),
-                own_title: Title::of(title),
-                readers: 0,
+                known_title: None,
                 series: Title::of(series).letters,
                 subtitle: String::new(),
                 position,

@@ -5,7 +5,7 @@ use crate::dumps::{
     Authors, Book, FLAG_COVER, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, FLAG_SCAN,
 };
 use crate::dumps::{FLAG_CHOSEN, Facts, Signal, TitleRecord, Titles};
-use crate::duplicates::Tail;
+use crate::duplicates::{Tail, Title, are_two_works, known_title};
 use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
 use crate::parallel;
@@ -2975,14 +2975,21 @@ struct Volume {
     position: u16,
     is_named_as_series: bool,
     tail: Tail,
+    known_title: Option<Title>,
 }
 
 impl Volume {
+    fn is_another_work(&self, other: &Volume) -> bool {
+        are_two_works(self.known_title.as_ref(), other.known_title.as_ref())
+    }
+
     fn is_twin_of(&self, other: &Volume, is_brand: bool) -> bool {
         let is_unnumbered = self.position == 0 || other.position == 0;
         let is_named = !self.is_named_as_series && !other.is_named_as_series;
         let is_one_volume = self.position == other.position || is_unnumbered && is_named;
-        is_one_volume && self.tail.is_like(&other.tail, is_brand)
+        is_one_volume
+            && self.tail.is_like(&other.tail, is_brand)
+            && !self.is_another_work(other)
     }
 }
 
@@ -3051,6 +3058,7 @@ pub fn candidates(
             position: entry.series_position,
             is_named_as_series: title == series_key(&entry.series),
             tail: Tail::of(&entry.title, &book.subtitle),
+            known_title: known_title(book),
         };
         ((title, author), writer, volume)
     });
@@ -3064,7 +3072,7 @@ pub fn candidates(
     };
     let guarded = entries.iter().any(touched);
     let mut seen: HashMap<_, Vec<&Volume>> = HashMap::new();
-    let mut matched: HashMap<(String, &String, u16), (bool, u32)> = HashMap::new();
+    let mut matched: HashMap<(String, &String, u16), (bool, &Volume)> = HashMap::new();
     let mut aliases = Vec::new();
     let mut covers: HashMap<u32, u32> = HashMap::new();
     let mut known_entries = known.iter();
@@ -3079,11 +3087,13 @@ pub fn candidates(
         let writer = writer.as_ref().filter(|writer| guarded && !writer.is_empty());
         let writer = writer.filter(|_| !title.is_empty());
         let repeated = writer.and_then(|writer| {
-            let own = (touched(entry), volume.work);
+            let own = (touched(entry), volume);
             let first = matched.entry((title, writer, volume.position)).or_insert(own);
-            let is_repeated = first.1 != own.1 && (first.0 || own.0);
+            let is_repeated = first.1.work != volume.work
+                && (first.0 || own.0)
+                && !volume.is_another_work(first.1);
             first.0 |= own.0;
-            is_repeated.then_some(first.1)
+            is_repeated.then_some(first.1.work)
         });
 
         let Some(kept) = twin.or(repeated) else {
@@ -4304,6 +4314,20 @@ mod tests {
         number_volumes(&mut entries, &books);
         let titles = entries.each_ref().map(|entry| entry.title.as_str());
         assert_eq!(titles, ["Harbour 1", "Harbour 2", "Harbour", "Island", "Island"]);
+    }
+
+    #[test]
+    fn read_volumes_under_the_name_of_their_series_stay_apart() {
+        let volume = |work, known_title: &str| Volume {
+            work,
+            position: 0,
+            is_named_as_series: false,
+            tail: Tail::of("Percy Jackson", ""),
+            known_title: Some(Title::of(known_title)),
+        };
+        let third = volume(1, "The Titan's Curse");
+        assert!(!volume(2, "The Last Olympian").is_twin_of(&third, false));
+        assert!(volume(3, "Titan's Curse").is_twin_of(&third, false));
     }
 
     #[test]
