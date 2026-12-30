@@ -156,7 +156,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `scripts/extract.sh`, `scripts/bnf.py`, `scripts/oai.py` | downloading, harvesting and extracting the sources |
 | `scripts/marcxml.py` | converts sources without MARC records to MARCXML |
 | `scripts/harvard.py`, `scripts/ncl.py`, `scripts/ndl.py`, `scripts/vbk.sh`, `scripts/crossref.sh` | run by hand to renew the static files of Harvard, Taiwan, NDL, Latvia and Crossref |
-| `scripts/translate.py` | machine translations of descriptions, titles and bios, run by hand |
+| `scripts/translate.py` | machine translations of descriptions, titles and bios with Hy-MT3 on a graphics card, run by hand |
 | `scripts/openlibrary.sh`, `scripts/wikidata.sh`, `scripts/wikidata/` | Open Library dumps and Wikidata TSVs for the build |
 | `scripts/fuzz/` | fuzzing of the record parsers |
 | `docs/` | pipeline and file format |
