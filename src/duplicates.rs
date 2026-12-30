@@ -333,7 +333,13 @@ impl Listed<'_> {
         if !self.title.is_like(&other.title) {
             return !isbn_only && self.is_shortened(other, shared);
         }
-        let shares_isbn = shared > 0;
+        // One wrong ISBN must not join namesakes, like the two books `The Art of War`.
+        let is_unsigned = self.authors.is_empty() || other.authors.is_empty();
+        let shares_isbn = shared > 0
+            && (is_unsigned
+                || self.has_writer_of(other)
+                || !self.name.is_empty() && is_one_person(self.name, other.name)
+                || self.shares_most(other, shared));
         let is_named = |book: &Listed| {
             book.position == 0
                 || book.title.is_distinct() && book.series != book.title.letters
@@ -343,9 +349,13 @@ impl Listed<'_> {
         shares_isbn || !isbn_only && is_certain && self.has_writer_of(other)
     }
 
+    fn shares_most(&self, other: &Listed, shared: usize) -> bool {
+        shared * 2 > self.isbns.len().min(other.isbns.len())
+    }
+
     /// One wrong ISBN must not join a book with its sequel, so most have to be shared.
     fn is_shortened(&self, other: &Listed, shared: usize) -> bool {
-        shared * 2 > self.isbns.len().min(other.isbns.len())
+        self.shares_most(other, shared)
             && self.has_writer_of(other)
             && (self.title.is_part_of(&other.title)
                 || other.title.is_part_of(&self.title))
@@ -664,6 +674,11 @@ mod tests {
             ("Harbour", 8, 0, &[6]),
         ];
         assert_eq!(merged(books, "en"), [(11, 10), (15, 14)]);
+        let books: &[(&str, u32, u16, &[u32])] = &[
+            ("The Art of War", 7, 0, &[1, 2, 3, 4]),
+            ("The Art of War", 8, 0, &[4, 5, 6]),
+        ];
+        assert!(merged(books, "en").is_empty());
         let books: &[(&str, u32, u16, &[u32])] =
             &[("七つの大罪", 7, 0, &[]), ("七つの大罪", 7, 0, &[])];
         assert!(merged(books, "ja").is_empty());

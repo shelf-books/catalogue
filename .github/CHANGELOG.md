@@ -13,8 +13,8 @@ day of its build.
 - New sources: the list of books printed in Hong Kong, with about 47,000 new books, most of
   them Chinese and from 2017 or later, and the libraries of Montreal, with about 28,000
   French ones.
-- New source: Melinda, the union catalogue of Finland's libraries, with about 266,000 new
-  books, most of them in English, Swedish, Finnish and Russian.
+- New source: Melinda, the union catalogue of Finland's libraries, most of its new books
+  in Russian, Finnish, English and Swedish.
 - About 300,000 books are new from sources already in use, most of them in English. The
   Library of Congress and the national libraries of Sweden, Finland, Norway, Austria, Poland
   and Spain now also give their books in foreign languages, and Columbia all of its
@@ -65,6 +65,9 @@ day of its build.
   listed again, like *Prelude to Foundation* in French and *God Emperor of Dune* in Turkish.
 - Translations belong to the book their library names as the original, so Czech volumes of
   the Famous Five are no longer filed under the first one.
+- Books of one name by different authors stay apart, like *The Art of War* by Machiavelli
+  and by Sun Tzu. One wrong ISBN was enough to make them one.
+- About 70,000 Arabic books name their author as `خالد فهمي` instead of `فهمي، خالد`.
 
 ## 2026-12-27
 

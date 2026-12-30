@@ -6,6 +6,7 @@ use crate::dumps::{
     self, Authors, Book, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, LibraryCover,
 };
 use crate::dumps::{Facts, Isbns, LanguageSet, Scores, Signal, Titles};
+use crate::duplicates::Title;
 use crate::inventaire;
 use crate::linked;
 use crate::marc::{self, Marc};
@@ -958,7 +959,9 @@ impl Record {
         let specific = |key: &u64| !generic.contains(&(*key, self.language));
         let titles = self.joinable_titles(rarity);
         let mut keys: Vec<u64> = titles.map(|title| title_hash(&writer, title)).collect();
-        if self.volume > 0 && !writer.is_empty() && !self.compilation {
+        // Union catalogues number the volumes of one series in many ways.
+        let is_numbered = self.volume > 0 && !self.source.is_newcomer();
+        if is_numbered && !writer.is_empty() && !self.compilation {
             keys.push(self.volume_key(&writer));
         }
         let keys = keys.into_iter().filter(specific).map(local);
@@ -1681,15 +1684,24 @@ fn surname_words(last: &str) -> usize {
     words.filter(|word| !NAME_PARTICLES.contains(&word.as_str()) && word != "y").count()
 }
 
+const GIVEN_NAMES: usize = 4;
+/// Arabic names state the father and his fathers.
+const ARABIC_GIVEN_NAMES: usize = 10;
+
+fn is_arabic(text: &str) -> bool {
+    text.chars().any(|letter| ('\u{620}'..='\u{64a}').contains(&letter))
+}
+
 fn inverted(name: &str) -> String {
-    let Some((last, first)) = name.split_once(',') else {
+    let Some((last, first)) = name.split_once([',', '،']) else {
         return name.to_string();
     };
-    let first = first.trim_start();
+    let (last, first) = (last.trim_end(), first.trim_start());
     let suffix =
         NAME_SUFFIXES.contains(&first.trim_end_matches('.').to_lowercase().as_str());
-    let plausible = surname_words(last) <= 3 && first.split_whitespace().count() <= 4;
-    if first.is_empty() || first.contains(',') || suffix || !plausible {
+    let given = if is_arabic(first) { ARABIC_GIVEN_NAMES } else { GIVEN_NAMES };
+    let plausible = surname_words(last) <= 3 && first.split_whitespace().count() <= given;
+    if first.is_empty() || first.contains([',', '،']) || suffix || !plausible {
         return name.to_string();
     }
     format!("{first} {last}")
@@ -2399,6 +2411,42 @@ fn shared_isbns(records: &[Record]) -> HashSet<u32> {
     shared
 }
 
+fn have_one_title(record: &Record, other: &Record) -> bool {
+    let keys = |record: &Record| -> HashSet<u64> {
+        let titles = record.titles().chain(subtitled(&record.title));
+        titles.map(original_key).collect()
+    };
+    !keys(record).is_disjoint(&keys(other))
+        || Title::of(&record.title).is_like(&Title::of(&other.title))
+}
+
+/// Libraries describe a set under the title of its first volume, with the ISBNs of all.
+/// An ISBN stays with the volume that has it alone.
+fn drop_isbns_of_other_volumes(records: &mut [Record]) {
+    let mut volumes: Vec<(u32, u32)> = (0..)
+        .zip(records.iter())
+        .filter(|(_, record)| record.isbns.len() == 1 && !record.name.is_empty())
+        .map(|(index, record)| (record.isbns[0], index))
+        .collect();
+    volumes.sort_unstable();
+    let known: &[Record] = records;
+    let is_another = |record: &Record, isbn: u32| {
+        let start = volumes.partition_point(|volume| volume.0 < isbn);
+        let holders = volumes[start..].iter().take_while(|volume| volume.0 == isbn);
+        let holders = holders.map(|&(_, index)| &known[index as usize]);
+        let mut holders =
+            holders.filter(|other| other.language == record.language).peekable();
+        holders.peek().is_some() && holders.all(|other| !have_one_title(record, other))
+    };
+    let others = parallel::map(known, |record| -> Vec<u32> {
+        let isbns = record.isbns.iter().copied().filter(|_| record.isbns.len() > 1);
+        isbns.filter(|&isbn| is_another(record, isbn)).collect()
+    });
+    for (record, others) in records.iter_mut().zip(others) {
+        record.isbns.retain(|isbn| !others.contains(isbn));
+    }
+}
+
 fn drop_publisher_series(records: &mut [Record]) {
     let series_of =
         |record: &Record| (catalog::series_key(&record.series), record.language);
@@ -2997,6 +3045,7 @@ impl Library {
         for record in &mut records {
             record.isbns.retain(|isbn| !shared.contains(isbn));
         }
+        drop_isbns_of_other_volumes(&mut records);
         records.retain(|record| !record.isbns.is_empty());
         for record in &mut records {
             record.year = dumps::plausible_year(record.year, true, record.format);
@@ -5161,6 +5210,8 @@ mod tests {
             ("Sánchez Sánchez,Carlos", "Carlos Sánchez Sánchez"),
             ("Teng, Tais pseud. van Thijs Tengbergen", "Tais Teng"),
             ("Giraud,", "Giraud"),
+            ("ديورانت ، ول", "ول ديورانت"),
+            ("الفسوي, أبو يوسف يعقوب بن سفيان", "أبو يوسف يعقوب بن سفيان الفسوي"),
             ("Edward Steers, Jr.", "Edward Steers, Jr."),
             ("One Two Three Four, Given", "One Two Three Four, Given"),
         ] {
@@ -5340,6 +5391,39 @@ mod tests {
         let first = held(Source::Bnf, "Le voleur de foudre", 1);
         let second = held(Source::Banq, "La mer des monstres", 2);
         assert_eq!(group_count(vec![first, second]), 0);
+    }
+
+    #[test]
+    fn sets_with_the_isbns_of_their_volumes_do_not_join_them() {
+        let held = |source: Source, title: &str, isbns: &[u32]| Record {
+            source,
+            id: source.local_id(title),
+            identifier: format!("{source:?}:{title}"),
+            language: Source::Fennica.language(),
+            isbns: isbns.to_vec(),
+            ..shelf_record(1, title, "Camilla Läckberg")
+        };
+        let mermaid = held(Source::Fennica, "Merenneito", &[951_208_353]);
+        let keeper = held(Source::Fennica, "Majakanvartija", &[951_208_808]);
+        let set = held(Source::Melinda, "Merenneito", &[951_208_353, 951_208_808]);
+        assert_eq!(group_count(vec![mermaid, keeper, set]), 2);
+    }
+
+    #[test]
+    fn union_catalogues_do_not_join_volumes_by_their_number() {
+        let held = |source: Source, title: &str, isbn: u32, volume: u16| Record {
+            source,
+            id: source.local_id(&format!("{title} {volume}")),
+            identifier: format!("{source:?}:{title} {volume}"),
+            language: Source::Libris.language(),
+            isbns: vec![isbn],
+            series: "Tintins äventyr".to_string(),
+            volume,
+            ..shelf_record(1, title, "Hergé")
+        };
+        let weapon = held(Source::Libris, "Det hemliga vapnet", 916_384_046, 18);
+        let ear = held(Source::Melinda, "Det sönderslagna örat", 915_100_107, 18);
+        assert_eq!(group_count(vec![weapon, ear]), 2);
     }
 
     #[test]
