@@ -16,8 +16,10 @@ build job:           Open Library dumps + extracts + Wikidata + Gutenberg
 
 Sources with a fetchable origin are downloaded from it. Static sources, the ones that cannot
 be fetched again (harvests, crawls, old dumps, origins that block automated downloads), are
-served from <https://dl.shlf.bid/sources/>. Files over 256 MiB are stored there as
-`<file>.000`, `<file>.001`, …, listed in `SHA256SUMS`; `extract.sh` joins them.
+served from <https://dl.shlf.bid/sources/>, which redirects to the release
+[`sources`](https://github.com/shelf-books/catalogue/releases/tag/sources), so that release must
+stay. Files over 256 MiB are stored there as `<file>.000`, `<file>.001`, …, listed in
+`SHA256SUMS`; `extract.sh` joins them.
 
 | Source | Extract | Licence | Origin |
 | --- | --- | --- | --- |
