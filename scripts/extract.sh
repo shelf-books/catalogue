@@ -226,6 +226,9 @@ case $source in
   crossref)
     static crossref.jsonl.gz
     extract "$PWD/crossref.jsonl.gz" crossref ;;
+  melinda)
+    static melinda.xml.gz
+    extract "$PWD/melinda.xml.gz" melinda ;;
   libris)
     selection='https://libris.kb.se/api/emm/full?download=.ndjsonld.gz&selection=type'
     [ -s libris-instances.ndjsonld.gz ] ||

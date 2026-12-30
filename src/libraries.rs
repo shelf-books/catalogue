@@ -362,6 +362,7 @@ pub enum Source {
     Hongkong,
     Montreal,
     Crossref,
+    Melinda,
 }
 
 pub const DNB_COVER: u8 = 1;
@@ -369,7 +370,7 @@ const DIGAR_COVER: u8 = 2;
 const ISBN_COVER: u8 = 3;
 const BOOKBITES_COVER: u8 = 4;
 
-const NAMES: [(&str, Source); 56] = [
+const NAMES: [(&str, Source); 57] = [
     ("dnb", Source::Dnb),
     ("erb", Source::Erb),
     ("libris", Source::Libris),
@@ -426,6 +427,7 @@ const NAMES: [(&str, Source); 56] = [
     ("hongkong", Source::Hongkong),
     ("montreal", Source::Montreal),
     ("crossref", Source::Crossref),
+    ("melinda", Source::Melinda),
 ];
 
 pub const ID_RANGES: [(Source, u32, u32); 39] = [
@@ -508,7 +510,7 @@ impl Source {
             Source::Bnp | Source::Eisbn => "pl",
             Source::Nkp | Source::Skc => "cs",
             Source::Nlk => "ko",
-            Source::Fennica => "fi",
+            Source::Fennica | Source::Melinda => "fi",
             Source::Bnf | Source::SwissFr | Source::Banq | Source::HbzFr => "fr",
             Source::Montreal => "fr",
             Source::Bnb => "en",
@@ -580,6 +582,7 @@ impl Source {
                 | Source::Hongkong
                 | Source::Montreal
                 | Source::Crossref
+                | Source::Melinda
         )
     }
 
@@ -683,7 +686,7 @@ impl Source {
             Source::Ufg | Source::Taiwan => b"</record>",
             Source::Rome | Source::Greek | Source::Madrid => b"</record>",
             Source::Gencat => b"</record>",
-            Source::Vbk | Source::Piedmont => b"</record>",
+            Source::Vbk | Source::Piedmont | Source::Melinda => b"</record>",
             Source::Hongkong | Source::Montreal => b"</record>",
             Source::BnPt => b"</mx:record>",
             Source::Bnp | Source::Bnf | Source::Bne => b"\x1d",
@@ -779,6 +782,10 @@ impl Source {
             Source::Ndl => linked::ndl_record(text()?),
             Source::HbzDe | Source::HbzFr => linked::hbz_record(text()?, self),
             Source::Crossref => linked::crossref_record(text()?),
+            Source::Melinda => {
+                let own = marc::numbered_book(text()?, "")?;
+                marc::shared_record(Marc::xml(own), self, &marc::FENNICA)
+            }
             Source::SwissDe | Source::SwissFr | Source::SwissIt => {
                 marc::marc21_record(&Marc::xml(text()?), self, &marc::UNION)
             }
@@ -6222,7 +6229,7 @@ mod tests {
         let title = ("245", &[('a', "Der Ruf der Farm")][..]);
         for name in [
             "hathi", "doab", "eisbn", "taiwan", "rome", "greek", "madrid", "gencat",
-            "vbk", "piedmont", "hongkong", "montreal",
+            "vbk", "piedmont", "hongkong", "montreal", "melinda",
         ] {
             let source = Source::named(name).expect("source");
             let german = DANISH.replace("dan", "ger");

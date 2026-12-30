@@ -6,7 +6,7 @@
 
 Date windows are harvested in parallel: a window with more than one page splits in
 halves down to an hour, and a window whose pages fail starts over, since its
-resumption token may have expired.
+resumption token may have expired. A window that always fails splits down to a second.
 """
 
 import argparse
@@ -55,6 +55,11 @@ def stamp(moment):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def halves(start, end):
+    middle = start + (end - start) // SECOND // 2 * SECOND
+    return [(start, middle), (middle + SECOND, end)]
+
+
 class Harvest:
     def __init__(self, arguments, output):
         self.arguments = arguments
@@ -81,8 +86,7 @@ class Harvest:
             query["set"] = self.arguments.set
         found, token = self.page(query)
         if token and end - start > SMALLEST:
-            middle = start + (end - start) / 2
-            return [(start, middle), (middle + SECOND, end)]
+            return halves(start, end)
         while token:
             more, token = self.page({"verb": "ListRecords", "resumptionToken": token})
             found.extend(more)
@@ -90,13 +94,14 @@ class Harvest:
         return []
 
     def attempted(self, start, end):
-        for attempt in range(WINDOW_ATTEMPTS):
+        for _ in range(WINDOW_ATTEMPTS):
             try:
                 return self.window(start, end)
             except RuntimeError:
-                if attempt == WINDOW_ATTEMPTS - 1:
-                    raise
-        return []
+                print(f"{stamp(start)} to {stamp(end)} failed", flush=True)
+        if end - start <= SECOND:
+            raise RuntimeError(f"{stamp(start)} cannot be harvested")
+        return halves(start, end)
 
 
 def main():
@@ -121,8 +126,8 @@ def main():
                     pending, return_when=concurrent.futures.FIRST_COMPLETED
                 )
                 for future in done:
-                    halves = future.result()
-                    pending |= {pool.submit(harvest.attempted, *half) for half in halves}
+                    parts = future.result()
+                    pending |= {pool.submit(harvest.attempted, *part) for part in parts}
     os.replace(partial, arguments.output)
     print(f"{harvest.kept} records", flush=True)
 
