@@ -6,7 +6,7 @@ use crate::dumps::{
     self, Authors, Book, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, LibraryCover,
 };
 use crate::dumps::{Facts, Isbns, LanguageSet, Scores, Signal, Titles};
-use crate::duplicates::Title;
+use crate::duplicates::{Title, known_title};
 use crate::inventaire;
 use crate::linked;
 use crate::marc::{self, Marc};
@@ -3331,6 +3331,18 @@ impl Library {
         })
     }
 
+    /// Open Library names some works by a translation, `La meta` for `The Goal`. That is no
+    /// other title than the one a record states.
+    fn is_comparable(&self, book: &Book, group: usize) -> bool {
+        let languages = self.members(group).map(|record| &record.original_language);
+        let stated = most_common(languages.filter(|language| !language.is_empty()));
+        let stated = stated.and_then(|language| catalog::target_language(language));
+        let stated = stated.unwrap_or(crate::language_index("en"));
+        catalog::is_mostly_latin(&book.title)
+            && (known_title(book).is_some()
+                || !catalog::is_foreign_title(&book.title, stated))
+    }
+
     /// The work each group belongs to: of those claiming it the one with the title it
     /// states, else with its ISBNs, else with the most readers. Open Library has the ISBNs
     /// of many translations under a stray copy nobody reads.
@@ -3343,8 +3355,11 @@ impl Library {
             let claimed =
                 book.claim.as_ref().map_or(0.0, |claim| claim.scores.of(language));
             let readers = book.signal.readers();
-            let is_original = readers >= TITLE_READERS
-                && self.is_original_of(book, group as usize, authors);
+            let group = group as usize;
+            let is_unclear =
+                by_isbn && readers >= ISBN_READERS && !self.is_comparable(book, group);
+            let is_original = is_unclear
+                || readers >= TITLE_READERS && self.is_original_of(book, group, authors);
             (
                 is_original,
                 by_isbn && readers >= ISBN_READERS && !is_original,
@@ -4722,6 +4737,10 @@ mod tests {
         assert_eq!(winner(book(42, "The Last Straw", 30), famous), [Some(1)]);
         famous = book(99, "The Last Straw", 9000);
         assert_eq!(winner(book(42, "The Last Straw", 150), famous), [Some(1)]);
+        let copy = || book(99, "The Last Straw", 60);
+        assert_eq!(winner(book(42, "Cabin Fever", 993), copy()), [Some(1)]);
+        assert_eq!(winner(book(42, "La gota que colma el vaso", 993), copy()), [Some(0)]);
+        assert_eq!(winner(book(42, "Последняя капля", 993), copy()), [Some(0)]);
     }
 
     #[test]
