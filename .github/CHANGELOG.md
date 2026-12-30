@@ -4,6 +4,11 @@ What changed in the [catalogue releases](https://github.com/shelf-books/catalogu
 for the website, the app and everyone else who uses the data. A release is named after the
 day of its build.
 
+## Unreleased
+
+- Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
+  use. About 330,000 more books are to get a description in their own language.
+
 ## 2026-12-30
 
 - The catalogue holds 21.6 million editions, 1.8 million more than the last release, and
