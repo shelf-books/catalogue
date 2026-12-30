@@ -7,7 +7,7 @@ day of its build.
 ## Unreleased
 
 - Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
-  use. About 330,000 more books are to get a description in their own language.
+  use. About 326,000 more descriptions are to be translated, for 247,000 books.
 
 ## 2026-12-30
 
