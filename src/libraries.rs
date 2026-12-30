@@ -1232,6 +1232,23 @@ pub fn capitalized(text: &str) -> String {
     })
 }
 
+/// `Crimson River | Die Edens 5 |` → `Crimson River`: German publishers put advertising
+/// after the title. `Gnam gnam|` is a misread `!`, and `Flash | back` a title.
+pub fn without_advertising(title: &str) -> String {
+    let head = title.strip_suffix('|').unwrap_or_default();
+    if head.ends_with(char::is_alphabetic) && !head.contains('|') {
+        return format!("{head}!");
+    }
+    let bare = title.trim_matches([' ', '|']);
+    let parts = bare.split_once(" | ").filter(|(_, tail)| {
+        let is_guide = STUDY_GUIDES.iter().any(|word| tail.contains(word));
+        !is_guide && (tail.contains(' ') || title.ends_with('|'))
+    });
+    parts.map_or(bare, |(head, _)| head.trim_end()).to_string()
+}
+
+const STUDY_GUIDES: [&str; 4] = ["Summary", "Analysis", "Takeaways", "Study Guide"];
+
 pub fn without_series(title: &str, series: &str) -> String {
     let head = title.get(..series.len()).unwrap_or_default();
     let rest = &title[head.len()..];
@@ -3036,6 +3053,9 @@ impl Library {
             let key = |record: &Record| (record.source, record.id);
             (key(left), &left.identifier).cmp(&(key(right), &right.identifier))
         });
+        for record in records.iter_mut().filter(|record| record.title.contains('|')) {
+            record.title = without_advertising(&record.title);
+        }
         records.dedup_by(|later, earlier| {
             let key = |record: &Record| (record.source, record.id);
             key(later) == key(earlier) && later.identifier == earlier.identifier
@@ -5235,6 +5255,22 @@ mod tests {
             ("One Two Three Four, Given", "One Two Three Four, Given"),
         ] {
             assert_eq!(normalized_name(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn advertising_after_a_title_is_left_out() {
+        for (raw, expected) in [
+            ("Crimson River | Die Edens 5 |", "Crimson River"),
+            ("Reif trifft jung | Erotische Geschichten", "Reif trifft jung"),
+            ("Good to Great | Analysis & Review", "Good to Great | Analysis & Review"),
+            ("Reunions, y'en a marre |", "Reunions, y'en a marre"),
+            ("Gnam gnam|", "Gnam gnam!"),
+            ("Flash | back", "Flash | back"),
+            ("Viel|seitig 5", "Viel|seitig 5"),
+            ("Quiet Harbours", "Quiet Harbours"),
+        ] {
+            assert_eq!(without_advertising(raw), expected);
         }
     }
 

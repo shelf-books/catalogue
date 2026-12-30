@@ -908,8 +908,8 @@ pub fn target_language(key: &str) -> Option<usize> {
 }
 
 pub fn edition_title(title: &str, subtitle: &str) -> String {
-    let (title, subtitle) =
-        (&libraries::sanitized(title), &libraries::sanitized(subtitle));
+    let title = &libraries::without_advertising(&libraries::sanitized(title));
+    let subtitle = &libraries::sanitized(subtitle);
     if title.len() > MAX_TITLE_BYTES {
         return String::new();
     }
@@ -2354,7 +2354,9 @@ fn listed_series(alternate: &str, title: &str) -> Option<(String, u16)> {
 }
 
 fn tidy_title(title: &str) -> String {
-    let mut title = without_accession_number(&libraries::sanitized(title));
+    let mut title = without_accession_number(&libraries::without_advertising(
+        &libraries::sanitized(title),
+    ));
     for tag in EDITION_TAGS {
         if let Some(start) = title.to_ascii_lowercase().find(tag) {
             title.replace_range(start..start + tag.len(), "");

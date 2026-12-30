@@ -67,6 +67,8 @@ day of its build.
   the Famous Five are no longer filed under the first one.
 - Books of one name by different authors stay apart, like *The Art of War* by Machiavelli
   and by Sun Tzu. One wrong ISBN was enough to make them one.
+- About 4,500 titles, most of them German, end before the advertising behind them, so
+  `Crimson River | Die Edens 5 |` is `Crimson River`.
 - About 70,000 Arabic books name their author as `خالد فهمي` instead of `فهمي، خالد`.
 
 ## 2026-12-27
