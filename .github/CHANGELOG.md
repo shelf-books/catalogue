@@ -59,6 +59,10 @@ day of its build.
 - Publishers lose the quotes around their name, so `"Nauka"` and `Nauka` are one.
 - Books titled only `Tome 1` have the name of their series.
 - `Praca Zbiorowa`, `Vários`, `Not Available` and other placeholders are no authors.
+- Volumes named like their series, or in libraries with the ISBNs of the whole set, are
+  listed again, like *Prelude to Foundation* in French and *God Emperor of Dune* in Turkish.
+- Translations belong to the book their library names as the original, so Czech volumes of
+  the Famous Five are no longer filed under the first one.
 
 ## 2026-12-27
 
