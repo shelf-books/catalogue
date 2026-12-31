@@ -13,6 +13,8 @@ day of its build.
   English or French ones, and titles lose leftover markup like `<br/>` and `&prime;`.
 - Many Chinese, Korean, Greek and other books known only by a title in Latin letters have
   their real one, from the libraries.
+- Pride and Prejudice is no longer called "Lit for Little Hands": books lose a subtitle
+  that belongs to one of their editions, like "Large Print" or "Library Edition".
 - All books can be downloaded as JSON Lines, in the releases named `export-<date>`. The
   [fields](https://github.com/shelf-books/catalogue/blob/main/docs/format.md#json-export)
   are documented.

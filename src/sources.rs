@@ -153,6 +153,38 @@ fn edition_subtitle<'a>(
     most.map_or("", |(subtitle, _)| subtitle)
 }
 
+const EDITION_WORDS: usize = 5;
+const CLASSIC_EDITIONS: usize = 100;
+
+/// Whether a subtitle tells of one edition, like `Large Print` or `Library Edition`.
+fn is_of_edition(key: &str) -> bool {
+    let kinds = ["large print", "box set", "boxed set", "annotated", "unabridged"];
+    let is_short = key.split(' ').count() <= EDITION_WORDS;
+    is_short && (key.ends_with(" edition") || kinds.iter().any(|kind| key.contains(kind)))
+}
+
+/// Whether a subtitle is the book's, as Open Library often has that of a single edition:
+/// a tenth of the editions must have it, of a classic a quarter, as whole imports of
+/// reprints share a wrong one.
+fn is_own_subtitle(titles: &Titles, language: usize, book: &Book) -> bool {
+    let key = catalog::title_key(&book.subtitle, &[]);
+    if is_of_edition(&key) || key == catalog::title_key(&book.title, &[]) {
+        return false;
+    }
+    let local = titles.of(book.work).iter().filter(|record| {
+        usize::from(record.language) == language && !titles.title(record).is_empty()
+    });
+    let states = |text: &str| catalog::title_key(text, &[]).contains(&key);
+    let (mut editions, mut stating) = (0, 0);
+    for record in local {
+        editions += 1;
+        let is_stated = states(titles.subtitle(record)) || states(titles.title(record));
+        stating += usize::from(is_stated);
+    }
+    let share = if editions < CLASSIC_EDITIONS { 10 } else { 4 };
+    stating.max(1) * share >= editions
+}
+
 fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> {
     let series_names: HashSet<String> = selection
         .series
@@ -171,7 +203,11 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
             let (title, contents) = catalog::title_and_contents(&entry.title);
             let names_a_series = chosen.series.is_none()
                 && series_names.contains(&catalog::title_key(title, &[]));
-            let subtitle = match retitled || foreign || book.subtitle.is_empty() {
+            let is_missing = retitled
+                || foreign
+                || book.subtitle.is_empty()
+                || !is_own_subtitle(job.titles, job.language, book);
+            let subtitle = match is_missing {
                 true => contents,
                 false => &book.subtitle,
             };
@@ -1113,6 +1149,32 @@ mod tests {
         titles.sort();
         assert_eq!(edition_subtitle(&titles, 0, 7, "Lantern"), "A Pop-Up Guide");
         assert_eq!(edition_subtitle(&titles, 0, 7, "Lantern Days"), "");
+    }
+
+    #[test]
+    fn subtitles_of_single_editions_are_not_the_books() {
+        let is_own = |subtitle: &str, stating: usize, editions: usize| {
+            let mut titles = Titles::default();
+            let separator = catalog::SUBTITLE_SEPARATOR;
+            for edition in 0..editions {
+                let own = format!("Lantern{separator}{subtitle}");
+                let title = if edition < stating { &own } else { "Lantern" };
+                titles.add((7, 0), title, ("", 0), 2018);
+            }
+            titles.sort();
+            let (title, subtitle) = ("Lantern".to_string(), subtitle.to_string());
+            is_own_subtitle(
+                &titles,
+                0,
+                &Book { work: 7, title, subtitle, ..Book::default() },
+            )
+        };
+        assert!(is_own("A Tale of the Pier", 1, 9) && is_own("A Novel", 12, 80));
+        assert!(!is_own("A Tale of the Pier", 1, 11));
+        assert!(!is_own("Lit for Little Hands", 46, 374));
+        assert!(is_own("or, The Pier", 104, 374));
+        assert!(!is_own("Large Print", 9, 9) && !is_own("[Library Edition]", 1, 2));
+        assert!(!is_own("lantern", 3, 3));
     }
 
     #[test]

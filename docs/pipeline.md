@@ -157,6 +157,8 @@ only those languages' libraries and books are in memory.
    Cartons and displays for bookshops are no books, and credits like `/ hrsg. von …` or
    labels like `Band 30` no titles. A trilogy or omnibus in one volume is a book once five
    people have read it.
+   A subtitle is kept if a tenth of the editions have it, a quarter from 100 editions on,
+   and it does not name an edition (`Large Print`).
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
    titles, a typo, which never changes the first letter of a word, and when they share an ISBN or an author. Their volume numbers must not
