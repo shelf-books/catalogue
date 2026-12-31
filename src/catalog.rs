@@ -1965,7 +1965,7 @@ pub fn is_own_script(text: &str, language: usize) -> bool {
 }
 
 /// Whether `text` lacks the script of a language that has one; Serbian takes Latin too.
-fn lacks_own_script(text: &str, language: usize) -> bool {
+pub fn lacks_own_script(text: &str, language: usize) -> bool {
     has_own_script(language)
         && LANGUAGES[language] != "sr"
         && !is_own_script(text, language)

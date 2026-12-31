@@ -1248,7 +1248,9 @@ impl Titles {
         records.any(|record| {
             let title = self.title(record);
             let named = catalog::series_key(title) == catalog::series_key(series);
-            !named && !catalog::is_foreign_title(title, language)
+            !named
+                && !catalog::is_foreign_title(title, language)
+                && !catalog::lacks_own_script(title, language)
         })
     }
 
@@ -1673,6 +1675,12 @@ fn written_title(title: String, language: u8) -> String {
     marked_cyrillic(&title, code).unwrap_or(title)
 }
 
+/// Whether the title is in Latin letters, though its language has its own.
+fn is_transcribed(title: &str, language: u8) -> bool {
+    let language = usize::from(language);
+    language < LANGUAGE_COUNT && catalog::lacks_own_script(title, language)
+}
+
 fn edition_flags(edition: &Value) -> u16 {
     let readable = !tags::is_unreadable(text(edition, "physical_format"));
     let has_isbn = has_items(edition, "isbn_13") || has_items(edition, "isbn_10");
@@ -1754,13 +1762,17 @@ fn edition_from(
     let covers = array(edition, "covers").filter_map(Value::as_i64);
     let language = first_language(&facts.language_editions);
     let title = catalog::edition_title(text(edition, "title"), text(edition, "subtitle"));
+    let title = written_title(title, language);
+    if is_transcribed(&title, language) {
+        facts.flags &= !FLAG_TRADE;
+    }
     Some(Edition {
         work,
         facts,
         cover,
         special: is_special(edition),
         scanned: edition.get("ocaid").is_some(),
-        title: written_title(title, language),
+        title,
         series: release::all_series(&strings(edition, "series").collect::<Vec<_>>()),
         publisher: publisher_key(edition),
         imprint: strings(edition, "publishers").next().unwrap_or_default().to_string(),
@@ -2314,6 +2326,28 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transcribed_titles_are_not_of_the_trade() {
+        let is_trade = |title: &str, language: &str| {
+            let edition = serde_json::json!({
+                "works": [{"key": "/works/OL7W"}],
+                "languages": [{"key": format!("/languages/{language}")}],
+                "title": title, "isbn_13": ["9780306406157"],
+                "number_of_pages": 224, "publishers": ["Harbour Press"],
+            });
+            let read = edition_from(
+                &edition,
+                &Shapes::default(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &Redirects::default(),
+            );
+            read.expect("edition").facts.has(FLAG_TRADE)
+        };
+        assert!(is_trade("海港的灯", "chi") && is_trade("Harbour Lights", "eng"));
+        assert!(!is_trade("Hai gang de deng", "chi"));
+    }
+
     #[test]
     fn only_whole_books_with_an_isbn_are_of_the_trade() {
         let is_trade = |pages: u16, publisher: &str, isbn: &str| {

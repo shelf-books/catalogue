@@ -145,6 +145,8 @@ only those languages' libraries and books are in memory.
    most unread works are self-published or reprints on demand. Books of any year are listed
    without a reader or cover if one edition has an ISBN, 48 or more pages and such a
    publisher that is no office, university or association either, unless it is a press.
+   A title in Latin letters does not count if the language has its own (`Hai gang de deng`).
+   The title of a library in the right script replaces one like that.
 3. **Titles.** The title of the language's editions, else a Wikidata label, else the
    original; the original goes into the alternate title. The label also replaces a title that
    is untranslated, romanised, without its accents, followed by a number, on a single edition,

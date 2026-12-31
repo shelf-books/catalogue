@@ -11,6 +11,8 @@ day of its build.
 - About 50,000 books that were dated later than their own editions have the right year.
 - Books in Cyrillic, Arabic, Chinese and other scripts are no longer listed as German,
   English or French ones, and titles lose leftover markup like `<br/>` and `&prime;`.
+- Many Chinese, Korean, Greek and other books known only by a title in Latin letters have
+  their real one, from the libraries.
 - All books can be downloaded as JSON Lines, in the releases named `export-<date>`. The
   [fields](https://github.com/shelf-books/catalogue/blob/main/docs/format.md#json-export)
   are documented.
