@@ -22,6 +22,7 @@ const USAGE: &str = "usage:
 [--languages en,de,...] [--parallel <languages>] [--translations <dir>]... [--work <dir>]
   catalogue extract <output>.records.gz <name>=<file>[,<file>]...
   catalogue app <books dir> <output dir> <url> <earlier ranks dir> <edits.jsonl>
+  catalogue export <books dir> <output dir>
   catalogue check <dir>";
 
 fn usage() -> ! {
@@ -194,6 +195,12 @@ fn app(books: &Path, output: &Path, url: &str, earlier: &Path, corrections: &Pat
     statistics::check(&counts, output, earlier);
 }
 
+fn export(directory: &Path, output: &Path) {
+    let books = books::Books::open(directory).expect("open books.bin");
+    let count = timed("export", || catalogue::export::export(&books, output));
+    eprintln!("{} books as JSON", count.expect("write the export"));
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
@@ -203,6 +210,9 @@ fn main() {
             let [books, output, earlier, edits] =
                 [1, 2, 4, 5].map(|at| Path::new(&arguments[at]));
             app(books, output, &arguments[3], earlier, edits)
+        }
+        Some("export") if arguments.len() == 3 => {
+            export(Path::new(&arguments[1]), Path::new(&arguments[2]))
         }
         Some("check") if arguments.len() == 2 => check(Path::new(&arguments[1])),
         _ => usage(),

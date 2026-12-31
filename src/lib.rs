@@ -11,6 +11,7 @@ pub mod dumps;
 pub mod duplicates;
 pub mod edits;
 pub mod enrichment;
+pub mod export;
 pub mod indic;
 pub mod inventaire;
 pub mod libraries;

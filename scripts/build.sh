@@ -41,6 +41,7 @@ done
   --gutenberg work/static/gutenberg.rdf.gz --translations work/translations \
   "${libraries[@]}" --release "$release" --output output --work work/build
 "$catalogue" check output
+"$catalogue" export output export
 
 # Ranks of the releases apps still use.
 for earlier in 2026-12-03-1 2026-12-12 2026-12-13 2026-12-13-4 2026-12-23; do

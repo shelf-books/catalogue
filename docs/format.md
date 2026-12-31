@@ -76,6 +76,32 @@ their own. `ids` and `author_ids` lead from public ids to them.
 Cover sources: 1 DNB (by ISBN), 2 DIGAR (file id), 3 Open Library by ISBN, 4 BookBites (by
 ISBN), 5 Open Library cover id.
 
+## JSON export
+
+`books-<language>-<number>.jsonl.gz` hold the same books without the search index, one JSON
+object per line. Unknown values are `null` or an empty list. The data keeps the licence of
+its [source](pipeline.md#sources), so credit the sources if you pass it on.
+
+| Field | Value |
+| --- | --- |
+| `id` | number of the book, the same in every language and release |
+| `language` | language of the line, a book has one line per language |
+| `title`, `subtitle`, `original_title` | text |
+| `authors` | `id` and `name` of each |
+| `translators` | names |
+| `year` | when the book first came out |
+| `series` | `name` and `position` |
+| `description`, `description_is_machine_translated` | text, true or false |
+| `tags` | genres, subjects and themes |
+| `isbns` | ISBN-13 of the best known editions |
+| `identifiers` | records elsewhere as `source:id`, like `ol:OL893415W` |
+| `readers`, `ratings`, `rating` | counts, and the mean up to 5 |
+| `editions` | `isbn`, `year`, `publisher`, `pages`, `formats` and `language` of each |
+
+```sh
+zcat books-en-*.jsonl.gz | jq --raw-output 'select(.series.name == "Discworld") | .title'
+```
+
 ## Example
 
 The most popular books with a word in the title or by an author:

@@ -67,7 +67,7 @@ build() {
   use_token
   check_run "$run"
   add_swap
-  rm -rf output app done work/artifacts work/extracts work/wikidata work/build
+  rm -rf output app export done work/artifacts work/extracts work/wikidata work/build
   mkdir -p work/extracts work/openlibrary
 
   release=$(date -u +%F)
@@ -101,6 +101,13 @@ upload() {
     --notes "$(notes_of "$release")" --draft output/books.* app/*.bin app/*.json
   gh release edit "catalogue-$release" --draft=false --latest
   echo "published catalogue-$release"
+  # A release of its own, as dl.shlf.bid mirrors every file of the others.
+  gh release create "export-$release" --title "Books as JSON $release" --draft \
+    --notes "The books of catalogue-$release, one per line. Fields: docs/format.md.
+Sources and their licences, to credit when passing the data on: docs/pipeline.md." \
+    export/*.jsonl.gz
+  gh release edit "export-$release" --draft=false --latest=false
+  echo "published export-$release"
 }
 
 "$@"

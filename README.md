@@ -2,12 +2,14 @@
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18795/badge)](https://www.bestpractices.dev/projects/18795)
 
-Builds the book data behind [shlf.bid](https://shlf.bid) and the
-[Shelf](https://github.com/shelf-books/android) app, from open library data.
+Builds one of the largest open book catalogues, over 20 million works in 33 languages, from
+open library data. [shlf.bid](https://shlf.bid) and the
+[Shelf](https://github.com/shelf-books/android) app run on it.
 
 ```
 book sources + machine translations  ->  books.bin         (website, servers)
 books.bin                            ->  app catalogues    (phones)
+books.bin                            ->  JSON Lines        (everyone else)
 ```
 
 Every build starts from the sources alone. No build reads an earlier one, and ids stay the
@@ -113,6 +115,17 @@ Reads a books.bin and writes, per language, a core, genre packs and ranks, plus
 [App catalogues](docs/pipeline.md#app-catalogues) for how books are chosen and split, and
 [docs/app.md](docs/app.md) for the releases the app depends on.
 
+### Export the books as JSON
+
+```sh
+catalogue export <books dir> <output dir>
+```
+
+Writes every book as gzipped JSON Lines, 250,000 per file: `books-en-00.jsonl.gz`. The files
+of each build are in the [releases](https://github.com/shelf-books/catalogue/releases) named
+`export-<date>`, from the next build on. [docs/format.md](docs/format.md#json-export) lists
+the fields.
+
 ### Check a database
 
 ```sh
@@ -147,6 +160,7 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 | `src/translations.rs` | adding machine translations |
 | `src/model.rs`, `src/write.rs`, `src/database.rs` | the books.bin model, its writer and parts |
 | `books/` | the `books` crate: reads books.bin (mapping, rows, ids, ISBNs, authors, series, search) |
+| `src/export.rs` | the books as JSON Lines |
 | `src/edits.rs` | corrections made on shlf.bid, for the app catalogues |
 | `src/app.rs`, `src/segment.rs`, `src/reader.rs` | app catalogues, their writer and a reader that mirrors the app |
 | `src/dumps.rs`, `src/catalog.rs`, `src/release.rs`, `src/tags.rs`, `src/search.rs` | Open Library dumps, book selection, series, tags, search terms |
