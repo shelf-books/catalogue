@@ -7,6 +7,9 @@ day of its build.
 ## Unreleased
 
 - Editions have their number of pages, from Open Library and the library records.
+- Books whose titles differ in one similar word are no longer joined, like The Elements of
+  Deductive Logic and of Inductive Logic, or Principles of Macroeconomics and of
+  Microeconomics.
 - Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
   use. About 326,000 more descriptions are to be translated, for 247,000 books.
 
