@@ -5007,6 +5007,35 @@ mod tests {
     }
 
     #[test]
+    fn library_titles_replace_transcribed_ones() {
+        let language = crate::language_index("zh");
+        let record = Record {
+            source: Source::Bnb,
+            id: Source::Bnb.local_id("1"),
+            language,
+            isbns: vec![straw_isbn()],
+            title: "海港的灯".to_string(),
+            name: "Jeff Kinney".to_string(),
+            author: Source::Bnb.author_id("Jeff Kinney"),
+            ..Record::default()
+        };
+        let mut library = Library::from_records(vec![record]);
+        library.match_editions(&Isbns::from_rows(vec![(42, 0, straw_isbn())]));
+        let mut authors = Authors::default();
+        authors.add(7, "Jeff Kinney");
+        let mut titles = Titles::default();
+        titles.add((42, language as u8), "Hai gang de deng", ("", 0), 2009);
+        let mut book =
+            claimed(&library, open_library_book(42, "Hai gang de deng", 7), &authors);
+        book.claim.as_mut().expect("claim").eligible.insert(language);
+        let run = titled_run(&library, vec![book], titles);
+        let (entries, _) =
+            catalog::candidates(&run.books, &run.titles, &authors, language);
+        let titles: Vec<&str> = entries.iter().map(|entry| &entry.title[..]).collect();
+        assert_eq!(titles, ["海港的灯"]);
+    }
+
+    #[test]
     fn eponymous_series_opener_keeps_title() {
         let title = "The Mysterious Benedict Society";
         let labelled =
