@@ -869,6 +869,8 @@ pub struct Record {
     pub description: String,
     pub year: u16,
     pub format: u8,
+    #[serde(default)]
+    pub pages: u16,
     pub price: String,
     pub classes: Classes,
     #[serde(deserialize_with = "interned_texts")]
@@ -1935,6 +1937,7 @@ struct Fields<'a> {
     subtitle: &'a str,
     publisher: &'a str,
     issued: &'a str,
+    extent: &'a str,
     carrier: &'a str,
     contents: Vec<&'a str>,
     binding: &'a str,
@@ -1975,6 +1978,7 @@ impl<'a> Fields<'a> {
             ("rdau:P60493", _) if self.subtitle.is_empty() => self.subtitle = text,
             ("dc:publisher", _) if self.publisher.is_empty() => self.publisher = text,
             ("dcterms:issued", _) => self.issued = text,
+            ("isbd:P1053", _) => self.extent = text,
             ("dcterms:medium", _) => self.carrier = last_segment(resource),
             ("rdau:P60049", _) if resource.contains("RDAContentType") => {
                 self.contents.push(last_segment(resource));
@@ -2202,6 +2206,7 @@ impl<'a> Fields<'a> {
             year: dumps::year_of(self.issued),
             publisher: clean(self.publisher),
             format,
+            pages: dumps::page_count(self.extent),
             price: price_of(self.binding),
             classes,
             subjects: self.subjects(&reader),
@@ -2875,6 +2880,7 @@ impl Details {
                     publisher: catalog::publisher_name(&record.publisher),
                     isbn: catalog::isbn13(isbn),
                     format: record.format,
+                    pages: record.pages,
                     identifier: record.identifier.clone(),
                     language: language.clone(),
                     price: price.clone(),
@@ -3920,7 +3926,8 @@ mod tests {
              \t<dcterms:subject rdf:resource=\"{THEMA_URI}/YFQ\"/>\n\
              \t<dcterms:subject rdf:resource=\"{THEMA_URI}/5AL\"/>\n\
              \t<dc:publisher rdf:datatype=\"x#string\">Carlsen</dc:publisher>\n\
-             \t<dcterms:issued rdf:datatype=\"x#string\">2024</dcterms:issued>\n",
+             \t<dcterms:issued rdf:datatype=\"x#string\">2024</dcterms:issued>\n\
+             \t<isbd:P1053 rdf:datatype=\"x#string\">217 Seiten</isbd:P1053>\n",
             id = edition.id,
             medium = edition.medium,
             isbn = edition.isbn,
@@ -4039,7 +4046,7 @@ mod tests {
         assert_eq!(record.name, "Jeff Kinney");
         assert_eq!(record.author, 13395351);
         assert_eq!(record.original, "Diary of a wimpy kid - The last straw");
-        assert_eq!(record.year, 2024);
+        assert_eq!((record.year, record.pages), (2024, 217));
         assert_eq!(record.isbns, vec![catalog::isbn_key(STRAW.isbn).expect("isbn")]);
         assert_eq!(record.classes.kid, 1);
         assert!(record.subjects.contains(&"juvenile fiction"));
@@ -4196,6 +4203,7 @@ mod tests {
             ("100", &[('a', "Schwab, V. E.,"), ('e', "autor.")]),
             ("245", &[('a', "Addie LaRue nähtamatu elu /"), ('c', "V. E. Schwab")]),
             ("246", &[('a', "The invisible life of Addie LaRue.")]),
+            ("300", &[('a', "493, [2] lk. ;"), ('c', "22 cm")]),
             ("490", &[('a', "Põnevikud ;"), ('v', "3.")]),
             ("655", &[('a', "romaanid (vormimärksõna)")]),
             ("856", &[('u', "https://www.digar.ee/arhiiv/nlib-digar:882325")]),
@@ -4209,6 +4217,7 @@ mod tests {
         assert_eq!(record.original, "The invisible life of Addie LaRue");
         assert_eq!((record.series.as_str(), record.volume), ("Põnevikud", 3));
         assert_eq!((record.format, record.digar), (HARDCOVER, 882325));
+        assert_eq!(record.pages, 493);
         assert_eq!(record.cover_key(), Some(882325));
         assert_eq!(record.subjects, ["fiction"]);
         let authors = SYNTHETIC..SYNTHETIC + ERB_AUTHOR_IDS as u32;
@@ -5727,6 +5736,8 @@ mod tests {
             <mx:datafield tag="200" ind1="1" ind2=" ">
               <mx:subfield code="a">Harry Potter e a pedra filosofal</mx:subfield>
             </mx:datafield>
+            <mx:datafield tag="215" ind1=" " ind2=" ">
+              <mx:subfield code="a">255 p.</mx:subfield></mx:datafield>
             <mx:datafield tag="675" ind1=" " ind2=" ">
               <mx:subfield code="a">821.111-31"19"</mx:subfield></mx:datafield>
             <mx:datafield tag="700" ind1=" " ind2="1">
@@ -5740,7 +5751,7 @@ mod tests {
         assert_eq!(record.title, "Harry Potter e a pedra filosofal");
         assert_eq!(record.name, "J. K. Rowling");
         assert_eq!(record.original_language, "eng");
-        assert_eq!(record.format, HARDCOVER);
+        assert_eq!((record.format, record.pages), (HARDCOVER, 255));
         assert_eq!(record.subjects, ["fiction"]);
     }
 

@@ -139,6 +139,8 @@ pub struct Details {
     pub themes: Vec<u32>,
     record: Vec<u8>,
     printings: Range<usize>,
+    /// Page counts of the printings, none if no printing has one.
+    pages: Vec<u32>,
 }
 
 impl Details {
@@ -163,7 +165,9 @@ impl Details {
         let printings = start..record.len() - bytes.0.len();
         let contributors = bytes.pairs();
         let themes = bytes.numbers();
-        let mut details = Details { printings, contributors, themes, record, ..details };
+        let pages = bytes.numbers();
+        let mut details =
+            Details { printings, contributors, themes, pages, record, ..details };
         if details.isbns.is_empty() {
             details.isbns = own_isbns(details.printings().map(|printing| printing.isbn));
         }
@@ -176,8 +180,11 @@ impl Details {
 
     pub fn printings(&self) -> impl Iterator<Item = Printing<'_>> {
         let mut bytes = Cursor(&self.record[self.printings.clone()]);
+        let mut pages = self.pages.iter().copied();
         std::iter::from_fn(move || {
-            (!bytes.0.is_empty()).then(|| Printing::read(&mut bytes))
+            let pages = pages.next().unwrap_or(0);
+            (!bytes.0.is_empty())
+                .then(|| Printing { pages, ..Printing::read(&mut bytes) })
         })
     }
 }
@@ -191,6 +198,8 @@ pub struct Printing<'a> {
     pub cover: u32,
     pub language: &'a str,
     pub price: &'a str,
+    /// 0 if unknown.
+    pub pages: u32,
 }
 
 pub fn own_isbns<'a>(printed: impl Iterator<Item = &'a str>) -> Vec<u32> {
@@ -208,6 +217,7 @@ impl<'a> Printing<'a> {
             cover: bytes.number(),
             language: bytes.text(),
             price: bytes.text(),
+            pages: 0,
         }
     }
 

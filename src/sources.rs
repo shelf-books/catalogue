@@ -612,6 +612,9 @@ fn imprinted(isbns: &Isbns, edition: &mut Edition) {
     if edition.cover == 0 {
         edition.cover = printing.cover;
     }
+    if edition.pages == 0 {
+        edition.pages = printing.pages;
+    }
     if edition.language.is_empty() {
         edition.language =
             printing.language.map(libraries::language_code).unwrap_or_default();

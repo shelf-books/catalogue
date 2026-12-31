@@ -13,6 +13,7 @@ use crate::sidecar::Person;
 use crate::tags::{self, Classes};
 use crate::{Built, LANGUAGE_COUNT, LANGUAGES};
 use flate2::read::MultiGzDecoder;
+use regex::Regex;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::Value;
 use std::cmp::Reverse;
@@ -30,6 +31,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const BLOCK_BYTES: usize = 4 << 20;
 const MAX_AUTHORS: usize = 4;
 const MIN_COVER_WIDTH: u16 = 250;
+const PAGE_COUNTS: std::ops::RangeInclusive<u16> = 5..=5000;
 const BOOK_SHAPES: std::ops::RangeInclusive<f32> = 0.58..=0.72;
 const MAX_WORK_COVERS: usize = 8;
 const WORK_FIELDS: [&str; 8] = [
@@ -546,6 +548,31 @@ fn is_from_sellers(edition: &Value) -> bool {
     let from_seller =
         |source: &str| BOOKSELLER_RECORDS.iter().any(|seller| source.starts_with(seller));
     sources.peek().is_some() && sources.all(from_seller)
+}
+
+/// A number and the word for pages after it, with bracketed pages in between.
+static PAGES: LazyLock<Regex> = LazyLock::new(|| {
+    let words = "p|pp|pages?|pgs?|pag|págs?|s|ss|seiten?|str|stran|sider|sidor|lk|lpp|o|old\
+        |σ|σελ|с|стр|頁|页|面|ページ|쪽|면|ص|עמ";
+    let pattern = format!(r"(?i)(\d+)(?:[\s,\[\]]|\d+\])*(?:{words})(?:[^\p{{L}}]|$)");
+    Regex::new(&pattern).expect("page pattern")
+});
+
+/// `[2], xii, 345, [3] p.` has 345 pages: the largest number, the others count what comes
+/// before and after the text. `12 v.` says nothing.
+pub fn page_count(extent: &str) -> u16 {
+    let whole = extent.trim().parse().ok();
+    let stated = PAGES.captures_iter(extent).filter_map(|found| found[1].parse().ok());
+    let largest = whole.into_iter().chain(stated).max();
+    largest.filter(|pages| PAGE_COUNTS.contains(pages)).unwrap_or(0)
+}
+
+fn pages_of(edition: &Value) -> u16 {
+    let stated = edition["number_of_pages"].as_u64().unwrap_or_default();
+    match u16::try_from(stated).ok().filter(|pages| PAGE_COUNTS.contains(pages)) {
+        Some(pages) => pages,
+        None => page_count(text(edition, "pagination")),
+    }
 }
 
 /// A bookseller's announcement: no pages, no format, no record of a library.
@@ -1339,6 +1366,7 @@ struct Imprint {
     language: u8,
     cover: u32,
     edition: u32,
+    pages: u16,
 }
 
 pub struct Printing<'a> {
@@ -1348,6 +1376,7 @@ pub struct Printing<'a> {
     pub language: Option<usize>,
     pub cover: u32,
     pub edition: u32,
+    pub pages: u16,
 }
 
 #[derive(Default)]
@@ -1365,7 +1394,8 @@ impl Imprints {
         }
         let name = catalog::publisher_name(&edition.imprint);
         let year = edition.facts.first_year;
-        let described = edition.format > 0 || edition.first_cover > 0;
+        let described =
+            edition.format > 0 || edition.first_cover > 0 || edition.pages > 0;
         if year == 0 && name.is_empty() && !described {
             return;
         }
@@ -1381,6 +1411,7 @@ impl Imprints {
             language: edition.language,
             cover: edition.first_cover,
             edition: edition.key,
+            pages: edition.pages,
             ..Imprint::default()
         };
         let rows = edition.isbns.iter().map(|&isbn| Imprint { isbn, ..imprint });
@@ -1412,6 +1443,7 @@ impl Isbns {
             language: (language < LANGUAGE_COUNT).then_some(language),
             cover: row.cover,
             edition: row.edition,
+            pages: row.pages,
         })
     }
 
@@ -1473,6 +1505,7 @@ struct Edition {
     format: u8,
     language: u8,
     first_cover: u32,
+    pages: u16,
     key: u32,
     covers: Vec<u32>,
     isbns: Vec<u32>,
@@ -1709,6 +1742,7 @@ fn edition_from(
         format: libraries::format_of(text(edition, "physical_format")),
         language,
         first_cover: first_cover(edition),
+        pages: pages_of(edition),
         key: ol_id(text(edition, "key").as_bytes()).unwrap_or(0),
         readers: ol_id(text(edition, "key").as_bytes())
             .and_then(|id| readers.get(&id).copied())
@@ -2255,6 +2289,29 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn extents_state_the_pages_of_the_text() {
+        for (extent, pages) in [
+            ("345", 345),
+            ("xii, 345 p.", 345),
+            ("[2], xii, 345, [3] p. ;", 345),
+            ("1 online resource (320 pages)", 320),
+            ("345 S., 16 Bl.", 345),
+            ("345, [1] с., [8] л. ил", 345),
+            ("16 p. of plates, 217 Seiten", 217),
+            ("253頁", 253),
+            ("12 v.", 0),
+            ("1 volume (unpaged)", 0),
+            ("2 sound discs (74 min.)", 0),
+            ("99999 p.", 0),
+            ("", 0),
+        ] {
+            assert_eq!(page_count(extent), pages, "{extent}");
+        }
+        let edition = serde_json::json!({ "number_of_pages": 1, "pagination": "210 p." });
+        assert_eq!(pages_of(&edition), 210);
+    }
+
     #[test]
     fn names_with_their_latin_part_in_brackets_take_a_latin_spelling() {
         let spelt = |others: &[&str]| {
