@@ -181,6 +181,8 @@ Static sources and translations come from <https://dl.shlf.bid/>, which lists it
 see [CONTRIBUTING.md](.github/CONTRIBUTING.md). Report security problems
 [privately](.github/SECURITY.md). What changed is in the [changelog](.github/CHANGELOG.md).
 
+The code is mirrored daily on [Codeberg](https://codeberg.org/shelf-books/catalogue).
+
 ## License
 
 The code is MIT. The data keeps the licence of its source, listed in
