@@ -155,7 +155,7 @@ only those languages' libraries and books are in memory.
    people have read it.
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
-   titles, a typo, and when they share an ISBN or an author. Their volume numbers must not
+   titles, a typo, which never changes the first letter of a word, and when they share an ISBN or an author. Their volume numbers must not
    differ, and a numbered volume joins an unnumbered copy only by a distinct title.
    A shortened title joins the long one if the author and most ISBNs are the same.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings

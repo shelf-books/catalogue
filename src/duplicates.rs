@@ -58,6 +58,9 @@ const GENRE_WORDS: [&str; 8] =
 const YEAR_DIGITS: usize = 4;
 /// Their short titles often belong to volumes whose number a library left out.
 const ISBN_ONLY: [&str; 2] = ["ja", "zh"];
+/// One letter or two apart, but never a typo of each other.
+const OPPOSITES: [(&str, &str); 4] =
+    [("macro", "micro"), ("hyper", "hypo"), ("inter", "intra"), ("first", "fifth")];
 const MIN_LETTERS: usize = 4;
 const DISTINCT_LETTERS: usize = 8;
 const ONE_EDIT: usize = 14;
@@ -71,6 +74,16 @@ pub struct Title {
     letters: String,
     words: Vec<String>,
     numbers: Vec<String>,
+}
+
+/// `Inductive` and `Deductive` or `Macroeconomics` and `Microeconomics`. Typos seldom hit
+/// the first letter of a word.
+fn are_two_words(word: &str, other: &str) -> bool {
+    let is_opposite = |&(one, two): &(&str, &str)| {
+        word.starts_with(one) && other.starts_with(two)
+            || word.starts_with(two) && other.starts_with(one)
+    };
+    word.chars().next() != other.chars().next() || OPPOSITES.iter().any(is_opposite)
 }
 
 fn is_number(word: &str) -> bool {
@@ -103,7 +116,18 @@ impl Title {
         let allowed = usize::from(length >= ONE_EDIT) + usize::from(length >= TWO_EDITS);
         allowed > 0
             && self.numbers == other.numbers
+            && !self.has_another_word(other)
             && edit_distance(&self.letters, &other.letters, allowed) <= allowed
+    }
+
+    /// Whether the titles differ in one word, which is no typo.
+    fn has_another_word(&self, other: &Title) -> bool {
+        let missing = |words: &[String], known: &[String]| -> Vec<String> {
+            words.iter().filter(|word| !known.contains(word)).cloned().collect()
+        };
+        let own = missing(&self.words, &other.words);
+        let others = missing(&other.words, &self.words);
+        matches!((&own[..], &others[..]), ([own], [other]) if are_two_words(own, other))
     }
 
     /// The same title with other articles, word order, edition words or typos.
@@ -454,6 +478,7 @@ mod tests {
             ("The Guide to Quiet Harbours", "Guide to the Quiet Harbours"),
             ("Quiet Harbours", "Quiet Harbours, revised edition"),
             ("Lehrbuch der Hafenkunde", "Lehrbuch der Hafenkunnde"),
+            ("The Colour of the Harbour", "The Color of the Harbour"),
         ] {
             assert!(is_like(left, right), "{left} / {right}");
         }
@@ -464,6 +489,8 @@ mod tests {
             ("History of the Harbour I", "History of the Harbour II"),
             ("Harbour", "Harbour Lights"),
             ("Neue Gedichte", "Gedichte"),
+            ("The Elements of Deductive Logic", "The Elements of Inductive Logic"),
+            ("Principles of Macroeconomics", "Principles of Microeconomics"),
         ] {
             assert!(!is_like(left, right), "{left} / {right}");
         }
