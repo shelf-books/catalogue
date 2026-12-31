@@ -6,6 +6,9 @@ day of its build.
 
 ## Unreleased
 
+- All books can be downloaded as JSON Lines, in the releases named `export-<date>`. The
+  [fields](https://github.com/shelf-books/catalogue/blob/main/docs/format.md#json-export)
+  are documented.
 - Millions of books are new that Open Library has but nobody there has read yet: those of
   trade publishers with an ISBN and at least 48 pages, from every year and without a cover
   too.

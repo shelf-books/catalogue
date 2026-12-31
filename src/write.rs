@@ -858,6 +858,25 @@ mod tests {
             details.printings().map(|printing| printing.pages).collect();
         assert_eq!(pages, [0, 217]);
         assert!(books.is_tagged(number, ghosts) && !books.is_tagged(german, ghosts));
+
+        let exported = directory.join("export");
+        assert_eq!(crate::export::export(&books, &exported).expect("export"), 4);
+        let lines = |name: &str| -> Vec<serde_json::Value> {
+            let file = std::fs::File::open(exported.join(name)).expect(name);
+            let text = std::io::read_to_string(flate2::read::GzDecoder::new(file));
+            let text = text.expect("gzip");
+            text.lines().map(|line| serde_json::from_str(line).expect("JSON")).collect()
+        };
+        assert_eq!(lines("books-en-00.jsonl.gz").len(), 3);
+        let translation = &lines("books-de-00.jsonl.gz")[0];
+        assert_eq!(translation["title"], "Der stille Hafen");
+        assert_eq!(translation["authors"][0]["name"], "Mara Vell");
+        assert_eq!(translation["series"]["position"], 2);
+        assert_eq!(translation["subtitle"], serde_json::Value::Null);
+        let english = lines("books-en-00.jsonl.gz");
+        let themed = english.iter().find(|book| book["id"] == 3).expect("Salt Roads");
+        assert_eq!(themed["tags"], serde_json::json!(["sea", "ghosts"]));
+        assert_eq!(themed["editions"][1]["pages"], 217);
         assert!(books.details(german).themes.is_empty());
         let hits =
             books::search::Query::new(&books, "quiet harbor").search(5, |_, _| true);
