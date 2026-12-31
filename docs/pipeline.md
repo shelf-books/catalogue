@@ -142,7 +142,9 @@ only those languages' libraries and books are in memory.
    description in it, scored by readers, ratings, editions and library records.
    Books first printed from 1970 to 2007 are listed without any reader if they have an ISBN,
    a cover and a publisher who neither prints on demand nor for the author. From 2008 on
-   most unread works are self-published or reprints on demand.
+   most unread works are self-published or reprints on demand. Books of any year are listed
+   without a reader or cover if one edition has an ISBN, 48 or more pages and such a
+   publisher that is no office, university or association either, unless it is a press.
 3. **Titles.** The title of the language's editions, else a Wikidata label, else the
    original; the original goes into the alternate title. The label also replaces a title that
    is untranslated, romanised, without its accents, followed by a number, on a single edition,

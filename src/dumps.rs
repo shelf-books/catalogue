@@ -153,17 +153,19 @@ struct CoverImage {
     width: u16,
     height: u16,
 }
-pub const FLAG_ISBN: u8 = 1;
-pub const FLAG_COVER: u8 = 2;
-pub const FLAG_PUBLISHER: u8 = 4;
-pub const FLAG_READABLE: u8 = 8;
-pub const FLAG_SCAN: u8 = 16;
+pub const FLAG_ISBN: u16 = 1;
+pub const FLAG_COVER: u16 = 2;
+pub const FLAG_PUBLISHER: u16 = 4;
+pub const FLAG_READABLE: u16 = 8;
+pub const FLAG_SCAN: u16 = 16;
 /// Some edition is more than the announcement of a bookseller.
-pub const FLAG_RECORDED: u8 = 32;
+pub const FLAG_RECORDED: u16 = 32;
 /// Some edition is known from more than booksellers.
-pub const FLAG_SOURCED: u8 = 64;
+pub const FLAG_SOURCED: u16 = 64;
 /// Some edition is of a publisher who chooses its books.
-pub const FLAG_CHOSEN: u8 = 128;
+pub const FLAG_CHOSEN: u16 = 128;
+/// Some edition of a trade publisher has an ISBN and the pages of a book.
+pub const FLAG_TRADE: u16 = 256;
 const HELPERS: [&str; 3] = ["translator", "illustrator", "narrator"];
 /// A helper named as an author by fewer than one in this many editions is none.
 const COAUTHOR_SHARE: usize = 4;
@@ -574,6 +576,9 @@ fn pages_of(edition: &Value) -> u16 {
         None => page_count(text(edition, "pagination")),
     }
 }
+
+/// Shorter ones are mostly leaflets and reports.
+const BOOK_PAGES: u16 = 48;
 
 /// A bookseller's announcement: no pages, no format, no record of a library.
 fn is_announcement(edition: &Value) -> bool {
@@ -1044,7 +1049,7 @@ pub struct Facts {
     pub first_year: u16,
     /// Editions besides the first one, by the years they came out after `first_year`.
     pub further_editions: [u8; STRAY_YEARS + 1],
-    pub flags: u8,
+    pub flags: u16,
     pub classes: Classes,
 }
 
@@ -1118,7 +1123,7 @@ impl Facts {
         self.first_year + later as u16
     }
 
-    pub fn has(&self, flag: u8) -> bool {
+    pub fn has(&self, flag: u16) -> bool {
         self.flags & flag != 0
     }
 
@@ -1668,10 +1673,14 @@ fn written_title(title: String, language: u8) -> String {
     marked_cyrillic(&title, code).unwrap_or(title)
 }
 
-fn edition_flags(edition: &Value) -> u8 {
+fn edition_flags(edition: &Value) -> u16 {
     let readable = !tags::is_unreadable(text(edition, "physical_format"));
+    let has_isbn = has_items(edition, "isbn_13") || has_items(edition, "isbn_10");
+    let is_trade = has_isbn
+        && pages_of(edition) >= BOOK_PAGES
+        && strings(edition, "publishers").any(catalog::is_trade);
     let flags = [
-        (has_items(edition, "isbn_13") || has_items(edition, "isbn_10"), FLAG_ISBN),
+        (has_isbn, FLAG_ISBN),
         (first_cover(edition) > 0, FLAG_COVER),
         (has_items(edition, "publishers"), FLAG_PUBLISHER),
         (readable, FLAG_READABLE),
@@ -1679,6 +1688,7 @@ fn edition_flags(edition: &Value) -> u8 {
         (!is_announcement(edition), FLAG_RECORDED),
         (!is_from_sellers(edition), FLAG_SOURCED),
         (strings(edition, "publishers").any(catalog::is_choosing), FLAG_CHOSEN),
+        (is_trade, FLAG_TRADE),
     ];
     flags.iter().filter(|(set, _)| *set).fold(0, |all, (_, flag)| all | flag)
 }
@@ -2304,6 +2314,19 @@ pub fn works(source: &str, replay: &Path, context: &Context) -> Works {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_whole_books_with_an_isbn_are_of_the_trade() {
+        let is_trade = |pages: u16, publisher: &str, isbn: &str| {
+            let edition = serde_json::json!({
+                "isbn_13": [isbn], "number_of_pages": pages, "publishers": [publisher],
+            });
+            edition_flags(&edition) & FLAG_TRADE != 0
+        };
+        assert!(is_trade(224, "Harbour Press", "9780306406157"));
+        assert!(!is_trade(12, "Harbour Press", "9780306406157"));
+        assert!(!is_trade(224, "Harbour Survey Office", "9780306406157"));
+    }
+
     #[test]
     fn extents_state_the_pages_of_the_text() {
         for (extent, pages) in [
