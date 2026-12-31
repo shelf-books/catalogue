@@ -1774,8 +1774,11 @@ pub fn is_foreign_title(title: &str, language: usize) -> bool {
         && words.iter().any(is_foreign)
 }
 
-fn accents(text: &str) -> usize {
-    text.chars().filter(|letter| letter.is_alphabetic() && !letter.is_ascii()).count()
+/// The letters of a Latin text that are not plain ones.
+pub fn accents(text: &str) -> usize {
+    let letters = text.chars().filter(|letter| letter.is_alphabetic());
+    let is_latin = is_mostly_latin(text);
+    letters.filter(|letter| is_latin && !letter.is_ascii()).count()
 }
 
 /// The name of a Wikidata label, without a trailing `(…)`.
@@ -2056,6 +2059,8 @@ struct Vote<'a> {
     spelling: &'a str,
     position: u16,
 }
+
+const ACCENT_SHARE: usize = 4;
 
 /// Key, spelling and volume number of a title or series name.
 type Ballot<'a> = (String, &'a str, u16);
@@ -2800,6 +2805,8 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// The title most editions have, or the one of the work, with the accents that a share
+    /// of its editions give it.
     fn choose_title(
         &self,
         work_title: &str,
@@ -2837,7 +2844,19 @@ impl<'a> Resolver<'a> {
         }
         let own_key = title_key(work_title, &[]);
         let own = ballots.iter().filter(|ballot| ballot.0 == own_key).count();
-        let keep = (work_title.to_string(), String::new());
+        let accented = libraries::most_common(
+            ballots
+                .iter()
+                .filter(|ballot| ballot.0 == own_key && !is_shouted(ballot.1))
+                .filter(|ballot| accents(ballot.1) > accents(work_title))
+                .map(|ballot| ballot.1),
+        );
+        let is_shared = |spelling: &&str| {
+            let same = ballots.iter().filter(|ballot| ballot.1 == *spelling).count();
+            same * ACCENT_SHARE >= own
+        };
+        let own_title = accented.filter(is_shared).unwrap_or(work_title);
+        let keep = (own_title.to_string(), String::new());
         let Some(best) = tally(ballots, |_| 0) else {
             return keep;
         };
@@ -3371,6 +3390,27 @@ mod tests {
         assert_eq!(localized("Остров сокровищ", "Остров Сокровищ", code("ru")), None);
         assert_eq!(localized("Гарри Поттер", "Harry Potter", code("ru")), None);
         assert_eq!(localized("Ostrvo s blagom", "Острво са благом", code("sr")), None);
+    }
+
+    #[test]
+    fn titles_get_the_accents_a_share_of_their_editions_have() {
+        let language = crate::language_index("tr");
+        let chosen = |plain: usize| {
+            let mut titles = Titles::default();
+            for _ in 0..plain {
+                titles.add((7, language as u8), "Cilgin Aksamlar", ("", 0), 1990);
+            }
+            assert!(!titles.lacks_accents(7, language, "Başka akşamlar"));
+            titles.sort();
+            assert!(titles.lacks_accents(7, language, "Çılgın akşamlar"));
+            titles.add((7, language as u8), "Çılgın akşamlar", ("", 0), 1990);
+            titles.sort();
+            let resolver = Resolver::new(&[], &titles, language);
+            let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
+            resolver.choose_title("Cilgin Aksamlar", "", &records).0
+        };
+        assert_eq!(chosen(1), "Çılgın akşamlar");
+        assert_eq!(chosen(9), "Cilgin Aksamlar");
     }
 
     #[test]

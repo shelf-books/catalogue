@@ -1254,6 +1254,16 @@ impl Titles {
         })
     }
 
+    /// Whether `title` is that of the known editions with accents they lack.
+    pub fn lacks_accents(&self, work: u32, language: usize, title: &str) -> bool {
+        let key = catalog::title_key(title, &[]);
+        let local = |record: &&TitleRecord| record.language as usize == language;
+        let titles = self.of(work).iter().filter(local).map(|record| self.title(record));
+        let same = titles.filter(|known| catalog::title_key(known, &[]) == key);
+        let most = same.map(catalog::accents).max();
+        most.is_some_and(|most| most < catalog::accents(title))
+    }
+
     /// The longest description of an edition per language.
     pub fn descriptions(&self, work: u32) -> &[(usize, String)] {
         self.descriptions.get(&work).map_or(&[], Vec::as_slice)

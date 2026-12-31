@@ -13,6 +13,8 @@ day of its build.
 - Many books listed twice are one again, like 1984 or Crime and Punishment where two
   publishers numbered them differently.
 - Omnibuses are named after all their books, not after the first one.
+- Titles have their accents back where the libraries know them, like Çılgın akşamlar instead
+  of Cilgin Aksamlar.
 - Pride and Prejudice is no longer called "Lit for Little Hands", and Crime and Punishment
   not "Large Print": books titled like a series lose such subtitles too.
 - Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
