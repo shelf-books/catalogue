@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::database::{Sections, Writer, section};
+use crate::libraries::is_name_within;
 use crate::model::{AuthorRow, Catalogue, Credit, Details, Edition, EditionRow, Person};
 use crate::text::{
     hash, main_title, put_numbers, put_text, put_varint, title_words, tokenize,
@@ -325,9 +326,19 @@ fn life(born: u32, died: u32) -> (u32, u32) {
     }
 }
 
+/// Keeps the first credit of a person, whom sources may name twice: `Mara Vell`,
+/// `Mara J. Vell`.
 pub fn distinct(credits: &mut Vec<Credit>) {
-    let mut seen = FxHashSet::default();
-    credits.retain(|credit| seen.insert(credit.author));
+    let mut kept: Vec<Credit> = Vec::new();
+    for credit in credits.drain(..) {
+        let is_same = |known: &Credit| {
+            known.author == credit.author || is_name_within(&known.name, &credit.name)
+        };
+        if !kept.iter().any(is_same) {
+            kept.push(credit);
+        }
+    }
+    *credits = kept;
 }
 
 fn is_word(term: &str) -> bool {
@@ -755,6 +766,17 @@ mod tests {
         let names: Vec<&str> =
             credits.iter().map(|credit| credit.name.as_str()).collect();
         assert_eq!(names, ["Mara Vell", "Ilo Brand"]);
+
+        let mut credits = vec![
+            credit(7, "Mara Vell"),
+            credit(8, "Mara J. Vell"),
+            credit(9, "Ilo Brand Mara Vell"),
+            credit(10, "M. K. Vell"),
+        ];
+        distinct(&mut credits);
+        let names: Vec<&str> =
+            credits.iter().map(|credit| credit.name.as_str()).collect();
+        assert_eq!(names, ["Mara Vell", "M. K. Vell"]);
     }
 
     #[test]

@@ -215,7 +215,11 @@ Wikidata items disagree. Then series are numbered across languages (`books.rs`):
 takes the volumes of other languages whose numbering agrees, and is named as most of its
 volumes are named in the language. A volume listed apart joins the series of the same name
 and author if its number is free. A book has one year in every language: the one most
-languages give, else the earliest.
+languages give, else the earliest. In a language it is that of the second oldest edition if
+at least two editions, and a quarter of those with a year, are older than the book.
+
+A person is credited once per book: `Mara J. Vell` is dropped beside `Mara Vell`. A book
+whose title is in a foreign script is not listed in a language written in Latin letters.
 
 `authors.rs` joins library author numbers into the Open Library author of the same full
 name when their life dates and authority ids agree, and two Open Library authors who share
