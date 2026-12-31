@@ -6,6 +6,13 @@ day of its build.
 
 ## Unreleased
 
+- Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
+  use. About 326,000 more descriptions are to be translated, for 247,000 books.
+
+## 2026-12-31
+
+- The catalogue holds 23.6 million editions of 22.2 million books, 1.8 million books more
+  than the last release.
 - Authors are no longer named twice on one book, like Michael Madigan and Michael T.
   Madigan.
 - About 50,000 books that were dated later than their own editions have the right year.
@@ -13,12 +20,12 @@ day of its build.
   English or French ones, and titles lose leftover markup like `<br/>` and `&prime;`.
 - Many Chinese, Korean, Greek and other books known only by a title in Latin letters have
   their real one, from the libraries.
-- Pride and Prejudice is no longer called "Lit for Little Hands": books lose a subtitle
-  that belongs to one of their editions, like "Large Print" or "Library Edition".
+- Books lose a subtitle that only few of their editions have, like the Spanish one of Steve
+  Jobs. Some well-known ones still have a wrong one, like Pride and Prejudice.
 - All books can be downloaded as JSON Lines, in the releases named `export-<date>`. The
   [fields](https://github.com/shelf-books/catalogue/blob/main/docs/format.md#json-export)
   are documented.
-- Millions of books are new that Open Library has but nobody there has read yet: those of
+- Most of the new books are ones Open Library has but nobody there has read yet: those of
   trade publishers with an ISBN and at least 48 pages, from every year and without a cover
   too.
 - Editions have their number of pages, from Open Library and the library records.
@@ -26,8 +33,6 @@ day of its build.
 - Books whose titles differ in one similar word are no longer joined, like The Elements of
   Deductive Logic and of Inductive Logic, or Principles of Macroeconomics and of
   Microeconomics.
-- Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
-  use. About 326,000 more descriptions are to be translated, for 247,000 books.
 
 ## 2026-12-30
 
