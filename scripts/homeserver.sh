@@ -78,7 +78,9 @@ build() {
 
   TMPDIR=$PWD/work gh run download "$run" --dir work/artifacts
   mv work/artifacts/extract-*/*.records.gz work/extracts
-  if [ -d extra ]; then cp extra/*.records.gz work/extracts; fi
+  if compgen -G 'extra/*.records.gz' > /dev/null; then
+    cp extra/*.records.gz work/extracts
+  fi
   mv work/artifacts/wikidata work/wikidata
   install work/artifacts/catalogue/catalogue catalogue
   if [ -e extra/catalogue ]; then install extra/catalogue catalogue; fi
