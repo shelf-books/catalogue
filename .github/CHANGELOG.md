@@ -6,6 +6,8 @@ day of its build.
 
 ## Unreleased
 
+- Pride and Prejudice is no longer called "Lit for Little Hands", and Crime and Punishment
+  not "Large Print": books titled like a series lose such subtitles too.
 - Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
   use. About 326,000 more descriptions are to be translated, for 247,000 books.
 

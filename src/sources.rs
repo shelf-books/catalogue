@@ -150,7 +150,10 @@ fn edition_subtitle<'a>(
         }
     }
     let most = counts.into_iter().max_by_key(|&(_, count)| count);
-    most.map_or("", |(subtitle, _)| subtitle)
+    let own = most
+        .map(|(subtitle, _)| subtitle)
+        .filter(|subtitle| is_own_subtitle(titles, language, work, (title, subtitle)));
+    own.unwrap_or_default()
 }
 
 const EDITION_WORDS: usize = 5;
@@ -166,12 +169,17 @@ fn is_of_edition(key: &str) -> bool {
 /// Whether a subtitle is the book's, as Open Library often has that of a single edition:
 /// a tenth of the editions must have it, of a classic a quarter, as whole imports of
 /// reprints share a wrong one.
-fn is_own_subtitle(titles: &Titles, language: usize, book: &Book) -> bool {
-    let key = catalog::title_key(&book.subtitle, &[]);
-    if is_of_edition(&key) || key == catalog::title_key(&book.title, &[]) {
+fn is_own_subtitle(
+    titles: &Titles,
+    language: usize,
+    work: u32,
+    (title, subtitle): (&str, &str),
+) -> bool {
+    let key = catalog::title_key(subtitle, &[]);
+    if is_of_edition(&key) || key == catalog::title_key(title, &[]) {
         return false;
     }
-    let local = titles.of(book.work).iter().filter(|record| {
+    let local = titles.of(work).iter().filter(|record| {
         usize::from(record.language) == language && !titles.title(record).is_empty()
     });
     let states = |text: &str| catalog::title_key(text, &[]).contains(&key);
@@ -206,7 +214,12 @@ fn placed_works<'a>(job: &Job<'a>, selection: &'a Selection) -> Vec<Placed<'a>> 
             let is_missing = retitled
                 || foreign
                 || book.subtitle.is_empty()
-                || !is_own_subtitle(job.titles, job.language, book);
+                || !is_own_subtitle(
+                    job.titles,
+                    job.language,
+                    book.work,
+                    (&book.title, &book.subtitle),
+                );
             let subtitle = match is_missing {
                 true => contents,
                 false => &book.subtitle,
@@ -1162,12 +1175,10 @@ mod tests {
                 titles.add((7, 0), title, ("", 0), 2018);
             }
             titles.sort();
-            let (title, subtitle) = ("Lantern".to_string(), subtitle.to_string());
-            is_own_subtitle(
-                &titles,
-                0,
-                &Book { work: 7, title, subtitle, ..Book::default() },
-            )
+            let is_own = is_own_subtitle(&titles, 0, 7, ("Lantern", subtitle));
+            let stated = edition_subtitle(&titles, 0, 7, "Lantern");
+            assert_eq!(!stated.is_empty(), is_own && stating > 0);
+            is_own
         };
         assert!(is_own("A Tale of the Pier", 1, 9) && is_own("A Novel", 12, 80));
         assert!(!is_own("A Tale of the Pier", 1, 11));
