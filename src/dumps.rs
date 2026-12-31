@@ -1159,6 +1159,8 @@ pub struct Titles {
     claimed_covers: Vec<bool>,
     pub contributors: HashMap<u32, Vec<(usize, people::Credit)>>,
     descriptions: HashMap<u32, Vec<(usize, String)>>,
+    /// Series editions state after their first one, by work, with the language.
+    further_series: HashMap<u32, Vec<(u8, String, u16)>>,
     helpers: HashSet<u64>,
     helped_works: HashMap<u64, u32>,
     coauthors: HashMap<u32, Vec<u32>>,
@@ -1181,6 +1183,7 @@ impl Titles {
         self.text = text;
         self.contributors.retain(|work, _| works.contains(work));
         self.descriptions.retain(|work, _| works.contains(work));
+        self.further_series.retain(|work, _| works.contains(work));
         self.helpers = HashSet::new();
         self.helped_works = HashMap::new();
         self.coauthors = HashMap::new();
@@ -1299,6 +1302,15 @@ impl Titles {
         &self.text[start..start + record.series_length as usize]
     }
 
+    pub fn further_series(&self, work: u32) -> &[(u8, String, u16)] {
+        self.further_series.get(&work).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn add_further_series(&mut self, key: (u32, u8), name: &str, position: u16) {
+        let series = (key.1, name.to_string(), position);
+        self.further_series.entry(key.0).or_default().push(series);
+    }
+
     pub fn add(&mut self, key: (u32, u8), title: &str, series: Volume, year: u16) {
         let (work, language) = key;
         let start = u32::try_from(self.text.len()).expect("edition titles under 4 GB");
@@ -1328,7 +1340,10 @@ impl Titles {
     fn push(&mut self, edition: &Edition, language: u8) {
         let start = u32::try_from(self.text.len()).expect("edition titles under 4 GB");
         let (series, position) =
-            edition.series.as_ref().map_or(("", 0), |(name, at)| (name.as_str(), *at));
+            edition.series.first().map_or(("", 0), |(name, at)| (name.as_str(), *at));
+        for (name, position) in edition.series.iter().skip(1) {
+            self.add_further_series((edition.work, language), name, *position);
+        }
         let (title, series) = (clipped(&edition.title), clipped(series));
         self.text.push_str(title);
         self.text.push_str(series);
@@ -1499,7 +1514,7 @@ struct Edition {
     scanned: bool,
     readers: u16,
     title: String,
-    series: Option<(String, u16)>,
+    series: Vec<(String, u16)>,
     publisher: u32,
     imprint: String,
     format: u8,
@@ -1736,7 +1751,7 @@ fn edition_from(
         special: is_special(edition),
         scanned: edition.get("ocaid").is_some(),
         title: written_title(title, language),
-        series: release::parse_series(&strings(edition, "series").collect::<Vec<_>>()),
+        series: release::all_series(&strings(edition, "series").collect::<Vec<_>>()),
         publisher: publisher_key(edition),
         imprint: strings(edition, "publishers").next().unwrap_or_default().to_string(),
         format: libraries::format_of(text(edition, "physical_format")),

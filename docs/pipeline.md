@@ -167,8 +167,10 @@ only those languages' libraries and books are in memory.
 5. **Series** (`release.rs`). Series from Open Library, libraries and Wikidata, with their
    volume numbers. A volume number above 40 is only taken where the book is named like its
    series, up to 400, as publisher's series have high numbers too. Imprints, box sets and
-   generic names are no series. The volumes of an Open
-   Library series take its number and the name most of them have. `Harbour`, `The
+   generic names are no series. A record may state several: a series whose books are mostly
+   not by one author is a publisher's, and is dropped if the book states any other. The
+   volumes of an Open Library series take its number and the name most of them have.
+   `Harbour`, `The
    Harbour series` and `A Harbour mystery` are one series. Of two names stated equally often
    the one more books of the author state wins, and a series that fewer than one in fifty
    editions of a book state is left out.

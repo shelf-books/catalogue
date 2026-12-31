@@ -190,6 +190,24 @@ fn bracketed_volume(name: &str) -> Option<(&str, u16)> {
     Some((head.trim_end(), position_of(volume)?))
 }
 
+/// All series of a list like `Harbour crime, no. 12, Mara Vell mysteries, v. 3`.
+pub fn all_series(parts: &[&str]) -> Vec<(String, u16)> {
+    let is_name = |part: &&str| clean_series_name(part).is_some();
+    let starts = (0..parts.len()).filter(|&at| is_name(&parts[at]));
+    let mut found: Vec<(String, u16)> = Vec::new();
+    for start in starts {
+        let numbers = parts[start + 1..].iter().take_while(|part| !is_name(part)).count();
+        let Some(series) = parse_series(&parts[start..=start + numbers]) else {
+            continue;
+        };
+        if !found.iter().any(|(name, _)| series_family(name) == series_family(&series.0))
+        {
+            found.push(series);
+        }
+    }
+    found
+}
+
 pub fn parse_series(parts: &[&str]) -> Option<(String, u16)> {
     let first = tidy(parts.first()?);
     if let Some((head, position)) = bracketed_volume(first) {
@@ -559,6 +577,19 @@ mod tests {
             parse_series(&["Grey Harbour Bk. 2"]),
             Some(("Grey Harbour".into(), 2))
         );
+    }
+
+    #[test]
+    fn every_stated_series_is_found_with_its_number() {
+        let series = |parts: &[&str]| all_series(parts);
+        assert_eq!(
+            series(&["Harbour crime,", "no. 12", "A Mara Vell mystery ;", "v. 3"]),
+            [("Harbour crime".into(), 12), ("A Mara Vell mystery".into(), 3)]
+        );
+        let repeated = ["Harbour tales -- 5", "The Harbour tales series -- 5."];
+        assert_eq!(series(&repeated), [("Harbour tales".into(), 5)]);
+        assert_eq!(series(&["Fiction", "Harbour tales"]), [("Harbour tales".into(), 0)]);
+        assert!(series(&["no. 3"]).is_empty());
     }
 
     #[test]
