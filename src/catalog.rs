@@ -2639,22 +2639,34 @@ struct Resolver<'a> {
     language: usize,
     /// How many books of an author state a series.
     series_reach: HashMap<(u32, u64), u32>,
+    /// Series most of whose books are not by one author, like those of publishers.
+    publisher_series: HashSet<u64>,
 }
 
 impl<'a> Resolver<'a> {
     fn new(books: &[Book], titles: &'a Titles, language: usize) -> Resolver<'a> {
-        let mut series_reach = HashMap::new();
+        let mut series_reach: HashMap<(u32, u64), u32> = HashMap::new();
         for book in books.iter().filter(|book| !book.authors.is_empty()) {
             let local = titles.of(book.work).iter();
             let local = local.filter(|record| usize::from(record.language) == language);
             let names = local.map(|record| titles.series(record));
             let names = names.filter(|name| !name.is_empty());
+            let further = titles.further_series(book.work).iter();
+            let further = further.filter(|(at, ..)| usize::from(*at) == language);
+            let names = names.chain(further.map(|(_, name, _)| name.as_str()));
             let families: HashSet<u64> = names.map(family_hash).collect();
             for family in families {
                 *series_reach.entry((book.authors[0], family)).or_default() += 1;
             }
         }
-        Resolver { titles, language, series_reach }
+        let mut books_of: HashMap<u64, (u32, u32)> = HashMap::new();
+        for (&(_, family), &books) in &series_reach {
+            let (most, all) = books_of.entry(family).or_default();
+            (*most, *all) = (books.max(*most), *all + books);
+        }
+        let shared = books_of.into_iter().filter(|(_, (most, all))| most * 2 <= *all);
+        let publisher_series = shared.map(|(family, _)| family).collect();
+        Resolver { titles, language, series_reach, publisher_series }
     }
 
     fn title(&self, record: &TitleRecord) -> &'a str {
@@ -2768,12 +2780,24 @@ impl<'a> Resolver<'a> {
     }
 
     fn choose_series(&self, author: u32, records: &[&TitleRecord]) -> (String, u16) {
-        let ballots = records
-            .iter()
-            .map(|record| (self.titles.series(record), record.position))
+        let first =
+            records.iter().map(|record| (self.titles.series(record), record.position));
+        let is_read =
+            |language: u8| records.iter().any(|record| record.language == language);
+        let work = records.first().map_or(0, |record| record.work);
+        let further = self.titles.further_series(work).iter();
+        let further = further.filter(|(language, ..)| is_read(*language));
+        let further = further.map(|(_, name, position)| (name.as_str(), *position));
+        let mut ballots: Vec<Ballot> = first
+            .chain(further)
             .filter(|(name, _)| !name.is_empty())
             .map(|(name, position)| (series_family(name), name, position))
             .collect();
+        let is_own =
+            |ballot: &Ballot| !self.publisher_series.contains(&family_hash(ballot.1));
+        if ballots.iter().any(is_own) {
+            ballots.retain(is_own);
+        }
         tally(ballots, |family| self.reach(author, family))
             .filter(|vote| vote.count * SERIES_SHARE >= records.len())
             .map_or((String::new(), 0), |vote| (vote.spelling.to_string(), vote.position))
@@ -3312,6 +3336,29 @@ mod tests {
         let resolver = Resolver::new(&books, &titles, 0);
         let records: Vec<&TitleRecord> = titles.of(7).iter().collect();
         assert_eq!(resolver.choose_series(5, &records).0, "Aro & Vell");
+    }
+
+    #[test]
+    fn a_series_of_the_author_wins_over_one_of_the_publisher() {
+        let mut titles = Titles::default();
+        for work in [7, 8, 9] {
+            titles.add((work, 0), "Long Pier", ("Harbour Crime", 12), 2004);
+            titles.add((work, 0), "Long Pier", ("Harbour Crime", 12), 2005);
+        }
+        titles.add_further_series((7, 0), "Mara Vell", 3);
+        titles.sort();
+        let books = [(7, 5), (8, 6), (9, 4)].map(|(work, author)| Book {
+            work,
+            authors: vec![author],
+            ..Book::default()
+        });
+        let resolver = Resolver::new(&books, &titles, 0);
+        let chosen = |work, author| {
+            let records: Vec<&TitleRecord> = titles.of(work).iter().collect();
+            resolver.choose_series(author, &records)
+        };
+        assert_eq!(chosen(7, 5), ("Mara Vell".to_string(), 3));
+        assert_eq!(chosen(8, 6), ("Harbour Crime".to_string(), 12));
     }
 
     #[test]
