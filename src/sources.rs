@@ -222,11 +222,13 @@ fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
         author,
         name: job.authors.get(author).map_or_else(String::new, |found| found.name.into()),
     });
+    let extras = extras_of(job, placed);
+    let year = confirmed_year(&extras.editions, work.year);
     let details = model::Details {
         translated: work.translated,
         description: work.description.to_string(),
         isbns: work.isbns.iter().take(::books::OWN_ISBNS).copied().collect(),
-        extras: extras_of(job, placed).encode(),
+        extras: extras.encode(),
     };
     let full_title = format!("{} {}", work.title, work.subtitle);
     model::Edition {
@@ -239,7 +241,7 @@ fn edition(job: &Job, placed: &Placed, popularity: f32) -> model::Edition {
         credits: credits.collect(),
         tags: work.tags.to_vec(),
         series: None,
-        year: work.year,
+        year,
         cover_source,
         cover,
         readers: book.signal.readers(),
@@ -655,6 +657,16 @@ fn drop_early_years(editions: &mut [Edition], first: u16) {
     }
 }
 
+/// The year of the second oldest edition if a quarter of them are older than the book. A
+/// single one may be misdated.
+fn confirmed_year(editions: &[Edition], first: u16) -> u16 {
+    let years = editions.iter().map(|edition| edition.year).filter(|&year| year > 0);
+    let mut years: Vec<u16> = years.collect();
+    years.sort_unstable();
+    let older = years.iter().filter(|&&year| year < first).count();
+    if older > 1 && older * 4 >= years.len() { years[1] } else { first }
+}
+
 fn extras_of(job: &Job, placed: &Placed) -> Extras {
     let work = &placed.work;
     let details = job.details.get(&work.id);
@@ -1019,6 +1031,21 @@ pub fn build(options: &Options) -> Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_book_is_as_old_as_its_second_edition() {
+        let edition = |&year: &u16| Edition { year, ..Edition::default() };
+        let year = |years: &[u16], first| {
+            confirmed_year(&years.iter().map(edition).collect::<Vec<_>>(), first)
+        };
+        assert_eq!(year(&[1988, 1988, 2001, 2004], 2004), 1988);
+        assert_eq!(year(&[2004, 1958, 0], 2004), 2004, "one may be misdated");
+        assert_eq!(
+            year(&[1900, 1948, 1949, 1950, 1951, 1960, 1970, 1980, 1990], 1949),
+            1949
+        );
+        assert_eq!(year(&[1995, 1999], 1950), 1950);
+    }
 
     #[test]
     fn a_stray_few_editions_are_not_older_than_their_book() {

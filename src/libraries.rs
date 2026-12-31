@@ -1214,9 +1214,9 @@ pub fn sanitized(text: &str) -> String {
     let unescaped = catalog::unescaped(&unmojibaked(text));
     let unescaped =
         unescaped.replace("\\'", "'").replace("\\\"", "\"").replace('\\', " / ");
-    let garbageless = without_garbage(&unescaped).replace("<br>", " ");
-    let garbageless =
-        INLINE_TAGS.iter().fold(garbageless, |text, tag| text.replace(tag, ""));
+    let garbageless = without_garbage(&unescaped);
+    let garbageless = INLINE_TAGS.replace_all(&garbageless, "");
+    let garbageless = BLOCK_TAGS.replace_all(&garbageless, " ");
     let words: Vec<String> =
         garbageless.split_whitespace().map(with_quiet_accents).collect();
     with_tight_elisions(&words.join(" ")).nfc().collect()
@@ -1347,6 +1347,15 @@ fn with_shared_surname(names: &str) -> String {
     }
 }
 
+static INLINE_TAGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:b|bdo|em|i|small|span|strong|sub|sup|u)(?:\s[^<>]*)?>")
+        .expect("inline tags")
+});
+
+static BLOCK_TAGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:br|div|p|pre|subtitle)(?:\s[^<>]*)?/?>").expect("block tags")
+});
+
 static DEGREES: LazyLock<Regex> = LazyLock::new(|| {
     let title = "Univ|Priv|Prof|DDr|Dr|Drs|Dra|Dipl|Ing|Mag|Mgr|MUDr|JUDr|PhDr|RNDr";
     let degree = format!(r"(?:{title})\.(?:-\p{{L}}+\.)*");
@@ -1463,8 +1472,6 @@ const AUTHOR_ROLES: [&str; 11] = [
     "eds.",
     "trans.",
 ];
-const INLINE_TAGS: [&str; 8] =
-    ["<i>", "</i>", "<b>", "</b>", "<em>", "</em>", "<I>", "</I>"];
 const LEADING_ROLES: [&str; 14] = [
     "text",
     "edited",
@@ -1506,7 +1513,17 @@ const NOT_PEOPLE: [&str; 13] = [
     "kidkiddos",
     "time-life",
 ];
-const NOT_NAMES: [&str; 71] = [
+const NOT_NAMES: [&str; 81] = [
+    "autor desconocido",
+    "autori vari",
+    "multiple authors",
+    "no contributor",
+    "no name",
+    "not known",
+    "not specified",
+    "tba",
+    "tbd",
+    "to be announced",
     "various",
     "vv. aa",
     "v. v. a. a",
@@ -1900,6 +1917,11 @@ pub fn writer_key(name: &str) -> String {
 /// Whether two names can be one person's: the same surname and initial, or the written out
 /// words of one in the other (`Berg Anna`, `Anna Berg`).
 pub fn names_agree(name: &str, other: &str) -> bool {
+    is_name_within(name, other) || writer_key(name) == writer_key(other)
+}
+
+/// Whether the written out words of one name are all in the other, and more than one.
+pub fn is_name_within(name: &str, other: &str) -> bool {
     let [own, others] = [name, other].map(|name| {
         let mut words = tokenize(&folded(name));
         words.retain(|word| word.chars().nth(1).is_some());
@@ -1908,8 +1930,7 @@ pub fn names_agree(name: &str, other: &str) -> bool {
     let has_all = |words: &[String], known: &[String]| {
         words.len() > 1 && words.iter().all(|word| known.contains(word))
     };
-    let is_contained = has_all(&own, &others) || has_all(&others, &own);
-    is_contained || writer_key(name) == writer_key(other)
+    has_all(&own, &others) || has_all(&others, &own)
 }
 
 fn title_hash(writer: &str, title: &str) -> u64 {
@@ -5209,6 +5230,10 @@ mod tests {
         assert_eq!(sanitized("A Doll\\'s House"), "A Doll's House");
         assert_eq!(sanitized("Hats \\Head to Toe"), "Hats / Head to Toe");
         assert_eq!(sanitized("Notes on <i>Grey Harbour</i>"), "Notes on Grey Harbour");
+        assert_eq!(sanitized("Matrices<br/> of H<sub>2</sub>O"), "Matrices of H2O");
+        let marked = r#"<div align="right"><bdo dir="rtl">Pier</bdo></div>"#;
+        assert_eq!(clean(marked), "Pier");
+        assert_eq!(sanitized("Neue <centesimale> Teilung"), "Neue <centesimale> Teilung");
         assert_eq!(sanitized("Department <<X>>"), "Department <<X>>");
     }
 

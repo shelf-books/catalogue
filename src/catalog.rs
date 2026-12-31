@@ -1281,7 +1281,8 @@ fn has_volume_range(title: &str) -> bool {
 const ENTITIES: &str = "amp& lt< gt> quot\" apos' comma, period. colon: excl! quest? \
     rsquo’ lsquo‘ ldquo“ rdquo” bdquo„ laquo« raquo» mdash\u{2014} ndash– hellip… middot· bull• \
     reg® euro€ oeligœ aeligæ szligß aumlä oumlö uumlü AumlÄ OumlÖ UumlÜ aacuteá eacuteé \
-    iacuteí oacuteó uacuteú EacuteÉ agraveà egraveè ecircê ccedilç ntildeñ atildeã scaronš";
+    iacuteí oacuteó uacuteú EacuteÉ agraveà egraveè ecircê ccedilç ntildeñ atildeã scaronš \
+    prime′ lsaquo‹ rsaquo› alphaα betaβ gammaγ piπ";
 
 fn entity(name: &str) -> Option<char> {
     if ["nbsp", "NewLine"].contains(&name) {
@@ -1593,8 +1594,14 @@ pub fn description_score(text: &str, title: &str) -> Option<i64> {
     Some(score)
 }
 
+/// The script some publishers sent along: `GBS_insertPreviewButtonPopup('ISBN:978…');`.
+static PREVIEW_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"GBS_insertPreviewButtonPopup\([^)]*\);?").expect("preview script")
+});
+
 pub fn clean_description(text: &str) -> String {
     let text = unescaped(&libraries::unmojibaked(text));
+    let text = PREVIEW_SCRIPT.replace_all(&text, " ");
     let garbage = |c: char| c == '\u{fffd}' || ('\u{80}'..='\u{9f}').contains(&c);
     let text: String = text.chars().filter(|&c| !garbage(c)).collect();
     let cut = text.find("----------").unwrap_or(text.len());
@@ -3113,7 +3120,9 @@ pub fn candidates(
         }
         let entry = resolver.resolve(index, book);
         let is_untitled = entry.title.is_empty();
-        if is_untitled || is_unlisted_title(&entry.title, book.signal.readers()) {
+        let is_foreign = !has_own_script(language) && !is_mostly_latin(&entry.title);
+        let is_unlisted = is_unlisted_title(&entry.title, book.signal.readers());
+        if is_untitled || is_foreign || is_unlisted {
             return None;
         }
         entry.local_title.then_some(entry)
@@ -3829,6 +3838,9 @@ mod tests {
 
     #[test]
     fn descriptions_cleaned() {
+        let text = "A keeper of a quiet pier finds letters that nobody ever sent.";
+        let script = "GBS_insertPreviewButtonPopup('ISBN:9780306406157);";
+        assert_eq!(clean_description(&format!("{script}{text}")), text);
         let lone = "\"Who is Matigari? He is young or old, dead or living. \
                     These are the questions asked by the people of a country.";
         assert!(!clean_description(lone).starts_with('"'));
