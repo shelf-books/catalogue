@@ -6,6 +6,9 @@ day of its build.
 
 ## Unreleased
 
+- Millions of books are new that Open Library has but nobody there has read yet: those of
+  trade publishers with an ISBN and at least 48 pages, from every year and without a cover
+  too.
 - Editions have their number of pages, from Open Library and the library records.
 - Books keep the series of their author if Open Library names one of the publisher first.
 - Books whose titles differ in one similar word are no longer joined, like The Elements of

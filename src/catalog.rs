@@ -4,7 +4,7 @@
 use crate::dumps::{
     Authors, Book, FLAG_COVER, FLAG_ISBN, FLAG_PUBLISHER, FLAG_READABLE, FLAG_SCAN,
 };
-use crate::dumps::{FLAG_CHOSEN, Facts, Signal, TitleRecord, Titles};
+use crate::dumps::{FLAG_CHOSEN, FLAG_TRADE, Facts, Signal, TitleRecord, Titles};
 use crate::duplicates::{Tail, Title, are_two_works, known_title};
 use crate::indic::indic_script;
 use crate::libraries::{self, is_open_library};
@@ -589,6 +589,63 @@ const SELF_PUBLISHERS: &[&str] = &[
     "g.p.o.",
 ];
 
+/// These print for the author too, but the books of theirs that are listed stay.
+const PAID_PUBLISHERS: &[&str] = &[
+    "archway pub",
+    "austin macauley",
+    "babelcube",
+    "balboa press",
+    "bookbaby",
+    "christian faith pub",
+    "covenant books",
+    "dorrance",
+    "draft2digital",
+    "edilivre",
+    "epubli",
+    "indy pub",
+    "newman springs",
+    "outskirts press",
+    "page publishing",
+    "partridge publishing",
+    "primedia elaunch",
+    "smashwords",
+    "speedy publishing",
+    "the perfect library",
+    "vantage press",
+    "westbow",
+    "xulon",
+    "youcanprint",
+];
+
+const OFFICE_WORDS: &[&str] = &[
+    "administration",
+    "agency",
+    "association",
+    "board",
+    "bureau",
+    "commission",
+    "committee",
+    "congress",
+    "council",
+    "department",
+    "dept",
+    "fund",
+    "govt",
+    "identified",
+    "institut",
+    "institute",
+    "instituto",
+    "ministry",
+    "nomine",
+    "office",
+    "service",
+    "services",
+    "stationery",
+    "survey",
+    "universidad",
+    "university",
+];
+
 const PRINT_ON_DEMAND: &[&str] = &[
     "book on demand",
     "books on demand",
@@ -845,7 +902,8 @@ pub fn is_eligible(
         && facts.has(FLAG_ISBN)
         && facts.has(FLAG_CHOSEN)
         && SHELVED_YEARS.contains(&facts.first_year);
-    named && published && !junk && (described && wanted && popular || shelved)
+    let listed = described && wanted && popular || shelved || facts.has(FLAG_TRADE);
+    named && published && !junk && listed
 }
 
 fn best_score(traits: &Traits, facts: &Facts, signal: &Signal) -> f32 {
@@ -1059,6 +1117,16 @@ pub fn is_choosing(publisher: &str) -> bool {
     let lowered = publisher.to_ascii_lowercase();
     let is_paid = SELF_PUBLISHERS.iter().any(|paid| lowered.contains(paid));
     !is_paid && !is_reprinter(publisher) && !is_essay_mill(publisher)
+}
+
+/// Chooses its books and is no office, whose books are mostly reports.
+pub fn is_trade(publisher: &str) -> bool {
+    let words = tokenize(publisher);
+    let name = words.join(" ");
+    let is_paid = PAID_PUBLISHERS.iter().any(|paid| name.contains(paid));
+    let has = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
+    let is_office = has(OFFICE_WORDS) && !has(&["press"]);
+    is_choosing(publisher) && !is_paid && !is_office
 }
 
 pub fn is_reprinter(publisher: &str) -> bool {
@@ -4184,7 +4252,7 @@ mod tests {
             has_description: false,
             has_cover: true,
         };
-        let eligible = |first_year: u16, flags: u8| {
+        let eligible = |first_year: u16, flags: u16| {
             let mut language_editions = [0; LANGUAGE_COUNT];
             language_editions[0] = 1;
             let flags = FLAG_READABLE | FLAG_ISBN | flags;
@@ -4200,7 +4268,11 @@ mod tests {
         };
         assert!(eligible(1994, FLAG_CHOSEN));
         assert!(!eligible(1994, 0) && !eligible(2015, FLAG_CHOSEN));
+        assert!(eligible(2015, FLAG_TRADE) && eligible(1950, FLAG_TRADE));
         assert!(is_choosing("Harbour Press") && !is_choosing("AuthorHouse"));
+        assert!(is_trade("Harbour University Press") && is_trade("Officina Edizioni"));
+        assert!(!is_trade("Harbour University") && !is_trade("AuthorHouse"));
+        assert!(!is_trade("Dorrance Pub. Co.") && is_choosing("Dorrance Pub. Co."));
     }
 
     #[test]
@@ -4213,7 +4285,7 @@ mod tests {
             has_description: false,
             has_cover: false,
         };
-        let scanned = |code: &str, language: usize, flags: u8| {
+        let scanned = |code: &str, language: usize, flags: u16| {
             let mut language_editions = [0; LANGUAGE_COUNT];
             language_editions[language] = 1;
             Facts {
