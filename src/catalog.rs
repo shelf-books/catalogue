@@ -2707,8 +2707,8 @@ struct Resolver<'a> {
     language: usize,
     /// How many books of an author state a series.
     series_reach: HashMap<(u32, u64), u32>,
-    /// Series most of whose books are not by one author, like those of publishers.
-    publisher_series: HashSet<u64>,
+    /// Series of several books, most of them by one author, unlike those of publishers.
+    author_series: HashSet<u64>,
 }
 
 impl<'a> Resolver<'a> {
@@ -2732,9 +2732,10 @@ impl<'a> Resolver<'a> {
             let (most, all) = books_of.entry(family).or_default();
             (*most, *all) = (books.max(*most), *all + books);
         }
-        let shared = books_of.into_iter().filter(|(_, (most, all))| most * 2 <= *all);
-        let publisher_series = shared.map(|(family, _)| family).collect();
-        Resolver { titles, language, series_reach, publisher_series }
+        let is_own = |(most, all): (u32, u32)| most > 1 && most * 2 > all;
+        let own = books_of.into_iter().filter(|&(_, books)| is_own(books));
+        let author_series = own.map(|(family, _)| family).collect();
+        Resolver { titles, language, series_reach, author_series }
     }
 
     fn title(&self, record: &TitleRecord) -> &'a str {
@@ -2856,16 +2857,15 @@ impl<'a> Resolver<'a> {
         let further = self.titles.further_series(work).iter();
         let further = further.filter(|(language, ..)| is_read(*language));
         let further = further.map(|(_, name, position)| (name.as_str(), *position));
-        let mut ballots: Vec<Ballot> = first
-            .chain(further)
+        let is_own = |name| self.author_series.contains(&family_hash(name));
+        let own: Vec<_> =
+            first.clone().chain(further).filter(|(name, _)| is_own(name)).collect();
+        let stated = if own.is_empty() { first.collect() } else { own };
+        let ballots = stated
+            .into_iter()
             .filter(|(name, _)| !name.is_empty())
             .map(|(name, position)| (series_family(name), name, position))
             .collect();
-        let is_own =
-            |ballot: &Ballot| !self.publisher_series.contains(&family_hash(ballot.1));
-        if ballots.iter().any(is_own) {
-            ballots.retain(is_own);
-        }
         tally(ballots, |family| self.reach(author, family))
             .filter(|vote| vote.count * SERIES_SHARE >= records.len())
             .map_or((String::new(), 0), |vote| (vote.spelling.to_string(), vote.position))
@@ -3413,9 +3413,11 @@ mod tests {
             titles.add((work, 0), "Long Pier", ("Harbour Crime", 12), 2004);
             titles.add((work, 0), "Long Pier", ("Harbour Crime", 12), 2005);
         }
+        titles.add((10, 0), "Short Pier", ("Mara Vell", 4), 2006);
         titles.add_further_series((7, 0), "Mara Vell", 3);
+        titles.add_further_series((8, 0), "Pocket Pier", 1);
         titles.sort();
-        let books = [(7, 5), (8, 6), (9, 4)].map(|(work, author)| Book {
+        let books = [(7, 5), (8, 6), (9, 4), (10, 5)].map(|(work, author)| Book {
             work,
             authors: vec![author],
             ..Book::default()
