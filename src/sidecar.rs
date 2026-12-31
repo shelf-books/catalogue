@@ -50,6 +50,7 @@ pub struct Edition {
     pub cover: u32,
     pub language: String,
     pub price: String,
+    pub pages: u16,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -97,6 +98,9 @@ impl Edition {
         }
         if self.cover == 0 {
             self.cover = other.cover;
+        }
+        if self.pages == 0 {
+            self.pages = other.pages;
         }
     }
 }
@@ -215,8 +219,13 @@ impl Extras {
             put_text(&mut buffer, &edition.price);
         }
         put_pairs(&mut buffer, &self.contributors);
-        if !self.themes.is_empty() {
+        let has_pages = self.editions.iter().any(|edition| edition.pages > 0);
+        if has_pages || !self.themes.is_empty() {
             put_numbers(&mut buffer, &self.themes);
+        }
+        if has_pages {
+            let pages = self.editions.iter().map(|edition| edition.pages.into());
+            put_numbers(&mut buffer, &pages.collect::<Vec<_>>());
         }
         buffer
     }
@@ -241,6 +250,11 @@ impl Extras {
         }
         if reader.has_more() {
             extras.themes = reader.numbers()?;
+        }
+        if reader.has_more() {
+            for (edition, pages) in extras.editions.iter_mut().zip(reader.numbers()?) {
+                edition.pages = u16::try_from(pages).ok()?;
+            }
         }
         Some(extras)
     }
@@ -614,6 +628,7 @@ mod tests {
                 cover: 8_412_337,
                 language: "de".to_string(),
                 price: "EUR 5.95".to_string(),
+                pages: 416,
             }],
             contributors: vec![("illustrator".to_string(), "Mary GrandPré".to_string())],
             themes: Vec::new(),
@@ -672,6 +687,7 @@ mod tests {
     fn extras_without_contributors_still_read() {
         let mut old = extras(4);
         old.contributors.clear();
+        old.editions[0].pages = 0;
         let mut record = old.encode();
         record.pop();
         let decoded =
@@ -686,6 +702,7 @@ mod tests {
         edition.cover = 0;
         edition.language.clear();
         edition.price.clear();
+        edition.pages = 0;
         old.contributors.clear();
         let mut record = old.encode();
         record.truncate(record.len() - 4);

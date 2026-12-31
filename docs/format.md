@@ -63,7 +63,7 @@ their own. `ids` and `author_ids` lead from public ids to them.
 | `author_works`, `author_ids` | groups, most read first; sorted u32 number or alias, u32 author |
 | `people_starts`/`people` | zstd: texts language of the bio, bio; texts other names, identifiers; pairs language, translated bio |
 | `series_starts`/`series`, `volume_starts`/`volumes` | name terms (numbers), name; u32 volume, u32 group |
-| `details_starts`/`details` | zstd: u8 1 if the description is translated, its text, ISBNs (numbers), pairs language, machine title; then the record of `extras.bin`. No ISBNs mean the first three of its editions, and the identifiers leave out `ol:OL…W` of the work itself (ids below 1,000,000,000 are Open Library works) |
+| `details_starts`/`details` | zstd: u8 1 if the description is translated, its text, ISBNs (numbers), pairs language, machine title; then the record of `extras.bin`, which ends with the page counts of its editions in order, 0 if unknown, unless none has one. No ISBNs mean the first three of its editions, and the identifiers leave out `ol:OL…W` of the work itself (ids below 1,000,000,000 are Open Library works) |
 | `people_dictionary`, `details_dictionary` | zstd dictionaries of the two. Each record is a frame of its own; empty if nothing is known |
 | `listed_starts`/`listed`, `listed_years` | per language its editions; parallel to it u16 year, top bit set with a cover |
 | `tag_starts`/`tags` | per language its tags: texts slug, label, category, varint works, f32 rarity |

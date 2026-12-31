@@ -107,8 +107,8 @@ stay in it: books.bin only has the translations this archive holds.
 ### Extracts
 
 `catalogue extract` parses a dump once and writes its records as gzip JSON lines, one
-`Record` (`libraries.rs`) per line: ids, titles, authors, ISBNs, languages, series,
-descriptions, subjects. An extract is a small fraction of its dump, so the build job holds
+`Record` (`libraries.rs`) per line: ids, titles, authors, ISBNs, languages, series, page
+counts, descriptions, subjects. An extract is a small fraction of its dump, so the build job holds
 every library next to the Open Library dumps. When the build loads an extract it keeps the
 records of the library names it is given.
 
@@ -178,7 +178,8 @@ only those languages' libraries and books are in memory.
    `Fox Runner - Der Ruf des Falken` is `Der Ruf des Falken`.
 6. **Descriptions.** In the language from Open Library, libraries or Gutenberg, else a machine
    translation. Subject lists, tables of contents and notes of catalogues are none.
-7. **Extras and people.** Identifiers, editions with publishers written one way per book,
+7. **Extras and people.** Identifiers, editions with page counts and publishers written one
+   way per book,
    contributors, translators, original titles, and author records with bios and authority
    ids. Books without an ISBN list their Open Library editions by year and publisher.
 

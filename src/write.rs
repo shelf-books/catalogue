@@ -768,7 +768,7 @@ mod tests {
     fn the_books_reader_reads_what_was_written() {
         use crate::database::Writer;
         use crate::model::{Author, Series, Tag};
-        use crate::sidecar::Extras;
+        use crate::sidecar::{self, Extras};
         let tag = Tag {
             slug: "sea".into(),
             label: "Sea".into(),
@@ -777,7 +777,9 @@ mod tests {
         };
         let theme =
             Tag { slug: "ghosts".into(), category: "theme".into(), ..Tag::default() };
-        let themed = Extras { themes: vec![1], ..Extras::default() }.encode();
+        let printed = |pages| sidecar::Edition { pages, ..sidecar::Edition::default() };
+        let editions = [0, 217].map(printed).to_vec();
+        let themed = Extras { themes: vec![1], editions, ..Extras::default() }.encode();
         let themed = Details { extras: themed, ..Details::default() }.encode(&[]);
         let edition = |work: u32, unified: u32, language: u8, title: &str| Edition {
             work,
@@ -850,7 +852,11 @@ mod tests {
         let [place] = books.tagged(ghosts) else { panic!("one book has the theme") };
         let number = books.listed(0)[*place as usize];
         assert_eq!(books.edition(number).work, 3);
-        assert_eq!(books.details(number).themes, [1]);
+        let details = books.details(number);
+        assert_eq!(details.themes, [1]);
+        let pages: Vec<u32> =
+            details.printings().map(|printing| printing.pages).collect();
+        assert_eq!(pages, [0, 217]);
         assert!(books.is_tagged(number, ghosts) && !books.is_tagged(german, ghosts));
         assert!(books.details(german).themes.is_empty());
         let hits =
