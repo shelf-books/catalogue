@@ -3686,11 +3686,12 @@ impl Library {
                 let language = record.language as u8;
                 rows.extend(record.isbns.iter().map(|&isbn| (work, language, isbn)));
                 let volume = (record.series.as_str(), record.volume);
-                let kept = named.contains(&(work, record.language));
+                let shown = without_series(&record.title, series);
+                let kept = named.contains(&(work, record.language))
+                    && !titles.lacks_accents(work, record.language, &shown);
                 if kept && record.series.is_empty() {
                     continue;
                 }
-                let shown = without_series(&record.title, series);
                 let title = match kept {
                     true => String::new(),
                     false => catalog::edition_title(&shown, ""),
