@@ -979,8 +979,15 @@ pub fn edition_title(title: &str, subtitle: &str) -> String {
     if fits { labelled } else { title.to_string() }
 }
 
-/// Splits `Night Tales (Night Shift / Night Shadow)` into the title and its contents.
+/// Splits `Night Tales (Night Shift / Night Shadow)` into the title and its contents. Of
+/// `Novels (Night Shift / Night Shadow)` only the contents are a title.
 pub fn title_and_contents(title: &str) -> (&str, &str) {
+    let (title, contents) = split_contents(title);
+    let is_general = !contents.is_empty() && GENERAL_TITLES.contains(&title);
+    if is_general { (contents, "") } else { (title, contents) }
+}
+
+fn split_contents(title: &str) -> (&str, &str) {
     let parts = title.strip_suffix(')').and_then(|title| title.split_once(" ("));
     let is_list = |contents: &str| {
         contents.contains('/')
@@ -989,6 +996,16 @@ pub fn title_and_contents(title: &str) -> (&str, &str) {
     parts.filter(|(_, contents)| is_list(contents)).unwrap_or((title, ""))
 }
 
+const GENERAL_TITLES: [&str; 8] = [
+    "Novels",
+    "Novellas",
+    "Short Stories",
+    "Short stories",
+    "Stories",
+    "Plays",
+    "Works",
+    "Selections",
+];
 const ABBREVIATED_LETTERS: usize = 4;
 const WHOLE_LETTERS: usize = 3;
 const PUBLISHER_ABBREVIATIONS: [&str; 24] = [
@@ -2805,6 +2822,9 @@ impl<'a> Resolver<'a> {
         if ballots.iter().any(native) {
             ballots.retain(native);
         }
+        let contents = split_contents(work_title).1.split('/');
+        let contents: Vec<String> = contents.map(|part| title_key(part, &[])).collect();
+        ballots.retain(|ballot| ballot.1.contains('/') || !contents.contains(&ballot.0));
         let label = title_key(series, &[]);
         if !series.is_empty() {
             let is_named = |ballot: &&Ballot| ballot.0 != label;
@@ -4546,7 +4566,11 @@ mod tests {
             title_and_contents("Night Tales (Night Shift/ Night Shadow)"),
             ("Night Tales", "Night Shift/ Night Shadow")
         );
-        for title in ["Night Tales (Large Print)", "Report (1998/99)", "Either / Or"] {
+        let general = title_and_contents("Novels (Night Shift / Night Shadow)");
+        assert_eq!(general, ("Night Shift / Night Shadow", ""));
+        for title in
+            ["Night Tales (Large Print)", "Report (1998/99)", "Either / Or", "Novels"]
+        {
             assert_eq!(title_and_contents(title), (title, ""));
         }
     }

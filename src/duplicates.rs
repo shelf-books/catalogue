@@ -3,7 +3,7 @@
 
 //! Finds the books a language lists twice, see docs/pipeline.md.
 
-use crate::catalog::{BRAND_TAILS, Entry, is_foreign_title, title_key};
+use crate::catalog::{BRAND_TAILS, Entry, is_foreign_title, series_family, title_key};
 use crate::dumps::{Authors, Book, Isbns};
 use crate::libraries::{folded, hash, match_key, writer_key};
 use crate::search::{edit_distance, tokenize};
@@ -69,6 +69,10 @@ const BLOCK_LETTERS: usize = 6;
 const MAX_CANDIDATES: usize = 200;
 const KEYED_AUTHORS: usize = 3;
 const WELL_READ: u32 = 50;
+/// Two numbers of one title are often those of two orders of reading.
+const MIN_SERIAL_VOLUMES: usize = 3;
+/// A series of an author may have a guest.
+const MIN_PUBLISHED_AUTHORS: usize = 3;
 
 pub struct Title {
     letters: String,
@@ -301,13 +305,26 @@ struct Listed<'a> {
     title: Title,
     /// The title of the work itself, in any language.
     known_title: Option<Title>,
-    series: String,
+    series: Title,
+    kind: Kind,
     subtitle: String,
     position: u16,
+    year: u16,
     authors: &'a [u32],
     name: &'a str,
     birth: u16,
     isbns: &'a [u32],
+}
+
+/// What the number of a book in its series tells.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Kind {
+    #[default]
+    Own,
+    /// A series with books of several authors, whose numbers tell no volumes apart.
+    Publishers,
+    /// A series with several volumes of this one title.
+    Serial,
 }
 
 /// The same surname with the same given names, or the initial of one of them.
@@ -341,15 +358,44 @@ impl Listed<'_> {
             && is_one_person(self.name, other.name)
     }
 
+    /// Whether the number belongs to a title of its own, not to one that is the series'.
+    fn is_named(&self) -> bool {
+        self.position == 0
+            || self.kind != Kind::Serial
+                && (self.position == 1 || self.series.letters != self.title.letters)
+    }
+
+    /// Whether numbers leave the titles one volume: two publishers number a book apart, so
+    /// do lists by year of print and by time of the story.
+    fn is_one_volume(&self, other: &Listed) -> bool {
+        let is_numbered = self.position > 0 && other.position > 0;
+        if !is_numbered || self.position == other.position {
+            return true;
+        }
+        let kinds = [self.kind, other.kind];
+        let is_typo = self.title.words != other.title.words;
+        let is_named = self.is_named() && other.is_named();
+        if is_typo || !is_named || kinds.contains(&Kind::Serial) {
+            return false;
+        }
+        if self.series.letters != other.series.letters {
+            return kinds.contains(&Kind::Publishers);
+        }
+        let is_apart = |book: &Listed| {
+            book.title.is_distinct()
+                && !book.title.is_part_of(&book.series)
+                && !book.series.is_part_of(&book.title)
+        };
+        self.year > 0 && self.year == other.year && is_apart(self) && is_apart(other)
+    }
+
     fn is_twin_of(&self, other: &Listed, isbn_only: bool) -> bool {
-        let positions = [self.position, other.position];
-        let is_one_volume = positions.contains(&0) || positions[0] == positions[1];
         let is_one_subtitle = self.subtitle.is_empty()
             || other.subtitle.is_empty()
             || self.subtitle == other.subtitle;
         let are_two =
             are_two_works(self.known_title.as_ref(), other.known_title.as_ref());
-        if !is_one_volume || !is_one_subtitle || are_two {
+        if !self.is_one_volume(other) || !is_one_subtitle || are_two {
             return false;
         }
         let is_shared = |isbn: &&u32| other.isbns.binary_search(isbn).is_ok();
@@ -364,12 +410,8 @@ impl Listed<'_> {
                 || self.has_writer_of(other)
                 || !self.name.is_empty() && is_one_person(self.name, other.name)
                 || self.shares_most(other, shared));
-        let is_named = |book: &Listed| {
-            book.position == 0
-                || book.title.is_distinct() && book.series != book.title.letters
-        };
         let is_certain =
-            positions[0] == positions[1] || is_named(self) && is_named(other);
+            self.position == other.position || self.is_named() && other.is_named();
         shares_isbn || !isbn_only && is_certain && self.has_writer_of(other)
     }
 
@@ -407,6 +449,35 @@ impl Listed<'_> {
     }
 }
 
+/// The kind of series of every entry.
+fn kinds(entries: &[Entry], books: &[Book]) -> Vec<Kind> {
+    let author = |entry: &Entry| books[entry.book].authors.first().copied();
+    let keys = parallel::map(entries, |entry| {
+        (series_family(&entry.series), title_key(&entry.title, &[]))
+    });
+    let mut authors: HashMap<&str, HashSet<u32>> = HashMap::new();
+    let mut places: HashMap<_, HashSet<u16>> = HashMap::new();
+    for (entry, (family, title)) in entries.iter().zip(&keys) {
+        let Some(author) = author(entry).filter(|_| !family.is_empty()) else { continue };
+        authors.entry(family).or_default().insert(author);
+        if entry.series_position > 0 {
+            let volumes = places.entry((author, family, title)).or_default();
+            volumes.insert(entry.series_position);
+        }
+    }
+    let kind = |(entry, (family, title)): (&Entry, &(String, String))| {
+        let place = author(entry).map(|author| (author, family, title));
+        let volumes = place.and_then(|place| places.get(&place)).map_or(0, HashSet::len);
+        let writers = authors.get(family.as_str()).map_or(0, HashSet::len);
+        match (volumes, writers) {
+            (MIN_SERIAL_VOLUMES.., _) => Kind::Serial,
+            (_, MIN_PUBLISHED_AUTHORS..) => Kind::Publishers,
+            _ => Kind::Own,
+        }
+    };
+    entries.iter().zip(&keys).map(kind).collect()
+}
+
 /// Drops the less known copy of every book kept twice, its id becomes an alias.
 pub fn merge_duplicates(
     entries: &mut Vec<Entry>,
@@ -416,16 +487,22 @@ pub fn merge_duplicates(
     language: usize,
 ) -> Vec<(u32, u32)> {
     let isbn_only = ISBN_ONLY.contains(&LANGUAGES[language]);
-    let listed = parallel::map(entries, |entry| {
+    let kinds = kinds(entries, books);
+    let numbered: Vec<(&Entry, Kind)> = entries.iter().zip(kinds).collect();
+    let listed = parallel::map(&numbered, |&(entry, kind)| {
         let book = &books[entry.book];
         let author = book.authors.first().copied();
         let known = author.and_then(|author| authors.get(author));
+        let series = Title::of(&series_family(&entry.series));
         let listed = Listed {
             title: Title::of(&entry.title),
-            known_title: known_title(book),
-            series: Title::of(&entry.series).letters,
+            known_title: known_title(book)
+                .filter(|title| title.letters != series.letters),
+            series,
+            kind,
             subtitle: match_key(&book.subtitle),
             position: entry.series_position,
+            year: book.year,
             authors: &book.authors,
             name: known.as_ref().map_or("", |author| author.name),
             birth: known.as_ref().map_or(0, |author| author.birth),
@@ -513,9 +590,11 @@ mod tests {
         let volume = |own_title: Option<&str>| Listed {
             title: Title::of("Percy Jackson"),
             known_title: own_title.map(Title::of),
-            series: String::new(),
+            series: Title::of(""),
+            kind: Kind::Own,
             subtitle: String::new(),
             position: 0,
+            year: 0,
             authors: &[7],
             name: "Rick Riordan",
             birth: 0,
@@ -534,9 +613,11 @@ mod tests {
         let book = |title: &str, isbns: &'static [u32], authors: &'static [u32]| Listed {
             title: Title::of(title),
             known_title: None,
-            series: String::new(),
+            series: Title::of(""),
+            kind: Kind::Own,
             subtitle: String::new(),
             position: 0,
+            year: 0,
             authors,
             name: "Mara Vell",
             birth: 0,
@@ -651,9 +732,11 @@ mod tests {
             |title: &str, authors: &'static [u32], series: &str, position| Listed {
                 title: Title::of(title),
                 known_title: None,
-                series: Title::of(series).letters,
+                series: Title::of(series),
+                kind: Kind::Own,
                 subtitle: String::new(),
                 position,
+                year: 0,
                 authors,
                 name: ["Mara Vell", "Ilo Brand", "Edda Moor"][authors[0] as usize - 7],
                 birth: 0,
@@ -667,6 +750,14 @@ mod tests {
         let volumes =
             [3, 3, 4].map(|at| listed("Quiet Harbour", &[7], "Quiet Harbour", at));
         assert!(is_twin(&volumes[0], &volumes[1]) && !is_twin(&volumes[0], &volumes[2]));
+        let published = |title, at| Listed {
+            kind: Kind::Publishers,
+            ..listed(title, &[7], "Pocket Classics", at)
+        };
+        let numbered = listed("Quiet Harbour", &[7], "Coast Tales", 3);
+        assert!(is_twin(&published("Quiet Harbour", 40), &numbered));
+        assert!(!is_twin(&published("Quite Harbour", 40), &numbered));
+        assert!(!is_twin(&listed("Quiet Harbour", &[7], "Other Tales", 4), &numbered));
         let yearly = listed("Best Harbour Stories", &[8, 7], "", 0);
         assert!(!is_twin(&listed("Best Harbour Stories", &[9, 7], "", 0), &yearly));
     }

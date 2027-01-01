@@ -6,10 +6,17 @@ day of its build.
 
 ## Unreleased
 
+- Series no longer hold books that only share a publisher's series in another language:
+  Carrie and Mr. Mercedes left The Dark Tower, Windhaven and Fire & Blood A Song of Ice
+  and Fire. Of two books with one number in a series, the one most languages have there
+  keeps it: The Way of Kings is the first of The Stormlight Archive again, not the fourth.
+- Many books listed twice are one again, like 1984 or Crime and Punishment where two
+  publishers numbered them differently.
+- Omnibuses are named after all their books, not after the first one.
 - Pride and Prejudice is no longer called "Lit for Little Hands", and Crime and Punishment
   not "Large Print": books titled like a series lose such subtitles too.
 - Machine translations are made by Hy-MT3 instead of NLLB, whose licence forbids commercial
-  use. About 326,000 more descriptions are to be translated, for 247,000 books.
+  use. 322,000 more descriptions are translated, for 243,000 books.
 
 ## 2026-12-31
 

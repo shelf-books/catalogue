@@ -38,6 +38,8 @@ pub struct Language {
 
 type SeriesKey = (usize, usize);
 type Volumes = BTreeMap<u32, u32>;
+/// How many lists have a book at a place, and its readers.
+type Support = (usize, u32);
 
 struct Listed {
     name: String,
@@ -49,10 +51,20 @@ struct Books<'a> {
     keys: &'a [Option<SeriesKey>],
     members: FxHashMap<u32, Vec<usize>>,
     known: FxHashMap<SeriesKey, Listed>,
+    support: FxHashMap<(u32, u32), Support>,
 }
 
 fn is_gapless(volumes: &Volumes) -> bool {
     volumes.keys().copied().eq(1..=volumes.len() as u32)
+}
+
+/// Publishers number books of others in between.
+fn is_sparse(volumes: &Volumes) -> bool {
+    last(volumes) as usize > volumes.len() * 2
+}
+
+fn last(volumes: &Volumes) -> u32 {
+    volumes.keys().next_back().copied().unwrap_or(0)
 }
 
 fn agrees(ours: &Volumes, theirs: &Volumes) -> bool {
@@ -66,6 +78,32 @@ fn agrees(ours: &Volumes, theirs: &Volumes) -> bool {
 }
 
 impl Books<'_> {
+    fn support(&self) -> FxHashMap<(u32, u32), Support> {
+        let mut support: FxHashMap<(u32, u32), Support> = FxHashMap::default();
+        for (&at, &group) in self.known.values().flat_map(|series| &series.volumes) {
+            let members = self.members.get(&group).into_iter().flatten();
+            let readers = members.map(|&member| self.editions[member].readers).max();
+            let (lists, most) = support.entry((at, group)).or_default();
+            (*lists, *most) = (*lists + 1, readers.unwrap_or(0));
+        }
+        support
+    }
+
+    /// Whether more books have one place in both lists than two. A book more languages
+    /// list at a place may take it from another.
+    fn mostly_agrees(&self, ours: &Volumes, theirs: &Volumes) -> bool {
+        let is_shared = |(at, group): &(&u32, &u32)| ours.get(at) == Some(group);
+        let is_opposed = |(at, group): &(&u32, &u32)| match ours.get(at) {
+            Some(known) => {
+                let support = |group: u32| self.support.get(&(**at, group));
+                known != *group && support(*known) >= support(**group)
+            }
+            None => ours.values().any(|known| known == *group),
+        };
+        let shared = theirs.iter().filter(is_shared).count();
+        shared > theirs.iter().filter(is_opposed).count()
+    }
+
     /// The series of an edition: its own language's, else one its title names, with gaps
     /// filled from other languages whose numbering agrees.
     fn resolve(&self, number: usize) -> Option<(Listed, u32)> {
@@ -78,14 +116,21 @@ impl Books<'_> {
         sources.sort_by_key(|(member, series)| {
             (*member != number, !title.contains(&series.name.to_lowercase()))
         });
-        let &(first, main) = sources.first()?;
+        let (name, main) = sources.iter().find_map(|&(member, series)| {
+            let is_local = self.editions[member].language == own.language;
+            let name = match is_local {
+                true => &series.name,
+                false => &self.local_series(own, &series.volumes)?.name,
+            };
+            Some((name.clone(), series))
+        })?;
         let mut volumes = main.volumes.clone();
-        let agreeing: Vec<&Volumes> = sources[1..]
-            .iter()
-            .map(|(_, series)| &series.volumes)
+        let others = sources.iter().map(|&(_, series)| series);
+        let agreeing: Vec<&Volumes> = others
+            .filter(|series| !std::ptr::eq(*series, main))
+            .map(|series| &series.volumes)
             .filter(|theirs| agrees(&volumes, theirs))
             .collect();
-        let last = |found: &Volumes| found.keys().next_back().copied().unwrap_or(0);
         let complete = agreeing.iter().filter(|theirs| is_gapless(theirs));
         let end = complete.map(|theirs| last(theirs)).fold(last(&volumes), u32::max);
         for theirs in agreeing {
@@ -94,28 +139,39 @@ impl Books<'_> {
                 volumes.entry(at).or_insert(group);
             }
         }
-        let name = match self.editions[first].language == own.language {
-            true => main.name.clone(),
-            false => self.local_name(own.language, &volumes)?,
-        };
         let position = volumes.iter().find(|(_, group)| **group == own.unified);
         let position = position.map_or(0, |(&at, _)| at);
         Some((Listed { name, volumes }, position))
     }
 
-    /// The name most volumes give the series in `language`.
-    fn local_name(&self, language: u8, volumes: &Volumes) -> Option<String> {
-        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    /// The series in the language of a book with most of `volumes` among those that do not
+    /// count them another way: a publisher's series has books of several others.
+    fn local_series(&self, own: &Edition, volumes: &Volumes) -> Option<&Listed> {
+        let is_certain = volumes.iter().any(|(&at, &group)| {
+            group == own.unified
+                && self.support.get(&(at, group)).is_some_and(|known| known.0 > 1)
+        });
+        if is_sparse(volumes) && !is_certain {
+            return None;
+        }
+        let mut counts: BTreeMap<SeriesKey, usize> = BTreeMap::new();
         let members = volumes.values().filter_map(|group| self.members.get(group));
         for &member in members.flatten() {
             let Some(key) = self.keys[member] else { continue };
-            if self.editions[member].language == language {
-                *counts.entry(&self.known[&key].name).or_default() += 1;
+            if self.editions[member].language == own.language {
+                *counts.entry(key).or_default() += 1;
             }
         }
-        let most = counts.into_iter().max_by_key(|&(name, count)| (count, Reverse(name)));
-        most.map(|(name, _)| name.to_string())
+        counts.retain(|key, _| self.mostly_agrees(&self.known[key].volumes, volumes));
+        let most = counts.into_iter().max_by_key(|&(key, count)| (count, Reverse(key)));
+        Some(&self.known[&most?.0])
     }
+}
+
+/// A short list, or one with a volume of the other, is no other series of the same name.
+fn is_one_series(listed: &[(u32, u32)], own: &Volumes) -> bool {
+    own.len() < MIN_NAMED_SERIES
+        || listed.iter().any(|(at, group)| own.get(at) == Some(group))
 }
 
 /// A listed series and the first author of its longest list.
@@ -130,10 +186,17 @@ fn series(
     for (number, edition) in editions.iter().enumerate() {
         members.entry(edition.unified).or_default().push(number);
     }
-    let books = Books { editions, keys, members, known };
+    let mut books =
+        Books { editions, keys, members, known, support: FxHashMap::default() };
+    books.support = books.support();
     let found: Vec<Option<(Listed, u32)>> =
         (0..editions.len()).into_par_iter().map(|number| books.resolve(number)).collect();
 
+    let support = books.support;
+    let numbers: FxHashMap<(u8, u32), usize> = (0..)
+        .zip(editions.iter())
+        .map(|(number, edition)| ((edition.language, edition.unified), number))
+        .collect();
     let size = |number: &usize| found[*number].as_ref().map(|(own, _)| own.volumes.len());
     let mut order: Vec<usize> = (0..editions.len()).collect();
     order.retain(|number| found[*number].is_some());
@@ -164,6 +227,26 @@ fn series(
             volumes.push((*position, edition.unified));
             volumes.sort_unstable();
             edition.series = Some((series, *position));
+            continue;
+        }
+        let rival = known.iter().find_map(|&(series, writer)| {
+            let volumes = &listed[series as usize].volumes;
+            let at = volumes.iter().position(|(at, _)| at == position)?;
+            let is_same = writer == author && is_one_series(volumes, &own.volumes);
+            is_same.then_some((series, at))
+        });
+        if let Some((series, at)) = rival {
+            let place = &mut listed[series as usize].volumes[at].1;
+            let holder = numbers.get(&(edition.language, *place)).copied();
+            let of = |group: u32| support.get(&(*position, group));
+            let is_better = of(*place) < of(edition.unified);
+            edition.series = Some((series, if is_better { *position } else { 0 }));
+            if is_better {
+                *place = edition.unified;
+                if let Some(holder) = holder {
+                    editions[holder].series = Some((series, 0));
+                }
+            }
             continue;
         }
         let next = listed.len() as u32;
@@ -339,22 +422,31 @@ fn ids(
     ids
 }
 
-/// Volumes of every series a language lists, by position and unified id.
+/// Volumes of every series a language lists, by position and unified id. Of two with one
+/// position, the one most languages have there counts.
 fn listed_series(
     languages: &[Language],
     unified: &FxHashMap<u32, u32>,
     groups: &FxHashSet<u32>,
 ) -> FxHashMap<SeriesKey, Listed> {
+    let place = |&(position, work): &(u32, u32)| {
+        let group = *unified.get(&work).unwrap_or(&work);
+        groups.contains(&group).then_some((position, group))
+    };
+    let mut lists: FxHashMap<(u32, u32), usize> = FxHashMap::default();
+    for (_, members) in languages.iter().flat_map(|language| &language.listed) {
+        members
+            .iter()
+            .filter_map(place)
+            .for_each(|at| *lists.entry(at).or_default() += 1);
+    }
     let mut known = FxHashMap::default();
     for (index, language) in languages.iter().enumerate() {
         for (slot, (name, members)) in language.listed.iter().enumerate() {
-            let mut volumes = Volumes::new();
-            for &(position, work) in members {
-                let group = *unified.get(&work).unwrap_or(&work);
-                if groups.contains(&group) {
-                    volumes.entry(position).or_insert(group);
-                }
-            }
+            let mut places: Vec<(u32, u32)> =
+                members.iter().rev().filter_map(place).collect();
+            places.sort_by_key(|place| lists[place]);
+            let volumes = places.into_iter().collect();
             known.insert((index, slot), Listed { name: name.clone(), volumes });
         }
     }
@@ -673,6 +765,48 @@ mod tests {
         };
         assert_eq!(joined([5, 5, 5]), [(1, 1), (2, 3), (3, 2)]);
         assert_eq!(joined([5, 5, 6]), [(1, 1), (3, 2)]);
+    }
+
+    #[test]
+    fn the_book_most_languages_have_at_a_place_keeps_it() {
+        let lists: [&[(u32, u32)]; 3] = [&[(1, 7), (1, 5), (2, 6)], &[(1, 5)], &[(1, 5)]];
+        let languages = lists.map(|volumes| Language {
+            listed: vec![("Moon".to_string(), volumes.to_vec())],
+            ..language("en", &[])
+        });
+        let groups = FxHashSet::from_iter([5, 6, 7]);
+        let known = listed_series(&languages, &FxHashMap::default(), &groups);
+        assert_eq!(known[&(0, 0)].volumes, Volumes::from([(1, 5), (2, 6)]));
+    }
+
+    #[test]
+    fn a_number_of_a_publisher_is_no_place_in_a_series() {
+        let listed = |name: &str, volumes: &[(u32, u32)]| Listed {
+            name: name.to_string(),
+            volumes: volumes.iter().copied().collect(),
+        };
+        let edition = |(language, work)| Edition {
+            language,
+            work,
+            unified: work,
+            ..Edition::default()
+        };
+        let places = |foreign: &[(u32, u32)]| {
+            let known = FxHashMap::from_iter([
+                ((0, 0), listed("Lantern", &[(1, 1), (2, 2), (3, 3)])),
+                ((1, 0), listed("Laterne", foreign)),
+            ]);
+            let works = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 1), (1, 4)];
+            let mut editions: Vec<Edition> = works.map(edition).into();
+            let [own, other] = [Some((0, 0)), Some((1, 0))];
+            let keys = [own, own, own, None, other, other];
+            series(&mut editions, &keys, known);
+            editions[3].series.map(|(_, position)| position)
+        };
+        assert_eq!(places(&[(1, 1), (4, 4)]), Some(4));
+        assert_eq!(places(&[(1, 1), (9, 4)]), None);
+        assert_eq!(places(&[(1, 1), (2, 4)]), None);
+        assert_eq!(places(&[(1, 4), (2, 1)]), None);
     }
 
     #[test]
