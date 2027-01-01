@@ -152,8 +152,9 @@ only those languages' libraries and books are in memory.
    is untranslated, romanised, without its accents, followed by a number, on a single edition,
    or the label of another work of the author. Remarks about the edition, its format, its
    series in brackets and credits like `Tr. by …` are cut off. The contents of an omnibus
-   in brackets become the subtitle. A later volume named like its series takes its subtitle,
-   if another book of the author states that series.
+   in brackets become the subtitle, or the title of one only called `Novels` or `Plays`,
+   and it is not named after one of them. A later volume named like its series takes its
+   subtitle, if another book of the author states that series.
    Cartons and displays for bookshops are no books, and credits like `/ hrsg. von …` or
    labels like `Band 30` no titles. A trilogy or omnibus in one volume is a book once five
    people have read it.
@@ -161,8 +162,12 @@ only those languages' libraries and books are in memory.
    and it does not name an edition (`Large Print`).
 4. **Duplicates** (`duplicates.rs`). Works merge into the best known one when their titles are
    alike, ignoring case, accents, articles, `&`, word order, edition words and, in long
-   titles, a typo, which never changes the first letter of a word, and when they share an ISBN or an author. Their volume numbers must not
-   differ, and a numbered volume joins an unnumbered copy only by a distinct title.
+   titles, a typo, which never changes the first letter of a word, and when they share an
+   ISBN or an author. Their volume numbers must not differ, unless the title is the same
+   without typos and one number is that of a publisher's series (three or more authors),
+   or both are of one series and year. A numbered volume joins an unnumbered copy if it
+   is the first of its series or not named like it. Titles that three numbers of one
+   series share stay apart.
    A shortened title joins the long one if the author and most ISBNs are the same.
    Japanese and Chinese books need the ISBN. The merged ids become aliases, their printings
    stay, so does their series where the kept work has none, and the works also merge in the
@@ -217,9 +222,13 @@ The languages are joined into one book layer (`unify.rs`), in this order:
 A link is refused when it would put two works of one language into one book or when
 Wikidata items disagree. Then series are numbered across languages (`books.rs`): a series
 takes the volumes of other languages whose numbering agrees, and is named as most of its
-volumes are named in the language. A volume listed apart joins the series of the same name
-and author if its number is free. A book has one year in every language: the one most
-languages give, else the earliest. In a language it is that of the second oldest edition if
+volumes are named in the language. A book takes a series only another language states if
+at least half of its numbers are filled, or two languages give the book that number, and
+if more of its volumes agree with the language's own list than differ: others are the
+publisher's. A volume listed apart joins the series of the same name and author. Of two
+volumes with one number, the one more languages count so keeps it. A book has one year in
+every language: the one most languages give, else the earliest. In a language it is that
+of the second oldest edition if
 at least two editions, and a quarter of those with a year, are older than the book.
 
 A person is credited once per book: `Mara J. Vell` is dropped beside `Mara Vell`. A book
