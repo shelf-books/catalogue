@@ -1774,8 +1774,9 @@ pub fn is_foreign_title(title: &str, language: usize) -> bool {
         && words.iter().any(is_foreign)
 }
 
-/// The letters of a Latin text that are not plain ones.
-pub fn accents(text: &str) -> usize {
+/// The letters of a Latin title that are not plain ones, without a label like `(Großdruck)`.
+pub fn accents(title: &str) -> usize {
+    let text = title.split(" (").next().unwrap_or(title);
     let letters = text.chars().filter(|letter| letter.is_alphabetic());
     let is_latin = is_mostly_latin(text);
     letters.filter(|letter| is_latin && !letter.is_ascii()).count()
@@ -3411,6 +3412,7 @@ mod tests {
         };
         assert_eq!(chosen(1), "Çılgın akşamlar");
         assert_eq!(chosen(9), "Cilgin Aksamlar");
+        assert_eq!(accents("Die Straße (Großdruck)"), accents("Die Straße"));
     }
 
     #[test]
